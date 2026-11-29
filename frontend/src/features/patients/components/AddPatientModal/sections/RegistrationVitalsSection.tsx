@@ -187,6 +187,26 @@ export function RegistrationVitalsSection<T extends RegistrationVitalsFields = a
 
   const systolicInputRef = useRef<HTMLInputElement>(null);
   const diastolicInputRef = useRef<HTMLInputElement>(null);
+  const temperatureInputRef = useRef<HTMLInputElement>(null);
+  const heightInputRef = useRef<HTMLInputElement>(null);
+  const weightInputRef = useRef<HTMLInputElement>(null);
+
+  const focusNextVital = (
+    e: React.KeyboardEvent<HTMLInputElement>,
+    nextRefs: Array<React.RefObject<HTMLInputElement | null>>
+  ): boolean => {
+    if (e.key !== 'Enter') return false;
+    for (const ref of nextRefs) {
+      const el = ref.current;
+      if (el && !el.disabled && !el.readOnly) {
+        e.preventDefault();
+        el.focus();
+        el.select?.();
+        return true;
+      }
+    }
+    return false;
+  };
 
   // --- Blood pressure split/combine ---
   const splitBP = (bp: string) => {
@@ -242,6 +262,14 @@ export function RegistrationVitalsSection<T extends RegistrationVitalsFields = a
   };
 
   const handleBpKeyDown = (side: 'systolic' | 'diastolic') => (e: React.KeyboardEvent<HTMLInputElement>) => {
+    if (e.key === 'Enter') {
+      const targets =
+        side === 'systolic'
+          ? [diastolicInputRef, temperatureInputRef, heightInputRef, weightInputRef]
+          : [temperatureInputRef, heightInputRef, weightInputRef];
+      if (focusNextVital(e, targets)) return;
+    }
+
     if (!strictBpFormat) return;
     if (e.ctrlKey || e.metaKey || e.altKey) return;
 
@@ -763,6 +791,7 @@ export function RegistrationVitalsSection<T extends RegistrationVitalsFields = a
               errorText={errors?.reg_temperature}
             >
               <input
+                ref={temperatureInputRef}
                 className="fm-input"
                 type="text"
                 inputMode="decimal"
@@ -777,7 +806,10 @@ export function RegistrationVitalsSection<T extends RegistrationVitalsFields = a
                     onDirectChange('reg_temperature', normalized);
                   }
                 }}
-                onKeyDown={handleTemperatureKeyDown}
+                onKeyDown={(e) => {
+                  if (focusNextVital(e, [heightInputRef, weightInputRef])) return;
+                  handleTemperatureKeyDown(e);
+                }}
                 placeholder="36.5"
                 style={{ width: '100%', boxSizing: 'border-box' }}
               />
@@ -805,11 +837,15 @@ export function RegistrationVitalsSection<T extends RegistrationVitalsFields = a
               errorText={errors?.reg_height}
             >
               <input
+                ref={heightInputRef}
                 className="fm-input"
                 type="text"
                 name="reg_height"
                 value={data.reg_height}
                 onChange={onChange('reg_height')}
+                onKeyDown={(e) => {
+                  focusNextVital(e, [weightInputRef]);
+                }}
                 placeholder="170"
                 style={{ width: '100%', boxSizing: 'border-box' }}
               />
@@ -824,6 +860,7 @@ export function RegistrationVitalsSection<T extends RegistrationVitalsFields = a
               errorText={errors?.reg_weight}
             >
               <input
+                ref={weightInputRef}
                 className="fm-input"
                 type="text"
                 name="reg_weight"
@@ -1015,6 +1052,7 @@ export function RegistrationVitalsSection<T extends RegistrationVitalsFields = a
               errorText={errors?.reg_temperature}
             >
               <input
+                ref={temperatureInputRef}
                 className="fm-input"
                 type="text"
                 inputMode="decimal"
@@ -1029,7 +1067,10 @@ export function RegistrationVitalsSection<T extends RegistrationVitalsFields = a
                     onDirectChange('reg_temperature', normalized);
                   }
                 }}
-                onKeyDown={handleTemperatureKeyDown}
+                onKeyDown={(e) => {
+                  if (focusNextVital(e, [heightInputRef, weightInputRef])) return;
+                  handleTemperatureKeyDown(e);
+                }}
                 placeholder="36.5"
               />
             </FormField>
@@ -1048,11 +1089,15 @@ export function RegistrationVitalsSection<T extends RegistrationVitalsFields = a
               errorText={errors?.reg_height}
             >
               <input
+                ref={heightInputRef}
                 className="fm-input"
                 type="text"
                 name="reg_height"
                 value={data.reg_height}
                 onChange={onChange('reg_height')}
+                onKeyDown={(e) => {
+                  focusNextVital(e, [weightInputRef]);
+                }}
                 placeholder="170"
               />
             </FormField>
@@ -1066,6 +1111,7 @@ export function RegistrationVitalsSection<T extends RegistrationVitalsFields = a
               errorText={errors?.reg_weight}
             >
               <input
+                ref={weightInputRef}
                 className="fm-input"
                 type="text"
                 name="reg_weight"

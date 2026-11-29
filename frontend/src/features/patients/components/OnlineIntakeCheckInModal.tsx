@@ -1,4 +1,4 @@
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useRef } from 'react';
 import FormModal from '../../../components/forms/FormModal';
 import api from '../../../shared/services/api';
 import { useAuth } from '../../../shared/contexts/AuthContext';
@@ -212,6 +212,29 @@ export default function OnlineIntakeCheckInModal({
   // Split Blood Pressure: systolic / diastolic
   const [systolic, setSystolic] = useState('');
   const [diastolic, setDiastolic] = useState('');
+
+  const systolicRef = useRef<HTMLInputElement>(null);
+  const diastolicRef = useRef<HTMLInputElement>(null);
+  const temperatureRef = useRef<HTMLInputElement>(null);
+  const heightRef = useRef<HTMLInputElement>(null);
+  const weightRef = useRef<HTMLInputElement>(null);
+
+  const focusNextVital = (
+    e: React.KeyboardEvent<HTMLInputElement>,
+    nextRefs: Array<React.RefObject<HTMLInputElement | null>>
+  ): boolean => {
+    if (e.key !== 'Enter') return false;
+    for (const ref of nextRefs) {
+      const el = ref.current;
+      if (el && !el.disabled && !el.readOnly) {
+        e.preventDefault();
+        el.focus();
+        el.select?.();
+        return true;
+      }
+    }
+    return false;
+  };
 
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState('');
@@ -1177,11 +1200,20 @@ export default function OnlineIntakeCheckInModal({
                   }}
                 >
                   <input
+                    ref={systolicRef}
                     type="number"
                     min={0}
                     max={300}
                     value={systolic}
                     onChange={(e) => handleSystolicChange(e.target.value)}
+                    onKeyDown={(e) => {
+                      if (e.key === '/' || e.key === '\\') {
+                        e.preventDefault();
+                        diastolicRef.current?.focus();
+                        return;
+                      }
+                      focusNextVital(e, [diastolicRef, temperatureRef, heightRef, weightRef]);
+                    }}
                     placeholder="120"
                     aria-label="Systolic Blood Pressure"
                     disabled={submitting}
@@ -1210,11 +1242,19 @@ export default function OnlineIntakeCheckInModal({
                     /
                   </span>
                   <input
+                    ref={diastolicRef}
                     type="number"
                     min={0}
                     max={200}
                     value={diastolic}
                     onChange={(e) => handleDiastolicChange(e.target.value)}
+                    onKeyDown={(e) => {
+                      if (e.key === 'Backspace' && !diastolic) {
+                        systolicRef.current?.focus();
+                        return;
+                      }
+                      focusNextVital(e, [temperatureRef, heightRef, weightRef]);
+                    }}
                     placeholder="80"
                     aria-label="Diastolic Blood Pressure"
                     disabled={submitting}
@@ -1241,6 +1281,7 @@ export default function OnlineIntakeCheckInModal({
                   <span>Temperature (°C)</span> {tempRequired && <span style={{ color: '#ef4444' }}>*</span>}
                 </label>
                 <input
+                  ref={temperatureRef}
                   className="fm-input"
                   type="text"
                   inputMode="decimal"
@@ -1249,7 +1290,10 @@ export default function OnlineIntakeCheckInModal({
                   value={temperature}
                   onChange={(e) => setTemperature((prev) => formatTemperatureInput(e.target.value, prev))}
                   onBlur={(e) => setTemperature(normalizeTemperatureOnBlur(e.target.value))}
-                  onKeyDown={handleTemperatureKeyDown}
+                  onKeyDown={(e) => {
+                    if (focusNextVital(e, [heightRef, weightRef])) return;
+                    handleTemperatureKeyDown(e);
+                  }}
                   disabled={submitting}
                   style={{ width: '100%', boxSizing: 'border-box' }}
                 />
@@ -1273,11 +1317,15 @@ export default function OnlineIntakeCheckInModal({
                   <span>Height (cm)</span> {heightRequired && <span style={{ color: '#ef4444' }}>*</span>}
                 </label>
                 <input
+                  ref={heightRef}
                   className="fm-input"
                   type="text"
                   placeholder="170"
                   value={height}
                   onChange={(e) => setHeight(e.target.value)}
+                  onKeyDown={(e) => {
+                    focusNextVital(e, [weightRef]);
+                  }}
                   disabled={submitting}
                   style={{ width: '100%', boxSizing: 'border-box' }}
                 />
@@ -1290,6 +1338,7 @@ export default function OnlineIntakeCheckInModal({
                   <span>Weight (kg)</span> {weightRequired && <span style={{ color: '#ef4444' }}>*</span>}
                 </label>
                 <input
+                  ref={weightRef}
                   className="fm-input"
                   type="text"
                   placeholder="70"

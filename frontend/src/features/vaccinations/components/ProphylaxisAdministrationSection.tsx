@@ -558,7 +558,7 @@ export default function ProphylaxisAdministrationSection({
                         </label>
                       </div>
 
-                      {((group === 'rig' || group === 'tetanus_passive') || (group === 'rig' && isFieldVisible('injection_site'))) && (() => {
+                      {(group === 'rig' || group === 'tetanus_passive') && (() => {
                         const rigSpec = getRigSpec(product);
                         const enteredIu = Number(item.dose_iu || 0);
                         const enteredVials = Math.max(1, Number(item.inventory_units_used || 1));

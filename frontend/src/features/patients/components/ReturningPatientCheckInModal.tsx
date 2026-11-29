@@ -460,6 +460,7 @@ export default function ReturningPatientCheckInModal({
   const [diastolic, setDiastolic] = useState('');
   const systolicRef = useRef<HTMLInputElement>(null);
   const diastolicRef = useRef<HTMLInputElement>(null);
+  const temperatureRef = useRef<HTMLInputElement>(null);
   const [temperature, setTemperature] = useState('');
   const [weight, setWeight] = useState('');
   const [height, setHeight] = useState('');
@@ -467,6 +468,23 @@ export default function ReturningPatientCheckInModal({
   const [isEditingHeight, setIsEditingHeight] = useState(false);
   const weightRef = useRef<HTMLInputElement>(null);
   const heightRef = useRef<HTMLInputElement>(null);
+
+  const focusNextVital = (
+    e: React.KeyboardEvent<HTMLInputElement>,
+    nextRefs: Array<React.RefObject<HTMLInputElement | null>>
+  ): boolean => {
+    if (e.key !== 'Enter') return false;
+    for (const ref of nextRefs) {
+      const el = ref.current;
+      if (el && !el.disabled && !el.readOnly) {
+        e.preventDefault();
+        el.focus();
+        el.select?.();
+        return true;
+      }
+    }
+    return false;
+  };
   const [modeOfTransaction, setModeOfTransaction] = useState<'walk-in' | 'referral'>('walk-in');
   const [referredBy, setReferredBy] = useState('');
   const [error, setError] = useState('');
@@ -883,7 +901,9 @@ export default function ReturningPatientCheckInModal({
                     if (e.key === '/' || e.key === '\\') {
                       e.preventDefault();
                       diastolicRef.current?.focus();
+                      return;
                     }
+                    focusNextVital(e, [diastolicRef, temperatureRef, weightRef, heightRef]);
                   }}
                   placeholder="120"
                   aria-label="Systolic Blood Pressure"
@@ -924,7 +944,9 @@ export default function ReturningPatientCheckInModal({
                   onKeyDown={(e) => {
                     if (e.key === 'Backspace' && !diastolic) {
                       systolicRef.current?.focus();
+                      return;
                     }
+                    focusNextVital(e, [temperatureRef, weightRef, heightRef]);
                   }}
                   placeholder="80"
                   aria-label="Diastolic Blood Pressure"
@@ -952,6 +974,7 @@ export default function ReturningPatientCheckInModal({
                 Temperature (°C) {tempRequired && <span>*</span>}
               </label>
               <input
+                ref={temperatureRef}
                 type="text"
                 inputMode="decimal"
                 maxLength={4}
@@ -960,7 +983,10 @@ export default function ReturningPatientCheckInModal({
                 value={temperature}
                 onChange={(e) => setTemperature((prev) => formatTemperatureInput(e.target.value, prev))}
                 onBlur={(e) => setTemperature(normalizeTemperatureOnBlur(e.target.value))}
-                onKeyDown={handleTemperatureKeyDown}
+                onKeyDown={(e) => {
+                  if (focusNextVital(e, [weightRef, heightRef])) return;
+                  handleTemperatureKeyDown(e);
+                }}
                 disabled={submitting}
                 style={pillInputStyle}
               />
@@ -983,6 +1009,9 @@ export default function ReturningPatientCheckInModal({
                 onChange={(e) => {
                   if (lockPriorAnthropometrics && !isEditingWeight) return;
                   setWeight(sanitizeDecimalInput(e.target.value));
+                }}
+                onKeyDown={(e) => {
+                  focusNextVital(e, [heightRef]);
                 }}
                 disabled={submitting}
                 style={

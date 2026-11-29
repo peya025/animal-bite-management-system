@@ -67,16 +67,27 @@ class StoreVaccinationRecordRequest extends FormRequest
                 'required_unless:prophylaxis_administrations.*.status,not_administered',
                 'nullable',
                 'integer',
-                function ($attribute, $value, $fail) {
+                function ($attribute, $value, $fail) use ($clinicId) {
                     preg_match('/prophylaxis_administrations\.(\d+)\.inventory_units_used/', $attribute, $matches);
                     $index = $matches[1] ?? null;
+                    $isRigItem = false;
                     if ($index !== null) {
                         $itemStatus = $this->input("prophylaxis_administrations.{$index}.status");
                         if ($itemStatus === 'not_administered') {
                             return;
                         }
+                        $med = (string) ($this->input("prophylaxis_administrations.{$index}.medication") ?? '');
+                        $route = (string) ($this->input("prophylaxis_administrations.{$index}.route") ?? '');
+                        $knownRigBrands = \App\Services\ProphylaxisService::configuredRigBrands($clinicId ? (int) $clinicId : null);
+                        $isRigItem = $route === 'wound_infiltration'
+                            || \App\Services\ProphylaxisService::isRigBrand($med, $knownRigBrands)
+                            || \App\Services\ProphylaxisService::isHrigBrand($med);
                     }
-                    if ((int) $value !== 1) {
+                    if ($isRigItem) {
+                        if ((int) $value < 1 || (int) $value > 10) {
+                            $fail('The ' . $attribute . ' must be between 1 and 10 for RIG.');
+                        }
+                    } elseif ((int) $value !== 1) {
                         $fail('The ' . $attribute . ' must be 1.');
                     }
                 },

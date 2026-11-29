@@ -5,7 +5,7 @@ import { buildIcd10Options, suggestIcd10FromExposure } from '../../../shared/con
 import { SearchableSelect } from '../../../components/forms/SearchableSelect';
 import './VaccinationRecordForm.css';
 import type { ProphylaxisRecord } from './ProphylaxisAdministrationSection';
-import type { ProphylaxisAdministration, ProphylaxisStock } from '../../../shared/types/prophylaxis';
+import type { ProphylaxisAdministration, ProphylaxisPresetSpec, ProphylaxisStock } from '../../../shared/types/prophylaxis';
 import { isProphylaxisInventoryName } from '../../../shared/types/prophylaxis';
 import SignatureImage from '../../../shared/components/SignatureImage';
 import FormModal from '../../../components/forms/FormModal';
@@ -448,6 +448,7 @@ export default function VaccinationRecordForm({ open, entry, onClose, onSave, re
   const [prophylaxisAdministrations, setProphylaxisAdministrations] = useState<ProphylaxisAdministration[]>([]);
   const [prophylaxisRecords, setProphylaxisRecords] = useState<ProphylaxisRecord[]>([]);
   const [prophylaxisStock, setProphylaxisStock] = useState<ProphylaxisStock | null | undefined>(undefined);
+  const [prophylaxisPresetSpecs, setProphylaxisPresetSpecs] = useState<Record<string, ProphylaxisPresetSpec>>({});
   const [icdCode, setIcdCode] = useState('');
   const icdManuallyEditedRef = useRef(false);
   const icd10Options = useMemo(() => buildIcd10Options(icdCode), [icdCode]);
@@ -641,6 +642,7 @@ export default function VaccinationRecordForm({ open, entry, onClose, onSave, re
       setExistingRecordsData(records);
       setProphylaxisRecords(vacRes?.data?.prophylaxis_records || []);
       setProphylaxisStock(stockRes?.data?.stock || null);
+      setProphylaxisPresetSpecs(stockRes?.data?.preset_specs || {});
 
       // Read doctor's prescribed vaccine from treatment record (Form 2 → hard-locks Form 3)
       const doctorPrescribed = consultation?.prescribed_vaccine_type || '';
@@ -2222,6 +2224,7 @@ export default function VaccinationRecordForm({ open, entry, onClose, onSave, re
           <ProphylaxisAdministrationSection
             orders={latestConsultation?.prophylaxis_orders}
             stock={prophylaxisStock}
+            presetSpecs={prophylaxisPresetSpecs}
             records={prophylaxisRecords}
             value={prophylaxisAdministrations}
             onChange={setProphylaxisAdministrations}

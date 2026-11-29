@@ -55,6 +55,11 @@ class ProphylaxisService
         return (bool) preg_match('/(?:^|[^a-z])(?:ERIG|RIG|equirab|favirab)(?:$|[^a-z])|equine rabies|rabies immunoglobulin|rabies immune globulin/i', $name);
     }
 
+    public static function isHrigBrand(string $vaccineType): bool
+    {
+        return (bool) preg_match('/(?:^|[^a-z])HRIG(?:$|[^a-z])|human rabies/i', trim($vaccineType));
+    }
+
     public static function configuredRigBrands(?int $clinicId = null): array
     {
         $presets = \App\Models\VaccineTypePreset::query()
@@ -291,7 +296,8 @@ class ProphylaxisService
                 if ($date->lt($start) || $date->gt($start->copy()->addDays(7))) {
                     $this->fail('RIG must be administered from day 0 through day 7 after the first rabies vaccine, not after day 7.');
                 }
-                $maximum = (float) $orders['rig_weight_kg'] * 40;
+                $iuPerKg = self::isHrigBrand($medication) ? 20 : 40;
+                $maximum = (float) $orders['rig_weight_kg'] * $iuPerKg;
                 if (empty($item['dose_iu']) || (float) $item['dose_iu'] > $maximum + 0.001) {
                     $this->fail("{$medication} requires a dose in IU no greater than the weight-based maximum of {$maximum} IU.");
                 }
@@ -336,6 +342,36 @@ class ProphylaxisService
             $dosageML = (isset($item['dosage_ml']) && $item['dosage_ml'] !== '' && $item['dosage_ml'] !== null) ? $item['dosage_ml'] : null;
             $doseIU = (isset($item['dose_iu']) && $item['dose_iu'] !== '' && $item['dose_iu'] !== null) ? $item['dose_iu'] : null;
 
+            // Compute RIG volume used (mL) and separate unused/wasted remainder from opened vials
+            $rigWastedMl = 0.0;
+            $rigWastedIu = 0.0;
+            $rigUsedMl = 0.0;
+            $rigOpenedMl = 0.0;
+            if ($isRig && $doseIU !== null && (float) $doseIU > 0) {
+                $preset = \App\Models\VaccineTypePreset::query()
+                    ->where(fn ($q) => $q->whereNull('clinic_id')->orWhere('clinic_id', $incident->clinic_id))
+                    ->whereRaw('LOWER(vaccine_name) = ?', [strtolower(trim((string) $batch->vaccine_type))])
+                    ->orderByRaw('clinic_id IS NULL ASC')
+                    ->first();
+
+                $isHrig = self::isHrigBrand($medication) || self::isHrigBrand((string) $batch->vaccine_type);
+                $vialVolumeMl = ($preset && $preset->vial_volume_ml !== null && (float) $preset->vial_volume_ml > 0)
+                    ? (float) $preset->vial_volume_ml
+                    : ($isHrig ? 2.0 : 5.0);
+                $iuPerMl = ($preset && $preset->iu_per_ml !== null && (float) $preset->iu_per_ml > 0)
+                    ? (float) $preset->iu_per_ml
+                    : ($isHrig ? 150.0 : 200.0);
+
+                $rigUsedMl = round((float) $doseIU / $iuPerMl, 2);
+                if ($dosageML === null) {
+                    $dosageML = $rigUsedMl;
+                }
+                $rigOpenedMl = round($unitsUsed * $vialVolumeMl, 2);
+                $rigOpenedIu = round($rigOpenedMl * $iuPerMl, 2);
+                $rigWastedMl = round(max(0.0, $rigOpenedMl - $rigUsedMl), 2);
+                $rigWastedIu = round(max(0.0, $rigOpenedIu - (float) $doseIU), 2);
+            }
+
             TreatmentRecord::where('clinic_id', $incident->clinic_id)
                 ->where('patient_id', $incident->patient_id)
                 ->where('bite_id', $incident->bite_id)
@@ -364,6 +400,22 @@ class ProphylaxisService
                 'batch_no' => $batch->batch_number,
                 'expiration_date' => $batch->expiration_date,
             ]);
+
+            if ($isRig && $rigWastedMl > 0.01) {
+                \App\Models\VaccineVialWastage::create([
+                    'clinic_id'          => $incident->clinic_id,
+                    'vial_id'            => null,
+                    'inventory_id'       => $batch->inventory_id,
+                    'vaccine_type'       => $batch->vaccine_type,
+                    'batch_number'       => $batch->batch_number,
+                    'portions_discarded' => 0,
+                    'wasted_ml'          => $rigWastedMl,
+                    'wasted_iu'          => $rigWastedIu,
+                    'reason'             => "Unused RIG remainder after weight-based administration ({$rigUsedMl} mL used / {$rigOpenedMl} mL opened from {$unitsUsed} vial(s); {$rigWastedMl} mL / {$rigWastedIu} IU discarded per single-patient RIG protocol)",
+                    'disposed_at'        => now(),
+                    'disposed_by'        => $userId,
+                ]);
+            }
         }
     }
 

@@ -878,12 +878,22 @@ class PatientService
         }
 
         if ($isPendingTreatmentReassessment) {
+            $configService = app(\App\Services\Clinic\ClinicModuleConfigService::class);
+            $clinicConfig = $configService->getOrCreateConfigForClinic($clinicId);
+            $fieldRules = $configService->normalizeFieldRules($clinicConfig->field_rules);
+
             $bp = trim((string) ($payload['blood_pressure'] ?? ''));
             $temp = trim((string) ($payload['temperature'] ?? ''));
             $weight = trim((string) ($payload['weight'] ?? ''));
             $height = trim((string) ($payload['height'] ?? ''));
 
-            if ($bp === '' || $temp === '' || $weight === '' || $height === '') {
+            $missingRequiredVitals =
+                (($fieldRules['blood_pressure'] ?? 'required') === 'required' && $bp === '') ||
+                (($fieldRules['temperature'] ?? 'required') === 'required' && $temp === '') ||
+                (($fieldRules['weight'] ?? 'required') === 'required' && $weight === '') ||
+                (($fieldRules['height'] ?? 'required') === 'required' && $height === '');
+
+            if ($missingRequiredVitals) {
                 return [
                     'status' => 422,
                     'data' => [

@@ -2,6 +2,7 @@ import { useState, useEffect } from 'react';
 import FormModal from '../../../components/forms/FormModal';
 import api from '../../../shared/services/api';
 import { useAuth } from '../../../shared/contexts/AuthContext';
+import { useClinicModuleConfig } from '../../../hooks/useClinicModuleConfig';
 import type { Patient, DuplicatePatientMatch, PsgcItem } from '../types';
 import { checkDuplicatePatients } from '../services';
 import {
@@ -181,6 +182,15 @@ export default function OnlineIntakeCheckInModal({
   onSuccess,
 }: OnlineIntakeCheckInModalProps) {
   const { user } = useAuth();
+  const { isFieldVisible, isFieldRequired } = useClinicModuleConfig();
+  const bpVisible = isFieldVisible('blood_pressure');
+  const bpRequired = isFieldRequired('blood_pressure');
+  const tempVisible = isFieldVisible('temperature');
+  const tempRequired = isFieldRequired('temperature');
+  const weightVisible = isFieldVisible('weight');
+  const weightRequired = isFieldRequired('weight');
+  const heightVisible = isFieldVisible('height');
+  const heightRequired = isFieldRequired('height');
 
   const [consultationDate, setConsultationDate] = useState(getManilaDateString());
   const [consultationTime, setConsultationTime] = useState(getManilaTimeString());
@@ -373,37 +383,59 @@ export default function OnlineIntakeCheckInModal({
     let finalBP: string | undefined = undefined;
     const sysTrim = systolic.trim();
     const diaTrim = diastolic.trim();
-    if (sysTrim || diaTrim) {
-      if (!sysTrim || !diaTrim) {
+    if (bpVisible) {
+      if (!sysTrim && !diaTrim) {
+        if (bpRequired) {
+          setError('Blood Pressure (both systolic and diastolic) is required.');
+          return;
+        }
+      } else if (!sysTrim || !diaTrim) {
         setError('Both systolic and diastolic values are required for blood pressure (e.g. 120/80).');
         return;
+      } else {
+        finalBP = `${sysTrim}/${diaTrim}`;
+        if (!/^\d{2,3}\/\d{2,3}$/.test(finalBP)) {
+          setError('Blood Pressure must be formatted as systolic/diastolic (e.g. 120/80).');
+          return;
+        }
       }
-      finalBP = `${sysTrim}/${diaTrim}`;
-      if (!/^\d{2,3}\/\d{2,3}$/.test(finalBP)) {
-        setError('Blood Pressure must be formatted as systolic/diastolic (e.g. 120/80).');
+    }
+
+    if (tempVisible) {
+      const tempError = validateTemperatureValue(temperature, { required: tempRequired });
+      if (tempError) {
+        setError(tempError);
         return;
       }
     }
 
-    const tempError = validateTemperatureValue(temperature, { required: false });
-    if (tempError) {
-      setError(tempError);
-      return;
-    }
-
-    if (height.trim()) {
-      const hNum = Number(height.trim());
-      if (isNaN(hNum) || hNum < 20 || hNum > 250) {
-        setError('Height must be a valid number between 20 and 250 cm.');
-        return;
+    if (heightVisible) {
+      if (!height.trim()) {
+        if (heightRequired) {
+          setError('Height (cm) is required.');
+          return;
+        }
+      } else {
+        const hNum = Number(height.trim());
+        if (isNaN(hNum) || hNum < 20 || hNum > 250) {
+          setError('Height must be a valid number between 20 and 250 cm.');
+          return;
+        }
       }
     }
 
-    if (weight.trim()) {
-      const wNum = Number(weight.trim());
-      if (isNaN(wNum) || wNum < 0.5 || wNum > 300) {
-        setError('Weight must be a valid number between 0.5 and 300 kg.');
-        return;
+    if (weightVisible) {
+      if (!weight.trim()) {
+        if (weightRequired) {
+          setError('Weight (kg) is required.');
+          return;
+        }
+      } else {
+        const wNum = Number(weight.trim());
+        if (isNaN(wNum) || wNum < 0.5 || wNum > 300) {
+          setError('Weight must be a valid number between 0.5 and 300 kg.');
+          return;
+        }
       }
     }
 
@@ -451,37 +483,59 @@ export default function OnlineIntakeCheckInModal({
     let finalBP: string | undefined = undefined;
     const sysTrim = systolic.trim();
     const diaTrim = diastolic.trim();
-    if (sysTrim || diaTrim) {
-      if (!sysTrim || !diaTrim) {
+    if (bpVisible) {
+      if (!sysTrim && !diaTrim) {
+        if (bpRequired) {
+          setError('Blood Pressure (both systolic and diastolic) is required.');
+          return;
+        }
+      } else if (!sysTrim || !diaTrim) {
         setError('Both systolic and diastolic values are required for blood pressure (e.g. 120/80).');
         return;
+      } else {
+        finalBP = `${sysTrim}/${diaTrim}`;
+        if (!/^\d{2,3}\/\d{2,3}$/.test(finalBP)) {
+          setError('Blood Pressure must be formatted as systolic/diastolic (e.g. 120/80).');
+          return;
+        }
       }
-      finalBP = `${sysTrim}/${diaTrim}`;
-      if (!/^\d{2,3}\/\d{2,3}$/.test(finalBP)) {
-        setError('Blood Pressure must be formatted as systolic/diastolic (e.g. 120/80).');
+    }
+
+    if (tempVisible) {
+      const tempError = validateTemperatureValue(temperature, { required: tempRequired });
+      if (tempError) {
+        setError(tempError);
         return;
       }
     }
 
-    const tempError = validateTemperatureValue(temperature, { required: false });
-    if (tempError) {
-      setError(tempError);
-      return;
-    }
-
-    if (height.trim()) {
-      const hNum = Number(height.trim());
-      if (isNaN(hNum) || hNum < 20 || hNum > 250) {
-        setError('Height must be a valid number between 20 and 250 cm.');
-        return;
+    if (heightVisible) {
+      if (!height.trim()) {
+        if (heightRequired) {
+          setError('Height (cm) is required.');
+          return;
+        }
+      } else {
+        const hNum = Number(height.trim());
+        if (isNaN(hNum) || hNum < 20 || hNum > 250) {
+          setError('Height must be a valid number between 20 and 250 cm.');
+          return;
+        }
       }
     }
 
-    if (weight.trim()) {
-      const wNum = Number(weight.trim());
-      if (isNaN(wNum) || wNum < 0.5 || wNum > 300) {
-        setError('Weight must be a valid number between 0.5 and 300 kg.');
-        return;
+    if (weightVisible) {
+      if (!weight.trim()) {
+        if (weightRequired) {
+          setError('Weight (kg) is required.');
+          return;
+        }
+      } else {
+        const wNum = Number(weight.trim());
+        if (isNaN(wNum) || wNum < 0.5 || wNum > 300) {
+          setError('Weight must be a valid number between 0.5 and 300 kg.');
+          return;
+        }
       }
     }
 
@@ -1083,6 +1137,7 @@ export default function OnlineIntakeCheckInModal({
             </div>
 
             {/* Row 2: Blood Pressure (Systolic / Diastolic) + Temperature */}
+            {(bpVisible || tempVisible) && (
             <div
               style={{
                 display: 'grid',
@@ -1090,9 +1145,10 @@ export default function OnlineIntakeCheckInModal({
                 gap: '14px 18px',
               }}
             >
+              {bpVisible && (
               <div className="fm-field">
                 <label className="fm-label">
-                  <span>Blood Pressure (mmHg)</span> <span style={{ color: '#ef4444' }}>*</span>
+                  <span>Blood Pressure (mmHg)</span> {bpRequired && <span style={{ color: '#ef4444' }}>*</span>}
                 </label>
                 <div
                   style={{
@@ -1177,10 +1233,12 @@ export default function OnlineIntakeCheckInModal({
                   />
                 </div>
               </div>
+              )}
 
+              {tempVisible && (
               <div className="fm-field">
                 <label className="fm-label">
-                  <span>Temperature (°C)</span> <span style={{ color: '#ef4444' }}>*</span>
+                  <span>Temperature (°C)</span> {tempRequired && <span style={{ color: '#ef4444' }}>*</span>}
                 </label>
                 <input
                   className="fm-input"
@@ -1196,9 +1254,12 @@ export default function OnlineIntakeCheckInModal({
                   style={{ width: '100%', boxSizing: 'border-box' }}
                 />
               </div>
+              )}
             </div>
+            )}
 
             {/* Row 3: Height + Weight */}
+            {(heightVisible || weightVisible) && (
             <div
               style={{
                 display: 'grid',
@@ -1206,9 +1267,10 @@ export default function OnlineIntakeCheckInModal({
                 gap: '14px 18px',
               }}
             >
+              {heightVisible && (
               <div className="fm-field">
                 <label className="fm-label">
-                  <span>Height (cm)</span> <span style={{ color: '#ef4444' }}>*</span>
+                  <span>Height (cm)</span> {heightRequired && <span style={{ color: '#ef4444' }}>*</span>}
                 </label>
                 <input
                   className="fm-input"
@@ -1220,10 +1282,12 @@ export default function OnlineIntakeCheckInModal({
                   style={{ width: '100%', boxSizing: 'border-box' }}
                 />
               </div>
+              )}
 
+              {weightVisible && (
               <div className="fm-field">
                 <label className="fm-label">
-                  <span>Weight (kg)</span> <span style={{ color: '#ef4444' }}>*</span>
+                  <span>Weight (kg)</span> {weightRequired && <span style={{ color: '#ef4444' }}>*</span>}
                 </label>
                 <input
                   className="fm-input"
@@ -1235,7 +1299,9 @@ export default function OnlineIntakeCheckInModal({
                   style={{ width: '100%', boxSizing: 'border-box' }}
                 />
               </div>
+              )}
             </div>
+            )}
 
             {/* Row 4: Attending Provider */}
             <div className="fm-field">

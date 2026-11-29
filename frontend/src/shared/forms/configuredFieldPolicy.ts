@@ -106,6 +106,12 @@ export const ENCLOSING_SECTION_BY_FIELD: Record<
   rig_fee: null,
   anti_rabies_fee: null,
   additional_fees: null,
+
+  // Vital Signs (Registration, Online Check-In, Reassessment & Follow-up Check-In)
+  blood_pressure: null,
+  temperature: null,
+  weight: null,
+  height: null,
 };
 
 /**

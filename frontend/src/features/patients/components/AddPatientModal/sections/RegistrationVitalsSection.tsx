@@ -647,10 +647,11 @@ export function RegistrationVitalsSection<T extends RegistrationVitalsFields = a
               marginBottom: 16,
             }}
           >
+            {isFieldVisible('blood_pressure') && (
             <FormField
               id="field-reg_blood_pressure"
               label="Blood Pressure (mmHg)"
-              required
+              required={isFieldRequired('blood_pressure')}
               error={!!(errors?.reg_blood_pressure || errors?.bp_systolic || errors?.bp_diastolic)}
               errorText={errors?.reg_blood_pressure || errors?.bp_systolic || errors?.bp_diastolic}
             >
@@ -751,11 +752,13 @@ export function RegistrationVitalsSection<T extends RegistrationVitalsFields = a
                 />
               </div>
             </FormField>
+            )}
 
+            {isFieldVisible('temperature') && (
             <FormField
               id="field-reg_temperature"
               label="Temperature (°C)"
-              required
+              required={isFieldRequired('temperature')}
               error={!!errors?.reg_temperature}
               errorText={errors?.reg_temperature}
             >
@@ -779,9 +782,11 @@ export function RegistrationVitalsSection<T extends RegistrationVitalsFields = a
                 style={{ width: '100%', boxSizing: 'border-box' }}
               />
             </FormField>
+            )}
           </div>
 
           {/* Row 3: Height + Weight */}
+          {(isFieldVisible('height') || isFieldVisible('weight')) && (
           <div
             className="fm-grid fm-grid--2"
             style={{
@@ -791,10 +796,11 @@ export function RegistrationVitalsSection<T extends RegistrationVitalsFields = a
               marginBottom: 16,
             }}
           >
+            {isFieldVisible('height') && (
             <FormField
               id="field-reg_height"
               label="Height (cm)"
-              required
+              required={isFieldRequired('height')}
               error={!!errors?.reg_height}
               errorText={errors?.reg_height}
             >
@@ -808,10 +814,12 @@ export function RegistrationVitalsSection<T extends RegistrationVitalsFields = a
                 style={{ width: '100%', boxSizing: 'border-box' }}
               />
             </FormField>
+            )}
+            {isFieldVisible('weight') && (
             <FormField
               id="field-reg_weight"
               label="Weight (kg)"
-              required
+              required={isFieldRequired('weight')}
               error={!!errors?.reg_weight}
               errorText={errors?.reg_weight}
             >
@@ -825,7 +833,9 @@ export function RegistrationVitalsSection<T extends RegistrationVitalsFields = a
                 style={{ width: '100%', boxSizing: 'border-box' }}
               />
             </FormField>
+            )}
           </div>
+          )}
 
           {/* Row 4: Attending Provider */}
           {isReferral && (
@@ -915,10 +925,11 @@ export function RegistrationVitalsSection<T extends RegistrationVitalsFields = a
 
           {/* Row 2: BP + Temperature */}
           <div className="fm-grid fm-grid--2" style={{ marginBottom: 14 }}>
+            {isFieldVisible('blood_pressure') && (
             <FormField
               id="field-reg_blood_pressure"
               label="Blood Pressure (mmHg)"
-              required
+              required={isFieldRequired('blood_pressure')}
               error={!!(errors?.reg_blood_pressure || errors?.bp_systolic || errors?.bp_diastolic)}
               errorText={errors?.reg_blood_pressure || errors?.bp_systolic || errors?.bp_diastolic}
             >
@@ -993,11 +1004,13 @@ export function RegistrationVitalsSection<T extends RegistrationVitalsFields = a
                 />
               </div>
             </FormField>
+            )}
 
+            {isFieldVisible('temperature') && (
             <FormField
               id="field-reg_temperature"
               label="Temperature (°C)"
-              required
+              required={isFieldRequired('temperature')}
               error={!!errors?.reg_temperature}
               errorText={errors?.reg_temperature}
             >
@@ -1020,14 +1033,17 @@ export function RegistrationVitalsSection<T extends RegistrationVitalsFields = a
                 placeholder="36.5"
               />
             </FormField>
+            )}
           </div>
 
           {/* Row 3: Height + Weight */}
+          {(isFieldVisible('height') || isFieldVisible('weight')) && (
           <div className="fm-grid fm-grid--2" style={{ marginBottom: 14 }}>
+            {isFieldVisible('height') && (
             <FormField
               id="field-reg_height"
               label="Height (cm)"
-              required
+              required={isFieldRequired('height')}
               error={!!errors?.reg_height}
               errorText={errors?.reg_height}
             >
@@ -1040,10 +1056,12 @@ export function RegistrationVitalsSection<T extends RegistrationVitalsFields = a
                 placeholder="170"
               />
             </FormField>
+            )}
+            {isFieldVisible('weight') && (
             <FormField
               id="field-reg_weight"
               label="Weight (kg)"
-              required
+              required={isFieldRequired('weight')}
               error={!!errors?.reg_weight}
               errorText={errors?.reg_weight}
             >
@@ -1056,7 +1074,9 @@ export function RegistrationVitalsSection<T extends RegistrationVitalsFields = a
                 placeholder="70"
               />
             </FormField>
+            )}
           </div>
+          )}
 
           {/* Row 4: Attending Provider (full width) */}
           {isReferral && (

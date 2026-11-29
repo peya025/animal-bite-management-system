@@ -151,7 +151,11 @@ class ClinicModuleConfigCharacterizationTest extends TestCase
 
         $data = $response->json();
         $this->assertIsArray($data['field_rules']);
-        $this->assertCount(44, $data['field_rules']);
+        $this->assertCount(48, $data['field_rules']);
+        $this->assertEquals('required', $data['field_rules']['blood_pressure']);
+        $this->assertEquals('required', $data['field_rules']['temperature']);
+        $this->assertEquals('required', $data['field_rules']['weight']);
+        $this->assertEquals('required', $data['field_rules']['height']);
         $this->assertEquals('optional', $data['field_rules']['blood_type']);
         $this->assertEquals('required', $data['field_rules']['address_municipality']);
         $this->assertEquals('required', $data['field_rules']['bite_date']);

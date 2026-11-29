@@ -208,6 +208,8 @@ export interface VaccineTypePreset {
   administration_route?: string;
   is_multidose?: boolean;
   doses_per_vial?: number;
+  vial_volume_ml?: number | null;
+  iu_per_ml?: number | null;
   regimen_units_per_patient?: number;
   active_batches_count?: number;
   total_stock?: number;

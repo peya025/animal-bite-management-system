@@ -94,10 +94,10 @@ class UpdateClinicModuleConfigRequest extends FormRequest
             'clinical_options.body_part_groups.*.is_custom' => 'sometimes|boolean',
         ];
 
-        $newFeeKeys = ['rig_fee', 'anti_rabies_fee', 'additional_fees'];
+        $optionalNewKeys = ['rig_fee', 'anti_rabies_fee', 'additional_fees', 'blood_pressure', 'temperature', 'weight', 'height'];
 
         foreach (array_keys($service->getDefaultFieldRules()) as $fieldKey) {
-            if (in_array($fieldKey, $newFeeKeys, true)) {
+            if (in_array($fieldKey, $optionalNewKeys, true)) {
                 $rules["field_rules.{$fieldKey}"] = 'sometimes|in:required,optional,hidden';
             } else {
                 $rules["field_rules.{$fieldKey}"] = 'required|in:required,optional,hidden';

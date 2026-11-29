@@ -1151,6 +1151,7 @@ export default function ModuleConfigPage() {
                   {CANONICAL_SECTIONS.filter((s) => s.moduleKey === 'registration_module_enabled').map((section) =>
                     renderSectionCard(section)
                   )}
+                  {renderVitalsConfigCard()}
                   {renderClinicalOptionsCard()}
                   {renderFeesAndPaymentCard()}
                 </div>
@@ -1184,6 +1185,7 @@ export default function ModuleConfigPage() {
                   {CANONICAL_SECTIONS.filter((s) => s.moduleKey === 'triage_module_enabled').map((section) =>
                     renderSectionCard(section)
                   )}
+                  {renderVitalsConfigCard()}
                 </div>
               )}
             </Paper>
@@ -2176,6 +2178,96 @@ export default function ModuleConfigPage() {
                 );
               })}
             </div>
+          </div>
+        )}
+      </div>
+    );
+  }
+
+  function renderVitalsConfigCard() {
+    const isExpanded = expandedSections.includes('vitals_config');
+    const vitalFields: FieldMeta[] = [
+      { key: 'blood_pressure', label: 'Blood Pressure (mmHg)', description: 'Systolic/diastolic BP captured at registration, online check-in, reassessment, and follow-up visits' },
+      { key: 'temperature', label: 'Temperature (°C)', description: 'Body temperature in Celsius captured at registration and check-in' },
+      { key: 'weight', label: 'Weight (kg)', description: 'Patient weight in kg (also used for weight-based RIG dosing)' },
+      { key: 'height', label: 'Height (cm)', description: 'Patient height in cm captured at registration and check-in' },
+    ];
+
+    return (
+      <div
+        data-testid="module-config-vitals"
+        style={{
+          border: '1px solid var(--border-glow, #e0eae3)',
+          borderRadius: '12px',
+          background: 'var(--card-bg-solid, #ffffff)',
+          overflow: 'hidden',
+        }}
+      >
+        <div
+          onClick={() => toggleAccordion('vitals_config')}
+          style={{
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'space-between',
+            padding: '0.9rem 1.15rem',
+            cursor: 'pointer',
+            background: isExpanded ? '#f0fdf4' : 'transparent',
+            borderBottom: isExpanded ? '1px solid #dcfce7' : 'none',
+          }}
+        >
+          <div>
+            <div style={{ fontSize: '0.9rem', fontWeight: 700, color: '#0f172a', display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
+              <span>Vital Signs (BP, Temperature, Weight, Height)</span>
+              <span style={{ fontSize: '0.7rem', fontWeight: 600, padding: '2px 8px', borderRadius: 999, background: '#dcfce7', color: '#166534' }}>
+                Form 1 · Online · Follow-Up Check-In
+              </span>
+            </div>
+            <div style={{ fontSize: '0.75rem', color: '#64748b', marginTop: '0.15rem' }}>
+              Configure whether each vital sign is Required, Optional, or Hidden across registration and patient check-in forms.
+            </div>
+          </div>
+          <span style={{ fontSize: '0.8rem', fontWeight: 600, color: '#059669' }}>
+            {isExpanded ? 'Hide ▲' : 'Configure ▼'}
+          </span>
+        </div>
+
+        {isExpanded && (
+          <div style={{ padding: '0.85rem 1.15rem', display: 'flex', flexDirection: 'column', gap: '0.5rem' }}>
+            {vitalFields.map((field) => {
+              const currentRule = draft.fieldRules[field.key] ?? DEFAULT_CANONICAL_FIELD_RULES[field.key];
+              const fieldErrorKey = `field_rules.${field.key}`;
+              const hasFieldError = validationErrors[fieldErrorKey] !== undefined;
+              return (
+                <div
+                  key={field.key}
+                  style={{
+                    display: 'flex',
+                    alignItems: 'center',
+                    justifyContent: 'space-between',
+                    gap: '1rem',
+                    padding: '0.6rem 0.75rem',
+                    borderRadius: '8px',
+                    border: '1px solid #e2e8f0',
+                    background: '#ffffff',
+                  }}
+                >
+                  <div style={{ minWidth: 0 }}>
+                    <div style={{ fontSize: '0.8125rem', fontWeight: 600, color: '#1e293b' }}>
+                      <label htmlFor={`field-select-${field.key}`}>{field.label}</label>
+                    </div>
+                    <div style={{ fontSize: '0.7rem', color: '#64748b', marginTop: '0.1rem' }}>
+                      {field.description}
+                    </div>
+                    {hasFieldError && (
+                      <div style={{ fontSize: '0.7rem', color: '#dc2626', marginTop: '0.2rem' }}>
+                        {validationErrors[fieldErrorKey].join(', ')}
+                      </div>
+                    )}
+                  </div>
+                  {renderFieldRuleControl(field, currentRule, hasFieldError)}
+                </div>
+              );
+            })}
           </div>
         )}
       </div>

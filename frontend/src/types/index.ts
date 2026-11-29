@@ -223,6 +223,12 @@ export interface FieldRules {
   rig_fee: FieldRuleValue;
   anti_rabies_fee: FieldRuleValue;
   additional_fees: FieldRuleValue;
+
+  // VITAL SIGNS (Registration, Online Check-In, Reassessment & Follow-up, default Required)
+  blood_pressure: FieldRuleValue;
+  temperature: FieldRuleValue;
+  weight: FieldRuleValue;
+  height: FieldRuleValue;
 }
 
 export type FieldRuleKey = keyof FieldRules;
@@ -371,6 +377,10 @@ export const DEFAULT_CANONICAL_FIELD_RULES: Readonly<FieldRules> = Object.freeze
   rig_fee: 'hidden',
   anti_rabies_fee: 'hidden',
   additional_fees: 'hidden',
+  blood_pressure: 'required',
+  temperature: 'required',
+  weight: 'required',
+  height: 'required',
 });
 
 export const DEFAULT_CANONICAL_SECTIONS: Readonly<ClinicModuleSections> = Object.freeze({

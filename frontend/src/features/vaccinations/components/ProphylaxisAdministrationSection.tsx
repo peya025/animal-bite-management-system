@@ -3,7 +3,7 @@ import { useClinicModuleConfig } from '../../../hooks/useClinicModuleConfig';
 import { HugeiconsIcon } from '@hugeicons/react';
 import { Medicine01Icon, AlertCircleIcon, Tick02Icon } from '@hugeicons/core-free-icons';
 import { PROPHYLAXIS_GROUPS, PROPHYLAXIS_LABELS, PROPHYLAXIS_PRODUCTS } from '../../../shared/types/prophylaxis';
-import type { ProphylaxisOrders, ProphylaxisAdministration, ProphylaxisStock } from '../../../shared/types/prophylaxis';
+import type { ProphylaxisOrders, ProphylaxisAdministration, ProphylaxisPresetSpec, ProphylaxisStock } from '../../../shared/types/prophylaxis';
 import { sanitizeDateInput } from '../../../shared/utils/date';
 import { SearchableSelect } from '../../../shared/components';
 import { buildIcd10Options } from '../../../shared/constants/icd10Codes';
@@ -37,6 +37,7 @@ interface ProphylaxisAdministrationSectionProps {
   orders?: ProphylaxisOrders;
   records: ProphylaxisRecord[];
   stock: ProphylaxisStock | null | undefined;
+  presetSpecs?: Record<string, ProphylaxisPresetSpec>;
   value: ProphylaxisAdministration[];
   onChange: (value: ProphylaxisAdministration[]) => void;
   disabled: boolean;
@@ -49,6 +50,7 @@ interface ProphylaxisAdministrationSectionProps {
 export default function ProphylaxisAdministrationSection({
   orders,
   stock,
+  presetSpecs = {},
   records,
   value,
   onChange,
@@ -60,10 +62,22 @@ export default function ProphylaxisAdministrationSection({
   const hasAutoInitializedRef = useRef<Record<string, boolean>>({});
 
   const rigWeightKg = Number(orders?.rig_weight_kg || 0);
-  const rigMaxIu = rigWeightKg > 0 ? Math.round(rigWeightKg * 40) : 0;
-  const computeRigVials = (doseIuValue: number | string, maxStock?: number): string => {
+  const getRigSpec = (productName: string) => {
+    const isHrig = /(?:^|[^a-z])HRIG(?:$|[^a-z])|human rabies/i.test(productName.trim());
+    const iuPerKg = isHrig ? 20 : 40;
+    const spec =
+      presetSpecs[productName] ||
+      Object.entries(presetSpecs).find(([k]) => k.toLowerCase() === productName.toLowerCase())?.[1];
+    const vialVolumeMl = spec?.vial_volume_ml && spec.vial_volume_ml > 0 ? spec.vial_volume_ml : isHrig ? 2 : 5;
+    const iuPerMl = spec?.iu_per_ml && spec.iu_per_ml > 0 ? spec.iu_per_ml : isHrig ? 150 : 200;
+    const iuPerVial = vialVolumeMl * iuPerMl;
+    const maxIu = rigWeightKg > 0 ? Math.round(rigWeightKg * iuPerKg) : 0;
+    return { isHrig, iuPerKg, vialVolumeMl, iuPerMl, iuPerVial, maxIu };
+  };
+  const computeRigVials = (productName: string, doseIuValue: number | string, maxStock?: number): string => {
+    const { iuPerVial } = getRigSpec(productName);
     const iu = Number(doseIuValue || 0);
-    const needed = iu > 0 ? Math.max(1, Math.ceil(iu / 1000)) : 1;
+    const needed = iu > 0 && iuPerVial > 0 ? Math.max(1, Math.ceil(iu / iuPerVial)) : 1;
     if (maxStock && maxStock > 0) {
       return String(Math.min(needed, maxStock));
     }
@@ -108,6 +122,7 @@ export default function ProphylaxisAdministrationSection({
       if (!exists) {
         hasAutoInitializedRef.current[key] = true;
         const firstBatch = batches[0];
+        const rigSpec = getRigSpec(product);
         const newItem: ProphylaxisAdministration = {
           medication: product,
           status: 'administered',
@@ -115,22 +130,29 @@ export default function ProphylaxisAdministrationSection({
           inventory_id: firstBatch ? String(firstBatch.inventory_id) : '',
           inventory_units_used:
             group === 'rig'
-              ? computeRigVials(rigMaxIu, Number(firstBatch?.current_quantity || 0))
+              ? computeRigVials(product, rigSpec.maxIu, Number(firstBatch?.current_quantity || 0))
               : '1',
           route: group === 'rig' ? 'wound_infiltration' : 'IM',
           injection_site: group === 'rig' ? resolvedInfiltrationSite : 'Right deltoid',
-          dosage_ml: group === 'tetanus_vaccine' ? '0.5' : group === 'rig' ? '' : '1.0',
+          dosage_ml:
+            group === 'tetanus_vaccine'
+              ? '0.5'
+              : group === 'rig' && rigSpec.maxIu > 0
+              ? (rigSpec.maxIu / rigSpec.iuPerMl).toFixed(2)
+              : group === 'rig'
+              ? ''
+              : '1.0',
           dose_iu:
             group === 'tetanus_passive'
               ? '1500'
-              : group === 'rig' && rigMaxIu > 0
-              ? String(rigMaxIu)
+              : group === 'rig' && rigSpec.maxIu > 0
+              ? String(rigSpec.maxIu)
               : '',
         };
         onChange([...value, newItem]);
       }
     });
-  }, [orders, stock, records, disabled, today, value, onChange, rigMaxIu, resolvedInfiltrationSite]);
+  }, [orders, stock, records, disabled, today, value, onChange, rigWeightKg, presetSpecs, resolvedInfiltrationSite]);
 
   // If item exists in value but inventory_id is missing, auto-select FIFO batch when stock arrives
   useEffect(() => {
@@ -258,6 +280,7 @@ export default function ProphylaxisAdministrationSection({
                           onChange(value.filter((record) => record.medication !== product));
                         } else {
                           const firstBatch = batches[0];
+                          const rigSpec = getRigSpec(product);
                           const nextItem: ProphylaxisAdministration = {
                             medication: product,
                             status: 'administered',
@@ -266,16 +289,23 @@ export default function ProphylaxisAdministrationSection({
                             inventory_id: firstBatch ? String(firstBatch.inventory_id) : '',
                             inventory_units_used:
                               group === 'rig'
-                                ? computeRigVials(rigMaxIu, Number(firstBatch?.current_quantity || 0))
+                                ? computeRigVials(product, rigSpec.maxIu, Number(firstBatch?.current_quantity || 0))
                                 : '1',
                             route: group === 'rig' ? 'wound_infiltration' : 'IM',
                             injection_site: group === 'rig' ? resolvedInfiltrationSite : 'Right deltoid',
-                            dosage_ml: group === 'tetanus_vaccine' ? '0.5' : group === 'rig' ? '' : '1.0',
+                            dosage_ml:
+                              group === 'tetanus_vaccine'
+                                ? '0.5'
+                                : group === 'rig' && rigSpec.maxIu > 0
+                                ? (rigSpec.maxIu / rigSpec.iuPerMl).toFixed(2)
+                                : group === 'rig'
+                                ? ''
+                                : '1.0',
                             dose_iu:
                               group === 'tetanus_passive'
                                 ? '1500'
-                                : group === 'rig' && rigMaxIu > 0
-                                ? String(rigMaxIu)
+                                : group === 'rig' && rigSpec.maxIu > 0
+                                ? String(rigSpec.maxIu)
                                 : '',
                           };
                           onChange([
@@ -528,19 +558,29 @@ export default function ProphylaxisAdministrationSection({
                         </label>
                       </div>
 
-                      {((group === 'rig' || group === 'tetanus_passive') || (group === 'rig' && isFieldVisible('injection_site'))) && (
+                      {((group === 'rig' || group === 'tetanus_passive') || (group === 'rig' && isFieldVisible('injection_site'))) && (() => {
+                        const rigSpec = getRigSpec(product);
+                        const enteredIu = Number(item.dose_iu || 0);
+                        const enteredVials = Math.max(1, Number(item.inventory_units_used || 1));
+                        const usedMl = enteredIu > 0 ? enteredIu / rigSpec.iuPerMl : 0;
+                        const openedMl = enteredVials * rigSpec.vialVolumeMl;
+                        const wastedMl = Math.max(0, openedMl - usedMl);
+                        const wastedIu = Math.max(0, openedMl * rigSpec.iuPerMl - enteredIu);
+
+                        return (
+                        <>
                         <div style={{ display: 'grid', gridTemplateColumns: '1fr 1.5fr', gap: 10 }}>
                           {(group === 'rig' || group === 'tetanus_passive') && (
                             <label className="fm-field" style={{ margin: 0 }}>
                               <span className="fm-label" style={{ fontSize: 11.5, fontWeight: 600, color: '#475569', marginBottom: 2, display: 'block' }}>
-                                Dose (IU){group === 'rig' && rigMaxIu > 0 ? ` · max ${rigMaxIu}` : ''}
+                                Dose (IU){group === 'rig' && rigSpec.maxIu > 0 ? ` · max ${rigSpec.maxIu} (${rigSpec.iuPerKg} IU/kg)` : ''}
                               </span>
                               <input
                                 className="fm-input"
                                 type="number"
                                 step="0.01"
                                 min="0.01"
-                                max={group === 'rig' && rigMaxIu > 0 ? rigMaxIu : undefined}
+                                max={group === 'rig' && rigSpec.maxIu > 0 ? rigSpec.maxIu : undefined}
                                 placeholder="IU"
                                 value={item.dose_iu}
                                 disabled={disabled}
@@ -552,13 +592,15 @@ export default function ProphylaxisAdministrationSection({
                                       (b) => String(b.inventory_id) === String(item.inventory_id)
                                     );
                                     const autoVials = computeRigVials(
+                                      product,
                                       nextIu,
                                       Number(selectedBatch?.current_quantity || 0)
                                     );
+                                    const nextMl = Number(nextIu) > 0 ? (Number(nextIu) / rigSpec.iuPerMl).toFixed(2) : '';
                                     onChange(
                                       value.map((r) =>
                                         r.medication === product
-                                          ? { ...r, dose_iu: nextIu, inventory_units_used: autoVials }
+                                          ? { ...r, dose_iu: nextIu, dosage_ml: nextMl, inventory_units_used: autoVials }
                                           : r
                                       )
                                     );
@@ -587,7 +629,37 @@ export default function ProphylaxisAdministrationSection({
                             </label>
                           )}
                         </div>
-                      )}
+
+                        {group === 'rig' && enteredIu > 0 && (
+                          <div
+                            style={{
+                              display: 'flex',
+                              flexWrap: 'wrap',
+                              alignItems: 'center',
+                              gap: '6px 12px',
+                              padding: '6px 12px',
+                              borderRadius: 9999,
+                              fontSize: 11.5,
+                              fontWeight: 600,
+                              background: wastedMl > 0.01 ? '#fffbeb' : '#ecfdf5',
+                              border: `1px solid ${wastedMl > 0.01 ? '#fde68a' : '#a7f3d0'}`,
+                              color: wastedMl > 0.01 ? '#92400e' : '#065f46',
+                            }}
+                          >
+                            <span>Used: {usedMl.toFixed(1)} mL ({Math.round(enteredIu)} IU)</span>
+                            <span>·</span>
+                            <span>Opened: {enteredVials} {enteredVials === 1 ? 'vial' : 'vials'} ({openedMl.toFixed(1)} mL)</span>
+                            <span>·</span>
+                            <span>
+                              {wastedMl > 0.01
+                                ? `Wasted remainder: ${wastedMl.toFixed(1)} mL (${Math.round(wastedIu)} IU) — auto-logged`
+                                : 'No remainder wasted'}
+                            </span>
+                          </div>
+                        )}
+                        </>
+                        );
+                      })()}
                     </div>
                   )}
                 </>

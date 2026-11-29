@@ -19,6 +19,8 @@ class VaccineVialWastage extends Model
         'vaccine_type',
         'batch_number',
         'portions_discarded',
+        'wasted_ml',
+        'wasted_iu',
         'reason',
         'disposed_at',
         'disposed_by',
@@ -26,6 +28,8 @@ class VaccineVialWastage extends Model
 
     protected $casts = [
         'portions_discarded' => 'integer',
+        'wasted_ml'          => 'decimal:2',
+        'wasted_iu'          => 'decimal:2',
         'disposed_at'        => 'datetime',
     ];
 

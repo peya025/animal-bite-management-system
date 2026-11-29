@@ -89,6 +89,12 @@ class ClinicModuleConfigService
             'rig_fee'                       => 'hidden',
             'anti_rabies_fee'               => 'hidden',
             'additional_fees'               => 'hidden',
+
+            // 9. VITAL SIGNS (Registration, Triage & Follow-up Check-In, default Required)
+            'blood_pressure'                => 'required',
+            'temperature'                   => 'required',
+            'weight'                        => 'required',
+            'height'                        => 'required',
         ];
     }
 
@@ -164,10 +170,10 @@ class ClinicModuleConfigService
     {
         $normalized = $this->getDefaultFieldRules();
 
-        // Preserve saved values for new fee keys if an older client payload omits them
-        $newFeeKeys = ['rig_fee', 'anti_rabies_fee', 'additional_fees'];
+        // Preserve saved values for newly introduced keys if an older client payload omits them
+        $preservedNewKeys = ['rig_fee', 'anti_rabies_fee', 'additional_fees', 'blood_pressure', 'temperature', 'weight', 'height'];
         if (!empty($fallbackRules)) {
-            foreach ($newFeeKeys as $newKey) {
+            foreach ($preservedNewKeys as $newKey) {
                 if (isset($fallbackRules[$newKey]) && in_array($fallbackRules[$newKey], ['required', 'optional', 'hidden'], true)) {
                     $normalized[$newKey] = $fallbackRules[$newKey];
                 }

@@ -65,11 +65,17 @@ export interface ProphylaxisStockBatch {
 
 export type ProphylaxisStock = Record<string, ProphylaxisStockBatch[]>;
 
+export interface ProphylaxisPresetSpec {
+  vial_volume_ml: number | null;
+  iu_per_ml: number | null;
+}
+
 export interface ProphylaxisStockResponse {
   stock: ProphylaxisStock;
   tetanus_brands?: string[];
   ats_brands?: string[];
   rig_brands?: string[];
+  preset_specs?: Record<string, ProphylaxisPresetSpec>;
 }
 
 export function isProphylaxisInventoryName(name: string): boolean {

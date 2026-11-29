@@ -3,6 +3,7 @@ import { createPortal } from 'react-dom';
 import FormModal from '../../../components/forms/FormModal';
 import '../../../components/forms/SearchableSelect/SearchableSelect.css';
 import { ALL_HEALTH_FACILITIES } from '../../../shared/constants/healthFacilities';
+import { useClinicModuleConfig } from '../../../hooks/useClinicModuleConfig';
 import api from '../../../shared/services/api';
 import {
   formatTemperatureInput,
@@ -471,6 +472,17 @@ export default function ReturningPatientCheckInModal({
   const [error, setError] = useState('');
   const [submitting, setSubmitting] = useState(false);
 
+  const { isFieldVisible, isFieldRequired } = useClinicModuleConfig();
+  const bpVisible = isFieldVisible('blood_pressure');
+  const bpRequired = isFieldRequired('blood_pressure');
+  const tempVisible = isFieldVisible('temperature');
+  const tempRequired = isFieldRequired('temperature');
+  const weightVisible = isFieldVisible('weight');
+  const weightRequired = isFieldRequired('weight');
+  const heightVisible = isFieldVisible('height');
+  const heightRequired = isFieldRequired('height');
+  const anyVitalVisible = bpVisible || tempVisible || weightVisible || heightVisible;
+
   const isReassess = mode === 'reassess';
   const isNurse = mode === 'nurse';
   const lockPriorAnthropometrics = isReassess || isNurse;
@@ -538,40 +550,61 @@ export default function ReturningPatientCheckInModal({
 
     const sysTrim = systolic.trim();
     const diaTrim = diastolic.trim();
+    const tempTrim = temperature.trim();
+    const weightTrim = weight.trim();
+    const heightTrim = height.trim();
 
-    if (!sysTrim || !diaTrim || !temperature.trim() || !weight.trim() || !height.trim()) {
+    if (
+      (bpVisible && bpRequired && (!sysTrim || !diaTrim)) ||
+      (tempVisible && tempRequired && !tempTrim) ||
+      (weightVisible && weightRequired && !weightTrim) ||
+      (heightVisible && heightRequired && !heightTrim)
+    ) {
       setError(
         isReassess
-          ? 'Updated vital signs (Blood Pressure, Temperature, Weight, and Height) are required before checking in a returning patient for Doctor Reassessment.'
+          ? 'Required vital signs must be completed before checking in a returning patient for Doctor Reassessment.'
           : isNurse
-          ? 'Updated vital signs (Blood Pressure, Temperature, Weight, and Height) are required before checking in the patient for Follow-up / Treatment.'
-          : 'Updated vital signs (Blood Pressure, Temperature, Weight, and Height) are required before checking in the patient for Doctor Triage.'
+          ? 'Required vital signs must be completed before checking in the patient for Follow-up / Treatment.'
+          : 'Required vital signs must be completed before checking in the patient for Doctor Triage.'
       );
       return;
     }
 
-    const finalBloodPressure = `${sysTrim}/${diaTrim}`;
-    if (!/^\d{2,3}\/\d{2,3}$/.test(finalBloodPressure)) {
-      setError('Blood Pressure must be formatted as systolic/diastolic (e.g. 120/80).');
-      return;
+    let finalBloodPressure: string | null = null;
+    if (bpVisible && (sysTrim || diaTrim)) {
+      if (!sysTrim || !diaTrim) {
+        setError('Both systolic and diastolic values are required for Blood Pressure (e.g. 120/80).');
+        return;
+      }
+      finalBloodPressure = `${sysTrim}/${diaTrim}`;
+      if (!/^\d{2,3}\/\d{2,3}$/.test(finalBloodPressure)) {
+        setError('Blood Pressure must be formatted as systolic/diastolic (e.g. 120/80).');
+        return;
+      }
     }
 
-    const tempError = validateTemperatureValue(temperature, { required: true });
-    if (tempError) {
-      setError(tempError);
-      return;
+    if (tempVisible && tempTrim) {
+      const tempError = validateTemperatureValue(tempTrim, { required: tempRequired });
+      if (tempError) {
+        setError(tempError);
+        return;
+      }
     }
 
-    const weightNum = Number(weight.trim());
-    if (isNaN(weightNum) || weightNum < 0.5 || weightNum > 300) {
-      setError('Weight must be a valid number between 0.5 and 300 kg.');
-      return;
+    if (weightVisible && weightTrim) {
+      const weightNum = Number(weightTrim);
+      if (isNaN(weightNum) || weightNum < 0.5 || weightNum > 300) {
+        setError('Weight must be a valid number between 0.5 and 300 kg.');
+        return;
+      }
     }
 
-    const heightNum = Number(height.trim());
-    if (isNaN(heightNum) || heightNum < 20 || heightNum > 250) {
-      setError('Height must be a valid number between 20 and 250 cm.');
-      return;
+    if (heightVisible && heightTrim) {
+      const heightNum = Number(heightTrim);
+      if (isNaN(heightNum) || heightNum < 20 || heightNum > 250) {
+        setError('Height must be a valid number between 20 and 250 cm.');
+        return;
+      }
     }
 
     const patientId = patient.patient_id || (patient as any).id;
@@ -586,10 +619,10 @@ export default function ReturningPatientCheckInModal({
     try {
       const endpoint = customEndpoint || (isNurse ? `/patients/${patientId}/check-in-nurse` : `/patients/${patientId}/check-in`);
       const payload: Record<string, any> = {
-        blood_pressure: finalBloodPressure,
-        temperature: temperature.trim(),
-        weight: weight.trim(),
-        height: height.trim(),
+        blood_pressure: bpVisible ? (finalBloodPressure || null) : null,
+        temperature: tempVisible ? (tempTrim || null) : null,
+        weight: weightVisible ? (weightTrim || null) : null,
+        height: heightVisible ? (heightTrim || null) : null,
         mode_of_transaction: modeOfTransaction,
         referred_by: referredBy.trim() || null,
         consultation_date: getManilaDateString(),
@@ -766,6 +799,7 @@ export default function ReturningPatientCheckInModal({
         )}
 
         {/* Updated Vital Signs Section */}
+        {anyVitalVisible && (
         <div>
           <div
             style={{
@@ -776,10 +810,10 @@ export default function ReturningPatientCheckInModal({
             }}
           >
             {isReassess
-              ? 'Updated Vital Signs (Required Before Doctor Reassessment)'
+              ? 'Updated Vital Signs'
               : isNurse
-              ? 'Current Vital Signs (Required Before Treatment / Follow-Up)'
-              : 'Current Vital Signs (Required Before Doctor Triage)'}
+              ? 'Current Vital Signs (Follow-Up / Treatment)'
+              : 'Current Vital Signs'}
           </div>
 
           {error && (
@@ -806,9 +840,10 @@ export default function ReturningPatientCheckInModal({
               gap: '12px 14px',
             }}
           >
+            {bpVisible && (
             <div className="fm-field">
               <label className="fm-label">
-                Blood Pressure (mmHg) <span>*</span>
+                Blood Pressure (mmHg) {bpRequired && <span>*</span>}
               </label>
               <div
                 style={{
@@ -909,10 +944,12 @@ export default function ReturningPatientCheckInModal({
                 />
               </div>
             </div>
+            )}
 
+            {tempVisible && (
             <div className="fm-field">
               <label className="fm-label">
-                Temperature (°C) <span>*</span>
+                Temperature (°C) {tempRequired && <span>*</span>}
               </label>
               <input
                 type="text"
@@ -928,10 +965,12 @@ export default function ReturningPatientCheckInModal({
                 style={pillInputStyle}
               />
             </div>
+            )}
 
+            {weightVisible && (
             <div className="fm-field">
               <label className="fm-label">
-                Weight (kg) <span>*</span>
+                Weight (kg) {weightRequired && <span>*</span>}
               </label>
               <input
                 ref={weightRef}
@@ -988,10 +1027,12 @@ export default function ReturningPatientCheckInModal({
                 </div>
               )}
             </div>
+            )}
 
+            {heightVisible && (
             <div className="fm-field">
               <label className="fm-label">
-                Height (cm) <span>*</span>
+                Height (cm) {heightRequired && <span>*</span>}
               </label>
               <input
                 ref={heightRef}
@@ -1048,8 +1089,10 @@ export default function ReturningPatientCheckInModal({
                 </div>
               )}
             </div>
+            )}
           </div>
         </div>
+        )}
 
         {/* Referral & Mode of Transaction Section */}
         <div>

@@ -83,7 +83,10 @@ class ProfileSetupController extends ChangeNotifier {
   DateTime? selectedBirthDate;
 
   // PSGC state
-  List<PsgcLocation> provinces = [];
+  List<PsgcLocation> provinces = List<PsgcLocation>.from(
+    PsgcService.fallbackProvinces,
+  );
+  bool _loadedProvincesFromApi = false;
   List<PsgcLocation> municipalities = [];
   List<PsgcLocation> barangays = [];
   String? selectedProvinceCode;
@@ -231,10 +234,12 @@ class ProfileSetupController extends ChangeNotifier {
     _notify();
 
     final effectiveProvinceCode = provinceCode ?? selectedProvinceCode;
-    final Future<List<PsgcLocation>> fetchProvincesFuture = provinces.isEmpty
+    final Future<List<PsgcLocation>> fetchProvincesFuture =
+        !_loadedProvincesFromApi
         ? Future(() async {
             try {
-              return await api.locationProvinces() as List<PsgcLocation>;
+              final list = await api.locationProvinces() as List<PsgcLocation>;
+              return list;
             } catch (_) {
               return <PsgcLocation>[];
             }
@@ -261,8 +266,9 @@ class ProfileSetupController extends ChangeNotifier {
       if (_disposed) return;
 
       final loadedProvinces = results[0] as List<PsgcLocation>;
-      if (provinces.isEmpty && loadedProvinces.isNotEmpty) {
+      if (loadedProvinces.isNotEmpty) {
         provinces = loadedProvinces;
+        _loadedProvincesFromApi = true;
       }
       final ctx = results[1] as ClinicLocationContext;
       final list = results[2] as List<PsgcLocation>;

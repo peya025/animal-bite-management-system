@@ -6,13 +6,14 @@ export interface ProphylaxisOrders {
   tetanus_history: string;
   tetanus_last_dose: string;
   rig_weight_kg: string;
+  rig_dose_iu?: string;
   rig_indication: string;
   notes: string;
 }
 
 export const EMPTY_PROPHYLAXIS_ORDERS: ProphylaxisOrders = {
   tetanus_category: '', tetanus_vaccine: '', tetanus_passive: '', rig: '', tetanus_history: '',
-  tetanus_last_dose: '', rig_weight_kg: '', rig_indication: '', notes: '',
+  tetanus_last_dose: '', rig_weight_kg: '', rig_dose_iu: '', rig_indication: '', notes: '',
 };
 
 export function getTetanusCategoryFromOrders(orders?: Partial<ProphylaxisOrders> | null): string {

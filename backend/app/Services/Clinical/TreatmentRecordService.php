@@ -463,7 +463,7 @@ class TreatmentRecordService
         $cleanOrdersForValidation = is_array($validated['prophylaxis_orders'] ?? null)
             ? collect($validated['prophylaxis_orders'])->only([
                 'tetanus_category', 'tetanus_vaccine', 'tetanus_passive', 'rig',
-                'tetanus_history', 'tetanus_last_dose', 'rig_weight_kg', 'rig_indication', 'notes',
+                'tetanus_history', 'tetanus_last_dose', 'rig_weight_kg', 'rig_dose_iu', 'rig_indication', 'notes',
             ])->toArray()
             : [];
         $submittedCategory = $validated['exposure_category'] ?? null;

@@ -477,7 +477,13 @@ class NotificationBellTest extends TestCase
         ]);
 
         $regNotifs = $this->service->getNotificationsForUser($registrationStaff);
-        $this->assertFalse($regNotifs->contains('title', 'Low Stock Notice'));
+        $nurseNotifsAfterInv = $this->service->getNotificationsForUser($this->nurse);
+        $doctorNotifsAfterInv = $this->service->getNotificationsForUser($this->doctor);
+
+        // Nurse and Registration are alerted for inventory; Doctor (no /inventory access) is not
+        $this->assertTrue($regNotifs->contains('title', 'Low Stock Notice'));
+        $this->assertTrue($nurseNotifsAfterInv->contains('title', 'Low Stock Notice'));
+        $this->assertFalse($doctorNotifsAfterInv->contains('title', 'Low Stock Notice'));
     }
 
     public function test_high_risk_area_resolution_when_records_corrected()

@@ -1,11 +1,12 @@
 import React, { useState, useEffect } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { Box, Paper, Typography, Alert, Tooltip } from '@mui/material';
+import { Box, Paper, Typography, Alert, Tooltip, Tabs, Tab } from '@mui/material';
 import { useTheme } from '@mui/material/styles';
 import { staffApi } from '../../../services/staffApi';
 import { ROUTES } from '../../../shared/config/routes';
 import type { StaffUser, AssignedModule } from '../../../types';
 import ConfirmationDialog from '../../../components/feedback/ConfirmationDialog';
+import ProviderDirectoryPanel from '../components/ProviderDirectoryPanel';
 
 export type StationDesk = 
   | 'station_1' 
@@ -244,6 +245,7 @@ export default function StaffAssignmentPage() {
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState<number | null>(null);
   const [searchTerm, setSearchTerm] = useState('');
+  const [activeTab, setActiveTab] = useState<'assignments' | 'providers'>('assignments');
   const [notification, setNotification] = useState<{
     type: 'success' | 'error';
     message: string;
@@ -449,6 +451,41 @@ export default function StaffAssignmentPage() {
         </div>
       </div>
 
+      {/* Section Tabs */}
+      <Box sx={{ borderBottom: '1px solid var(--border-glow, #e2e8f0)', mb: 2.5 }}>
+        <Tabs
+          value={activeTab}
+          onChange={(_e, val) => setActiveTab(val)}
+          sx={{
+            minHeight: 42,
+            '& .MuiTabs-indicator': {
+              backgroundColor: '#10b981',
+              height: 2.5,
+              borderRadius: '2px 2px 0 0',
+            },
+            '& .MuiTab-root': {
+              textTransform: 'none',
+              fontWeight: 600,
+              fontSize: '13.5px',
+              color: '#64748b',
+              minHeight: 42,
+              px: 2,
+              '&.Mui-selected': {
+                color: '#059669',
+                fontWeight: 700,
+              },
+            },
+          }}
+        >
+          <Tab value="assignments" label="Workstation Assignments" />
+          <Tab value="providers" label="Providers" />
+        </Tabs>
+      </Box>
+
+      {activeTab === 'providers' ? (
+        <ProviderDirectoryPanel onNotify={showNotification} />
+      ) : (
+      <>
       {/* Coverage Alert */}
       {(station1Staff.length === 0 || station2Staff.length === 0) && (
         <Alert
@@ -807,6 +844,8 @@ export default function StaffAssignmentPage() {
           </div>
         </div>
       </div>
+      </>
+      )}
 
       {/* Notification Toast */}
       {notification && (

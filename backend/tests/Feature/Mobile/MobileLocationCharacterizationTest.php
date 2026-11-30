@@ -54,12 +54,16 @@ class MobileLocationCharacterizationTest extends TestCase
         // Mock PSGC API
         Http::fake([
             'https://psgc.gitlab.io/api/provinces/' => Http::response([
+                ['code' => '021500000', 'name' => 'Cagayan'],
                 ['code' => '104300000', 'name' => 'Misamis Oriental'],
                 ['code' => '101300000', 'name' => 'Bukidnon'],
             ], 200),
             'https://psgc.gitlab.io/api/provinces/104300000/cities-municipalities/' => Http::response([
                 ['code' => '104319000', 'name' => 'Tagoloan'],
                 ['code' => '104305000', 'name' => 'Cagayan de Oro City'],
+            ], 200),
+            'https://psgc.gitlab.io/api/provinces/101300000/cities-municipalities/' => Http::response([
+                ['code' => '101312000', 'name' => 'City of Malaybalay'],
             ], 200),
             'https://psgc.gitlab.io/api/cities-municipalities/104319000/barangays/' => Http::response([
                 ['code' => '104319001', 'name' => 'Baluarte'],
@@ -201,5 +205,48 @@ class MobileLocationCharacterizationTest extends TestCase
             ]);
 
         $this->assertCount(2, $response->json('data'));
+    }
+
+    public function test_provinces_and_explicit_province_code_municipalities(): void
+    {
+        Sanctum::actingAs($this->patientAccount);
+
+        $provincesResponse = $this->getJson('/api/mobile/locations/provinces');
+        $provincesResponse->assertStatus(200)
+            ->assertJsonStructure([
+                'data' => [
+                    '*' => ['code', 'name'],
+                ],
+            ]);
+        $this->assertCount(3, $provincesResponse->json('data'));
+
+        $munisResponse = $this->getJson('/api/mobile/locations/municipalities?province_code=101300000');
+        $munisResponse->assertStatus(200)
+            ->assertJson([
+                'province_code' => '101300000',
+                'data' => [
+                    ['code' => '101312000', 'name' => 'City of Malaybalay'],
+                ],
+            ]);
+    }
+
+    public function test_cagayan_de_oro_resolves_to_misamis_oriental_not_cagayan(): void
+    {
+        $cdoClinic = Clinic::create([
+            'name'         => 'CDO Bite Center',
+            'municipality' => 'Cagayan de Oro',
+            'province'     => 'Cagayan de Oro',
+            'address'      => 'Carmen, Cagayan de Oro',
+        ]);
+
+        Sanctum::actingAs($this->patientAccount);
+
+        $response = $this->getJson("/api/mobile/locations/context?clinic_id={$cdoClinic->id}");
+
+        $response->assertStatus(200)
+            ->assertJson([
+                'clinic_id'     => $cdoClinic->id,
+                'province_code' => '104300000',
+            ]);
     }
 }

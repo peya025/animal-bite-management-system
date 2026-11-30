@@ -5,6 +5,7 @@ import { SearchableSelect } from '../../../../../components/forms/SearchableSele
 import { RegistrationErrors } from '../registrationAccessibility';
 import type { EnrolmentFormData } from '../../../types';
 import { useClinicModuleConfig } from '../../../../../hooks/useClinicModuleConfig';
+import ProviderCombobox from '../../../../../shared/components/ProviderCombobox';
 import { NATURE_OF_VISIT_OPTIONS } from '../../../../consultations/constants/consultation.constants';
 import {
   formatTemperatureInput,
@@ -179,7 +180,7 @@ export function RegistrationVitalsSection<T extends RegistrationVitalsFields = a
 }: RegistrationVitalsSectionProps<T>) {
   const contextErrors = useContext(RegistrationErrors);
   const errors = propsErrors || contextErrors || {};
-  const { isFieldVisible, isFieldRequired, isSectionEnabled } = useClinicModuleConfig();
+  const { isFieldVisible, isFieldRequired, isSectionEnabled, attendingProviderOptions } = useClinicModuleConfig();
   const isReferral = (data.mode_of_transaction || '').toLowerCase() === 'referral';
   const sectionLabels = sectionStartNumber === 3
     ? { personnel: 'III', vitals: 'IV' }
@@ -1131,17 +1132,22 @@ export function RegistrationVitalsSection<T extends RegistrationVitalsFields = a
                 id="field-reg_attending_provider"
                 label="Name of Attending Provider"
                 required
-                hint="Enter name from patient's referral paper form"
+                hint="Search clinic doctors/nurses or enter name from patient's referral paper form"
                 error={!!errors?.reg_attending_provider}
                 errorText={errors?.reg_attending_provider}
               >
-                <input
-                  className="fm-input"
-                  type="text"
+                <ProviderCombobox
                   name="reg_attending_provider"
                   value={data.reg_attending_provider}
-                  onChange={onChange('reg_attending_provider')}
-                  placeholder="e.g. Dr. Juan Dela Cruz"
+                  options={attendingProviderOptions}
+                  placeholder="Search or enter attending provider..."
+                  onChange={(nextValue) => {
+                    const syntheticEvent = {
+                      target: { name: 'reg_attending_provider', value: nextValue },
+                      currentTarget: { name: 'reg_attending_provider', value: nextValue },
+                    } as React.ChangeEvent<HTMLInputElement>;
+                    onChange('reg_attending_provider')(syntheticEvent);
+                  }}
                 />
               </FormField>
             </div>

@@ -5,6 +5,8 @@ import type {
   ClinicModuleConfig,
   ClinicClinicalOptions,
   ClinicalOptionItem,
+  HealthcareProviderAccount,
+  HealthcareProviderOption,
   FieldRules,
   FieldRuleValue,
   ClinicModuleSections,
@@ -43,10 +45,13 @@ export interface ClinicModuleConfigContextValue {
   isTriageModuleEnabled: () => boolean;
   isRegistrationModuleEnabled: () => boolean;
   isTreatmentModuleEnabled: () => boolean;
-  // Clinical dropdown options (Mode of Exposure & Body Part)
+  // Clinical dropdown options (Mode of Exposure, Body Part & Providers)
   clinicalOptions: ClinicClinicalOptions;
   exposureModeOptions: ClinicalOptionItem[];
   bodyPartGroupOptions: ClinicalOptionItem[];
+  healthcareProviderAccounts: HealthcareProviderAccount[];
+  healthcareProviderOptions: HealthcareProviderOption[];
+  attendingProviderOptions: HealthcareProviderOption[];
 }
 
 export const MOCK_CLINIC_MODULE_CONFIG: Readonly<ClinicModuleConfig> = Object.freeze({
@@ -258,6 +263,12 @@ export const ClinicModuleConfigProvider: React.FC<ClinicModuleConfigProviderProp
         Array.isArray(raw?.body_part_groups) && raw.body_part_groups.length > 0
           ? raw.body_part_groups
           : DEFAULT_CLINICAL_OPTIONS.body_part_groups,
+      healthcare_providers: Array.isArray(raw?.healthcare_providers)
+        ? raw.healthcare_providers
+        : [],
+      attending_providers: Array.isArray(raw?.attending_providers)
+        ? raw.attending_providers
+        : [],
     };
   }, [config?.clinical_options]);
 
@@ -269,6 +280,50 @@ export const ClinicModuleConfigProvider: React.FC<ClinicModuleConfigProviderProp
   const bodyPartGroupOptions = useMemo<ClinicalOptionItem[]>(
     () => clinicalOptions.body_part_groups.filter((o) => o.enabled),
     [clinicalOptions.body_part_groups]
+  );
+
+  const healthcareProviderAccounts = useMemo<HealthcareProviderAccount[]>(
+    () => (Array.isArray(config?.healthcare_provider_accounts) ? config.healthcare_provider_accounts : []),
+    [config?.healthcare_provider_accounts]
+  );
+
+  const mergeProviderOptions = useCallback(
+    (customItems?: ClinicalOptionItem[]): HealthcareProviderOption[] => {
+      const seen = new Set<string>();
+      const list: HealthcareProviderOption[] = [];
+
+      for (const acc of healthcareProviderAccounts) {
+        const trimmed = (acc.name || '').trim();
+        if (!trimmed) continue;
+        const key = trimmed.toLowerCase();
+        if (seen.has(key)) continue;
+        seen.add(key);
+        list.push({ name: trimmed, source: 'account', role: acc.role ?? null });
+      }
+
+      for (const item of customItems ?? []) {
+        if (!item.enabled) continue;
+        const trimmed = (item.label || '').trim();
+        if (!trimmed) continue;
+        const key = trimmed.toLowerCase();
+        if (seen.has(key)) continue;
+        seen.add(key);
+        list.push({ name: trimmed, source: 'custom', role: null });
+      }
+
+      return list;
+    },
+    [healthcareProviderAccounts]
+  );
+
+  const healthcareProviderOptions = useMemo<HealthcareProviderOption[]>(
+    () => mergeProviderOptions(clinicalOptions.healthcare_providers),
+    [mergeProviderOptions, clinicalOptions.healthcare_providers]
+  );
+
+  const attendingProviderOptions = useMemo<HealthcareProviderOption[]>(
+    () => mergeProviderOptions(clinicalOptions.attending_providers),
+    [mergeProviderOptions, clinicalOptions.attending_providers]
   );
 
   const value = useMemo<ClinicModuleConfigContextValue>(() => ({
@@ -291,6 +346,9 @@ export const ClinicModuleConfigProvider: React.FC<ClinicModuleConfigProviderProp
     clinicalOptions,
     exposureModeOptions,
     bodyPartGroupOptions,
+    healthcareProviderAccounts,
+    healthcareProviderOptions,
+    attendingProviderOptions,
   }), [
     config,
     loading,
@@ -310,6 +368,9 @@ export const ClinicModuleConfigProvider: React.FC<ClinicModuleConfigProviderProp
     clinicalOptions,
     exposureModeOptions,
     bodyPartGroupOptions,
+    healthcareProviderAccounts,
+    healthcareProviderOptions,
+    attendingProviderOptions,
   ]);
 
   return (
@@ -350,6 +411,9 @@ export function useClinicModuleConfig(): ClinicModuleConfigContextValue {
     clinicalOptions: DEFAULT_CLINICAL_OPTIONS,
     exposureModeOptions: DEFAULT_CLINICAL_OPTIONS.exposure_modes,
     bodyPartGroupOptions: DEFAULT_CLINICAL_OPTIONS.body_part_groups,
+    healthcareProviderAccounts: [],
+    healthcareProviderOptions: [],
+    attendingProviderOptions: [],
   };
 }
 

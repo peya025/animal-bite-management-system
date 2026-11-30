@@ -423,12 +423,16 @@ class _BiteIntakeViewState extends State<BiteIntakeView> {
               incidentTime: _controller.incidentTime,
               onChooseIncidentTime: _chooseIncidentTime,
               purokController: _controller.purokController,
+              provinces: _controller.provinces,
               municipalities: _controller.municipalities,
               barangays: _controller.barangays,
+              selectedProvinceCode: _controller.selectedProvinceCode,
               selectedMunicipalityCode: _controller.selectedMunicipalityCode,
               selectedBarangayCode: _controller.selectedBarangayCode,
+              loadingProvinces: _controller.loadingProvinces,
               loadingMunicipalities: _controller.loadingMunicipalities,
               loadingBarangays: _controller.loadingBarangays,
+              onProvinceChanged: _controller.setProvince,
               onMunicipalityChanged: (code) {
                 _controller.updateState(() {
                   _controller.selectedMunicipalityCode = code;

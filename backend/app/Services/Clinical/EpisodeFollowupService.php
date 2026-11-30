@@ -303,7 +303,7 @@ class EpisodeFollowupService
     {
         return match ($code) {
             'channel_disabled' => 'SMS gateway is disabled in environment config',
-            'communication_consent_required' => 'patient SMS consent not yet recorded',
+            'communication_consent_required' => 'patient opted out of SMS reminders or SMS consent not recorded',
             'recipient_not_allowlisted' => 'messaging test mode recipient allowlist active',
             'provider_not_configured' => 'SMS provider credentials not configured',
             'fake_provider_not_allowed' => 'fake SMS provider disallowed in production',

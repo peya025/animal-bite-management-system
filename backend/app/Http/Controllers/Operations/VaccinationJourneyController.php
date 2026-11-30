@@ -9,6 +9,7 @@ use App\Models\Appointment;
 use App\Models\AppointmentReminder;
 use App\Models\OutboundMessage;
 use App\Services\AppointmentReminderService;
+use App\Services\Messaging\CommunicationConsent;
 use App\Services\Messaging\DeliveryPolicy;
 use App\Services\VaccinationJourneyService;
 use Illuminate\Http\JsonResponse;
@@ -148,7 +149,7 @@ class VaccinationJourneyController extends Controller
 
         return response()->json([
             'channels' => app(DeliveryPolicy::class)->availability(),
-            'preferences' => DB::table('communication_preferences')->where('patient_id', $appointment->patient_id)->first(),
+            'preferences' => CommunicationConsent::effectivePreferences((int) $appointment->patient_id),
         ]);
     }
 

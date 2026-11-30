@@ -123,6 +123,8 @@ export default function ProphylaxisAdministrationSection({
         hasAutoInitializedRef.current[key] = true;
         const firstBatch = batches[0];
         const rigSpec = getRigSpec(product);
+        const prescribedRigIu =
+          Number(orders?.rig_dose_iu || 0) > 0 ? Number(orders?.rig_dose_iu) : rigSpec.maxIu;
         const newItem: ProphylaxisAdministration = {
           medication: product,
           status: 'administered',
@@ -130,23 +132,23 @@ export default function ProphylaxisAdministrationSection({
           inventory_id: firstBatch ? String(firstBatch.inventory_id) : '',
           inventory_units_used:
             group === 'rig'
-              ? computeRigVials(product, rigSpec.maxIu, Number(firstBatch?.current_quantity || 0))
+              ? computeRigVials(product, prescribedRigIu, Number(firstBatch?.current_quantity || 0))
               : '1',
           route: group === 'rig' ? 'wound_infiltration' : 'IM',
           injection_site: group === 'rig' ? resolvedInfiltrationSite : 'Right deltoid',
           dosage_ml:
             group === 'tetanus_vaccine'
               ? '0.5'
-              : group === 'rig' && rigSpec.maxIu > 0
-              ? (rigSpec.maxIu / rigSpec.iuPerMl).toFixed(2)
+              : group === 'rig' && prescribedRigIu > 0
+              ? (prescribedRigIu / rigSpec.iuPerMl).toFixed(2)
               : group === 'rig'
               ? ''
               : '1.0',
           dose_iu:
             group === 'tetanus_passive'
               ? '1500'
-              : group === 'rig' && rigSpec.maxIu > 0
-              ? String(rigSpec.maxIu)
+              : group === 'rig' && prescribedRigIu > 0
+              ? String(prescribedRigIu)
               : '',
         };
         onChange([...value, newItem]);
@@ -281,6 +283,8 @@ export default function ProphylaxisAdministrationSection({
                         } else {
                           const firstBatch = batches[0];
                           const rigSpec = getRigSpec(product);
+                          const prescribedRigIu =
+                            Number(orders?.rig_dose_iu || 0) > 0 ? Number(orders?.rig_dose_iu) : rigSpec.maxIu;
                           const nextItem: ProphylaxisAdministration = {
                             medication: product,
                             status: 'administered',
@@ -289,23 +293,23 @@ export default function ProphylaxisAdministrationSection({
                             inventory_id: firstBatch ? String(firstBatch.inventory_id) : '',
                             inventory_units_used:
                               group === 'rig'
-                                ? computeRigVials(product, rigSpec.maxIu, Number(firstBatch?.current_quantity || 0))
+                                ? computeRigVials(product, prescribedRigIu, Number(firstBatch?.current_quantity || 0))
                                 : '1',
                             route: group === 'rig' ? 'wound_infiltration' : 'IM',
                             injection_site: group === 'rig' ? resolvedInfiltrationSite : 'Right deltoid',
                             dosage_ml:
                               group === 'tetanus_vaccine'
                                 ? '0.5'
-                                : group === 'rig' && rigSpec.maxIu > 0
-                                ? (rigSpec.maxIu / rigSpec.iuPerMl).toFixed(2)
+                                : group === 'rig' && prescribedRigIu > 0
+                                ? (prescribedRigIu / rigSpec.iuPerMl).toFixed(2)
                                 : group === 'rig'
                                 ? ''
                                 : '1.0',
                             dose_iu:
                               group === 'tetanus_passive'
                                 ? '1500'
-                                : group === 'rig' && rigSpec.maxIu > 0
-                                ? String(rigSpec.maxIu)
+                                : group === 'rig' && prescribedRigIu > 0
+                                ? String(prescribedRigIu)
                                 : '',
                           };
                           onChange([
@@ -481,22 +485,29 @@ export default function ProphylaxisAdministrationSection({
                       <div style={{ display: 'grid', gridTemplateColumns: '2fr 1fr 78px', gap: 10 }}>
                         <label className="fm-field" style={{ margin: 0 }}>
                           <span className="fm-label" style={{ fontSize: 11.5, fontWeight: 600, color: '#475569', marginBottom: 2, display: 'block' }}>
-                            Batch
+                            Batch (Auto FIFO · Prescribed)
                           </span>
-                          <select
-                            className="fm-select"
-                            value={item.inventory_id}
-                            disabled={disabled}
-                            required
-                            onChange={(e) => update(product, 'inventory_id', e.target.value)}
-                          >
-                            <option value="">Select batch</option>
-                            {batches.map((batch) => (
-                              <option key={batch.inventory_id} value={batch.inventory_id}>
-                                {batch.vaccine_type} · {batch.batch_number} ({batch.current_quantity}) · exp {batch.expiration_date.slice(0, 10)}
-                              </option>
-                            ))}
-                          </select>
+                          {(() => {
+                            const selectedBatch =
+                              batches.find((b) => String(b.inventory_id) === String(item.inventory_id)) || batches[0];
+                            const batchText = selectedBatch
+                              ? `${selectedBatch.vaccine_type} · ${selectedBatch.batch_number} (${selectedBatch.current_quantity}) · exp ${selectedBatch.expiration_date.slice(0, 10)}`
+                              : 'No available batch';
+                            return (
+                              <input
+                                className="fm-input"
+                                type="text"
+                                value={batchText}
+                                readOnly
+                                disabled
+                                style={{
+                                  backgroundColor: '#f8fafc',
+                                  color: '#475569',
+                                  cursor: 'not-allowed',
+                                }}
+                              />
+                            );
+                          })()}
                         </label>
 
                         <label className="fm-field" style={{ margin: 0 }}>
@@ -531,29 +542,15 @@ export default function ProphylaxisAdministrationSection({
                             className="fm-input"
                             type="number"
                             min={1}
-                            max={
-                              group === 'rig'
-                                ? Math.max(
-                                    1,
-                                    Number(
-                                      batches.find((b) => String(b.inventory_id) === String(item.inventory_id))
-                                        ?.current_quantity || 10
-                                    )
-                                  )
-                                : 1
-                            }
-                            readOnly={group !== 'rig'}
-                            disabled={disabled || group !== 'rig'}
+                            readOnly
+                            disabled
                             value={item.inventory_units_used || '1'}
-                            onChange={(e) => {
-                              if (group !== 'rig') return;
-                              update(product, 'inventory_units_used', e.target.value);
+                            style={{
+                              textAlign: 'center',
+                              backgroundColor: '#f8fafc',
+                              color: '#475569',
+                              cursor: 'not-allowed',
                             }}
-                            style={
-                              group !== 'rig'
-                                ? { textAlign: 'center', backgroundColor: '#f8fafc', color: '#475569', cursor: 'not-allowed' }
-                                : { textAlign: 'center' }
-                            }
                           />
                         </label>
                       </div>
@@ -573,40 +570,26 @@ export default function ProphylaxisAdministrationSection({
                           {(group === 'rig' || group === 'tetanus_passive') && (
                             <label className="fm-field" style={{ margin: 0 }}>
                               <span className="fm-label" style={{ fontSize: 11.5, fontWeight: 600, color: '#475569', marginBottom: 2, display: 'block' }}>
-                                Dose (IU){group === 'rig' && rigSpec.maxIu > 0 ? ` · max ${rigSpec.maxIu} (${rigSpec.iuPerKg} IU/kg)` : ''}
+                                {group === 'rig' ? 'Dose (IU) · Prescribed by doctor' : 'Dose (IU)'}
                               </span>
                               <input
                                 className="fm-input"
                                 type="number"
                                 step="0.01"
                                 min="0.01"
-                                max={group === 'rig' && rigSpec.maxIu > 0 ? rigSpec.maxIu : undefined}
                                 placeholder="IU"
                                 value={item.dose_iu}
-                                disabled={disabled}
+                                readOnly={group === 'rig'}
+                                disabled={disabled || group === 'rig'}
                                 required
+                                style={
+                                  group === 'rig'
+                                    ? { backgroundColor: '#f8fafc', color: '#475569', cursor: 'not-allowed' }
+                                    : undefined
+                                }
                                 onChange={(e) => {
-                                  const nextIu = e.target.value;
-                                  if (group === 'rig') {
-                                    const selectedBatch = batches.find(
-                                      (b) => String(b.inventory_id) === String(item.inventory_id)
-                                    );
-                                    const autoVials = computeRigVials(
-                                      product,
-                                      nextIu,
-                                      Number(selectedBatch?.current_quantity || 0)
-                                    );
-                                    const nextMl = Number(nextIu) > 0 ? (Number(nextIu) / rigSpec.iuPerMl).toFixed(2) : '';
-                                    onChange(
-                                      value.map((r) =>
-                                        r.medication === product
-                                          ? { ...r, dose_iu: nextIu, dosage_ml: nextMl, inventory_units_used: autoVials }
-                                          : r
-                                      )
-                                    );
-                                  } else {
-                                    update(product, 'dose_iu', nextIu);
-                                  }
+                                  if (group === 'rig') return;
+                                  update(product, 'dose_iu', e.target.value);
                                 }}
                               />
                             </label>

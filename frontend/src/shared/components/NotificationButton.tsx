@@ -31,6 +31,15 @@ import { useAuth } from '../contexts/AuthContext';
 import { useAccessDenied } from '../contexts/AccessDeniedContext';
 import { canUserAccessRoute } from '../utils/accessControl';
 import { resolveNotificationDestination } from '../utils/notificationNavigation';
+import {
+  organizeNotifications,
+  PRIORITY_META,
+  TIME_BUCKET_LABELS,
+  type NotificationPriority,
+  type NotificationTimeBucket,
+  type OrganizedNotification,
+} from '../utils/notificationOrganizer';
+import NotificationDrawer from './notifications/NotificationDrawer';
 
 export interface NotificationRecord {
   id: number;
@@ -39,6 +48,7 @@ export interface NotificationRecord {
   message: string;
   type: string;
   category: string;
+  priority?: NotificationPriority;
   action_url: string | null;
   is_active: boolean;
   resolved_at: string | null;
@@ -67,6 +77,7 @@ function getNotificationVisuals(category: string, type: string): {
     case 'near_expiry':
       return { icon: 'warning', variant: 'warning' };
     case 'overdue_vaccination':
+    case 'followup_due_today':
       return { icon: 'calendar', variant: 'warning' };
     case 'stock_received':
     case 'vaccine_preset_created':
@@ -89,7 +100,9 @@ function getNotificationVisuals(category: string, type: string): {
 
 export default function NotificationButton() {
   const [isOpen, setIsOpen] = useState(false);
+  const [drawerOpen, setDrawerOpen] = useState(false);
   const [activeTab, setActiveTab] = useState<'unread' | 'read'>('unread');
+  const [collapsedGroups, setCollapsedGroups] = useState<Record<string, boolean>>({});
   const { user } = useAuth();
   const { showAccessDenied } = useAccessDenied();
   const {
@@ -165,6 +178,21 @@ export default function NotificationButton() {
   }, [readList]);
 
   const currentList = activeTab === 'unread' ? sortedUnread : sortedRead;
+
+  const organized = useMemo(
+    () => organizeNotifications(currentList, { pinCritical: activeTab === 'unread' }),
+    [currentList, activeTab]
+  );
+
+  const toggleGroup = (key: string) => {
+    setCollapsedGroups((prev) => ({ ...prev, [key]: !prev[key] }));
+  };
+
+  const totalOrganizedCount =
+    organized.pinnedCritical.length +
+    organized.buckets.today.length +
+    organized.buckets.yesterday.length +
+    organized.buckets.earlier.length;
 
   const handleItemClick = useCallback((item: NotificationRecord) => {
     // Mark specific notification as read if unread
@@ -258,71 +286,180 @@ export default function NotificationButton() {
           </DropdownTabs>
 
           <NotificationList>
-            {currentList.length > 0 ? (
-              currentList.map((n) => {
-                const visuals = getNotificationVisuals(n.category, n.type);
-                const destination = resolveNotificationDestination(n, user) || n.action_url;
-                const hasDestination = Boolean(destination);
+            {totalOrganizedCount > 0 ? (
+              <>
+                {(() => {
+                  const renderNotificationRow = (n: OrganizedNotification) => {
+                    const visuals = getNotificationVisuals(n.category, n.type);
+                    const priorityMeta = PRIORITY_META[n.priority];
+                    const destination = resolveNotificationDestination(n, user) || n.action_url;
+                    const hasDestination = Boolean(destination);
 
-                return (
-                  <NotificationItem
-                    key={n.id}
-                    $isUnread={n.is_unread}
-                    onClick={() => handleItemClick(n)}
-                    role="button"
-                    tabIndex={0}
-                    onKeyDown={(e) => {
-                      if (e.key === 'Enter' || e.key === ' ') {
-                        e.preventDefault();
-                        handleItemClick(n);
-                      }
-                    }}
-                  >
-                    <NotificationItemIcon
-                      iconName={visuals.icon}
-                      variant={visuals.variant}
-                    >
-                      <Icon name={visuals.icon} size={16} />
-                    </NotificationItemIcon>
-                    <NotificationContent>
-                      <NotificationTitle $isUnread={n.is_unread}>
-                        <span>{n.title}</span>
-                        {n.is_active && (
-                          <AlertChip variant={visuals.variant === 'danger' ? 'danger' : 'warning'}>
-                            Active Alert
-                          </AlertChip>
-                        )}
-                      </NotificationTitle>
-                      <NotificationText $unread={n.is_unread}>
-                        {n.message || (n as { text?: string }).text}
-                      </NotificationText>
-                      <NotificationMeta>
-                        <NotificationTime>{n.time_ago}</NotificationTime>
-                        {hasDestination && (
-                          <ActionHint
-                            role="button"
-                            tabIndex={0}
-                            onClick={(e) => {
-                              e.stopPropagation();
-                              handleItemClick(n);
-                            }}
-                            onKeyDown={(e) => {
-                              if (e.key === 'Enter' || e.key === ' ') {
-                                e.preventDefault();
-                                e.stopPropagation();
-                                handleItemClick(n);
-                              }
+                    return (
+                      <NotificationItem
+                        key={n.id}
+                        $isUnread={n.is_unread}
+                        onClick={() => handleItemClick(n)}
+                        role="button"
+                        tabIndex={0}
+                        style={{
+                          borderLeft: `3.5px solid ${priorityMeta.accentColor}`,
+                        }}
+                        onKeyDown={(e) => {
+                          if (e.key === 'Enter' || e.key === ' ') {
+                            e.preventDefault();
+                            handleItemClick(n);
+                          }
+                        }}
+                      >
+                        <NotificationItemIcon
+                          iconName={visuals.icon}
+                          variant={visuals.variant}
+                        >
+                          <Icon name={visuals.icon} size={16} />
+                        </NotificationItemIcon>
+                        <NotificationContent>
+                          <NotificationTitle $isUnread={n.is_unread}>
+                            <span>{n.title}</span>
+                            <span
+                              style={{
+                                fontSize: '9.5px',
+                                fontWeight: 700,
+                                padding: '1px 6px',
+                                borderRadius: '999px',
+                                background: priorityMeta.badgeBg,
+                                color: priorityMeta.badgeText,
+                                border: `1px solid ${priorityMeta.badgeBorder}`,
+                                flexShrink: 0,
+                              }}
+                            >
+                              {priorityMeta.label}
+                            </span>
+                            {n.groupedCount > 1 && (
+                              <span
+                                style={{
+                                  fontSize: '9.5px',
+                                  fontWeight: 700,
+                                  padding: '1px 5px',
+                                  borderRadius: '999px',
+                                  background: '#e2e8f0',
+                                  color: '#334155',
+                                  flexShrink: 0,
+                                }}
+                              >
+                                ×{n.groupedCount}
+                              </span>
+                            )}
+                            {n.is_active && (
+                              <AlertChip variant={visuals.variant === 'danger' ? 'danger' : 'warning'}>
+                                Active
+                              </AlertChip>
+                            )}
+                          </NotificationTitle>
+                          <NotificationText $unread={n.is_unread}>
+                            {n.message || (n as { text?: string }).text}
+                          </NotificationText>
+                          <NotificationMeta>
+                            <NotificationTime>{n.time_ago}</NotificationTime>
+                            {hasDestination && (
+                              <ActionHint
+                                role="button"
+                                tabIndex={0}
+                                onClick={(e) => {
+                                  e.stopPropagation();
+                                  handleItemClick(n);
+                                }}
+                                onKeyDown={(e) => {
+                                  if (e.key === 'Enter' || e.key === ' ') {
+                                    e.preventDefault();
+                                    e.stopPropagation();
+                                    handleItemClick(n);
+                                  }
+                                }}
+                              >
+                                View details &rarr;
+                              </ActionHint>
+                            )}
+                          </NotificationMeta>
+                        </NotificationContent>
+                        {n.is_unread && <UnreadDot />}
+                      </NotificationItem>
+                    );
+                  };
+
+                  return (
+                    <>
+                      {/* Pinned Critical Alerts */}
+                      {organized.pinnedCritical.length > 0 && (
+                        <div>
+                          <button
+                            type="button"
+                            onClick={() => toggleGroup('pinned_critical')}
+                            style={{
+                              width: '100%',
+                              display: 'flex',
+                              alignItems: 'center',
+                              justifyContent: 'space-between',
+                              padding: '6px 14px',
+                              border: 'none',
+                              borderBottom: '1px solid #fee2e2',
+                              background: '#fef2f2',
+                              color: '#b91c1c',
+                              fontSize: '10.5px',
+                              fontWeight: 700,
+                              textTransform: 'uppercase',
+                              letterSpacing: '0.04em',
+                              cursor: 'pointer',
                             }}
                           >
-                            View details &rarr;
-                          </ActionHint>
-                        )}
-                      </NotificationMeta>
-                    </NotificationContent>
-                    {n.is_unread && <UnreadDot />}
-                  </NotificationItem>
-                );
-              })
+                            <span>Critical · Pinned ({organized.pinnedCritical.length})</span>
+                            <span>{collapsedGroups['pinned_critical'] ? '▼' : '▲'}</span>
+                          </button>
+                          {!collapsedGroups['pinned_critical'] &&
+                            organized.pinnedCritical.slice(0, 6).map(renderNotificationRow)}
+                        </div>
+                      )}
+
+                      {/* Time Groups: Today, Yesterday, Earlier */}
+                      {(['today', 'yesterday', 'earlier'] as NotificationTimeBucket[]).map((bucket) => {
+                        const groupItems = organized.buckets[bucket];
+                        if (groupItems.length === 0) return null;
+                        const isCollapsed = Boolean(collapsedGroups[bucket]);
+                        return (
+                          <div key={bucket}>
+                            <button
+                              type="button"
+                              onClick={() => toggleGroup(bucket)}
+                              style={{
+                                width: '100%',
+                                display: 'flex',
+                                alignItems: 'center',
+                                justifyContent: 'space-between',
+                                padding: '6px 14px',
+                                border: 'none',
+                                borderBottom: '1px solid #f1f5f9',
+                                background: '#f8fafc',
+                                color: '#64748b',
+                                fontSize: '10.5px',
+                                fontWeight: 700,
+                                textTransform: 'uppercase',
+                                letterSpacing: '0.04em',
+                                cursor: 'pointer',
+                              }}
+                            >
+                              <span>
+                                {TIME_BUCKET_LABELS[bucket]} ({groupItems.length})
+                              </span>
+                              <span>{isCollapsed ? '▼' : '▲'}</span>
+                            </button>
+                            {!isCollapsed && groupItems.slice(0, 10).map(renderNotificationRow)}
+                          </div>
+                        );
+                      })}
+                    </>
+                  );
+                })()}
+              </>
             ) : (
               <EmptyStateContainer>
                 <EmptyIconWrapper>
@@ -340,11 +477,25 @@ export default function NotificationButton() {
             )}
           </NotificationList>
 
-          <DropdownFooter type="button" onClick={() => setIsOpen(false)}>
-            Close
+          <DropdownFooter
+            type="button"
+            onClick={() => {
+              setIsOpen(false);
+              setDrawerOpen(true);
+            }}
+          >
+            View all notifications &rarr;
           </DropdownFooter>
         </NotificationDropdown>
       )}
+
+      <NotificationDrawer
+        open={drawerOpen}
+        unreadCount={unreadCount}
+        onClose={() => setDrawerOpen(false)}
+        onSelectNotification={handleItemClick}
+        onMarkAllAsRead={markAllAsRead}
+      />
     </div>
   );
 }

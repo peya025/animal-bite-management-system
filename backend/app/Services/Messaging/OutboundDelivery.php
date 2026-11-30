@@ -100,7 +100,7 @@ class OutboundDelivery
                 }
             }
             if ($message->channel !== 'in_app') {
-                $consent = DB::table('communication_preferences')->where('patient_id', $message->patient_id)->value($message->channel);
+                $consent = CommunicationConsent::allows((int) $message->patient_id, $message->channel);
                 $recipientType = (string) ($message->context['recipient_type'] ?? 'patient');
                 try {
                     if ($message->channel === 'sms') {

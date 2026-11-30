@@ -8,6 +8,7 @@ use App\Services\Messaging\Sms\UniSmsProvider;
 return [
     'queue_connection' => env('MESSAGING_QUEUE_CONNECTION', 'database'),
     'queue' => 'notifications',
+    'default_consent' => env('MESSAGING_DEFAULT_CONSENT', 'opt_out'),
     'sms_enabled' => env('SMS_ENABLED', false),
     'appointment_events_enabled' => env('EMAIL_APPOINTMENT_EVENTS_ENABLED', true),
     'email_enabled' => env('EMAIL_ENABLED', false),

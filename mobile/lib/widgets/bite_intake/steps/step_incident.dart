@@ -21,12 +21,16 @@ class StepIncident extends StatelessWidget {
     required this.incidentTime,
     required this.onChooseIncidentTime,
     required this.purokController,
+    this.provinces = const [],
     required this.municipalities,
     required this.barangays,
+    this.selectedProvinceCode,
     required this.selectedMunicipalityCode,
     required this.selectedBarangayCode,
+    this.loadingProvinces = false,
     required this.loadingMunicipalities,
     required this.loadingBarangays,
+    this.onProvinceChanged,
     required this.onMunicipalityChanged,
     required this.onBarangayChanged,
     required this.siteWashed,
@@ -74,12 +78,16 @@ class StepIncident extends StatelessWidget {
   final TimeOfDay? incidentTime;
   final VoidCallback onChooseIncidentTime;
   final TextEditingController purokController;
+  final List<PsgcLocation> provinces;
   final List<PsgcLocation> municipalities;
   final List<PsgcLocation> barangays;
+  final String? selectedProvinceCode;
   final String? selectedMunicipalityCode;
   final String? selectedBarangayCode;
+  final bool loadingProvinces;
   final bool loadingMunicipalities;
   final bool loadingBarangays;
+  final ValueChanged<String?>? onProvinceChanged;
   final ValueChanged<String?> onMunicipalityChanged;
   final ValueChanged<String?> onBarangayChanged;
   final bool? siteWashed;
@@ -215,6 +223,34 @@ class StepIncident extends StatelessWidget {
               reqPlace ? 'Place of incident *' : 'Place of incident',
             ),
             const SizedBox(height: 4),
+
+            if (provinces.isNotEmpty && onProvinceChanged != null) ...[
+              const IntakeFieldLabel('Province'),
+              DropdownButtonFormField<String>(
+                isExpanded: true,
+                initialValue: provinces.any((p) => p.code == selectedProvinceCode)
+                    ? selectedProvinceCode
+                    : null,
+                hint: Text(
+                  loadingProvinces ? 'Loading provinces...' : 'Select province',
+                ),
+                items: provinces
+                    .map(
+                      (p) => DropdownMenuItem(
+                        value: p.code,
+                        child: Text(
+                          p.name,
+                          style: const TextStyle(fontSize: 13),
+                        ),
+                      ),
+                    )
+                    .toList(),
+                onChanged: isSubmitting || loadingProvinces
+                    ? null
+                    : onProvinceChanged,
+              ),
+              const SizedBox(height: 10),
+            ],
 
             // Municipality
             IntakeFieldLabel(reqPlace ? 'Municipality *' : 'Municipality'),

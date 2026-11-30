@@ -125,7 +125,7 @@ class ProphylaxisService
     public static function orderRules(): array
     {
         return [
-            'prophylaxis_orders' => 'nullable|array:tetanus_category,tetanus_vaccine,tetanus_passive,rig,tetanus_history,tetanus_last_dose,rig_weight_kg,rig_indication,notes',
+            'prophylaxis_orders' => 'nullable|array:tetanus_category,tetanus_vaccine,tetanus_passive,rig,tetanus_history,tetanus_last_dose,rig_weight_kg,rig_dose_iu,rig_indication,notes',
             'prophylaxis_orders.tetanus_category' => 'nullable|in:ats,tt,ats_tt,not_indicated',
             'prophylaxis_orders.tetanus_vaccine' => 'nullable|string|max:100',
             'prophylaxis_orders.tetanus_passive' => 'nullable|string|max:100',
@@ -146,6 +146,7 @@ class ProphylaxisService
             'prophylaxis_orders.tetanus_history' => 'nullable|in:unknown,incomplete,complete',
             'prophylaxis_orders.tetanus_last_dose' => 'nullable|date_format:Y-m-d|before_or_equal:today',
             'prophylaxis_orders.rig_weight_kg' => 'nullable|numeric|gt:0|max:700',
+            'prophylaxis_orders.rig_dose_iu' => 'nullable|numeric|gt:0|max:50000',
             'prophylaxis_orders.rig_indication' => 'nullable|in:category_iii,immunocompromised',
             'prophylaxis_orders.notes' => 'nullable|string|max:4000',
         ];
@@ -176,6 +177,13 @@ class ProphylaxisService
             }
             if (empty($orders['rig_weight_kg'])) {
                 $this->fail('Record verified weight before prescribing RIG.');
+            }
+            if (!empty($orders['rig_dose_iu'])) {
+                $iuPerKg = self::isHrigBrand((string) $rigOrder) ? 20 : 40;
+                $maximum = (float) $orders['rig_weight_kg'] * $iuPerKg;
+                if ((float) $orders['rig_dose_iu'] > $maximum + 0.001) {
+                    $this->fail("Prescribed {$rigOrder} dose cannot exceed the weight-based maximum of {$maximum} IU ({$iuPerKg} IU/kg).");
+                }
             }
         }
         if (($orders['tetanus_passive'] ?? 'none') !== 'none' && !empty($orders['tetanus_passive']) && empty(trim($orders['notes'] ?? ''))) {
@@ -298,6 +306,9 @@ class ProphylaxisService
                 }
                 $iuPerKg = self::isHrigBrand($medication) ? 20 : 40;
                 $maximum = (float) $orders['rig_weight_kg'] * $iuPerKg;
+                if ((empty($item['dose_iu']) || (float) $item['dose_iu'] <= 0) && !empty($orders['rig_dose_iu'])) {
+                    $item['dose_iu'] = $orders['rig_dose_iu'];
+                }
                 if (empty($item['dose_iu']) || (float) $item['dose_iu'] > $maximum + 0.001) {
                     $this->fail("{$medication} requires a dose in IU no greater than the weight-based maximum of {$maximum} IU.");
                 }

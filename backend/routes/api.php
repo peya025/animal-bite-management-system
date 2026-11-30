@@ -184,6 +184,7 @@ Route::prefix('mobile')->group(function () {
         Route::get('/patients/{patient}/vaccination-card', [MobileVaccinationCardController::class, 'show']);
 
         Route::get('/locations/context', [MobileLocationController::class, 'context']);
+        Route::get('/locations/provinces', [MobileLocationController::class, 'provinces']);
         Route::get('/locations/municipalities', [MobileLocationController::class, 'municipalities']);
         Route::get('/locations/barangays', [MobileLocationController::class, 'barangays']);
         Route::get('/bite-intake-schema', BiteIntakeSchemaController::class);

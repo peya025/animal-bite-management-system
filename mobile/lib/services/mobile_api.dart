@@ -348,13 +348,26 @@ class MobileApi {
     return ClinicLocationContext.fromJson(data);
   }
 
-  Future<List<PsgcLocation>> locationMunicipalities({int? clinicId}) async {
+  Future<List<PsgcLocation>> locationProvinces() async {
+    final data = await _send('GET', '/locations/provinces')
+        as Map<String, dynamic>;
+    final items = data['data'] as List<dynamic>? ?? const [];
+    return items
+        .whereType<Map<String, dynamic>>()
+        .map(PsgcLocation.fromJson)
+        .toList();
+  }
+
+  Future<List<PsgcLocation>> locationMunicipalities({
+    int? clinicId,
+    String? provinceCode,
+  }) async {
     final effectiveClinicId = clinicId ?? MobileApi.clinicId;
+    final query = (provinceCode != null && provinceCode.trim().isNotEmpty)
+        ? 'province_code=${Uri.encodeQueryComponent(provinceCode.trim())}'
+        : 'clinic_id=$effectiveClinicId';
     final data =
-        await _send(
-              'GET',
-              '/locations/municipalities?clinic_id=$effectiveClinicId',
-            )
+        await _send('GET', '/locations/municipalities?$query')
             as Map<String, dynamic>;
     final items = data['data'] as List<dynamic>? ?? const [];
     return items

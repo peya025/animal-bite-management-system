@@ -206,8 +206,26 @@ class MockMobileApi {
     );
   }
 
-  Future<List<PsgcLocation>> locationMunicipalities({int? clinicId}) async {
+  Future<List<PsgcLocation>> locationProvinces() async {
+    await Future.delayed(const Duration(milliseconds: 200));
+    return const [
+      PsgcLocation(code: '104300000', name: 'Misamis Oriental'),
+      PsgcLocation(code: '101300000', name: 'Bukidnon'),
+      PsgcLocation(code: '103500000', name: 'Lanao del Norte'),
+    ];
+  }
+
+  Future<List<PsgcLocation>> locationMunicipalities({
+    int? clinicId,
+    String? provinceCode,
+  }) async {
     await Future.delayed(const Duration(milliseconds: 300));
+    if (provinceCode == '101300000') {
+      return const [
+        PsgcLocation(code: '101312000', name: 'City of Malaybalay'),
+        PsgcLocation(code: '101321000', name: 'City of Valencia'),
+      ];
+    }
     return const [
       PsgcLocation(code: '104305000', name: 'Tagoloan'),
       PsgcLocation(code: '104303000', name: 'Claveria'),

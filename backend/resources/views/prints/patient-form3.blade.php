@@ -6,7 +6,7 @@
     <title>DOH iCLINICSYS - ANIMAL BITE TREATMENT &amp; VACCINATION RECORD (FORM 3) - {{ $patient->patient_number }}</title>
     <style>
         @page {
-            size: auto;
+            size: A4 portrait;
             margin: 10mm 12mm;
         }
         @media print {
@@ -15,7 +15,7 @@
             }
             html, body {
                 width: 100%;
-                height: 100%;
+                height: auto !important;
                 margin: 0;
                 padding: 0;
                 background: #ffffff;
@@ -25,6 +25,31 @@
                 max-width: 100% !important;
                 margin: 0 !important;
                 box-shadow: none !important;
+                box-decoration-break: clone;
+                -webkit-box-decoration-break: clone;
+            }
+            .print-section,
+            .header-grid,
+            .title-banner,
+            .sig-block {
+                break-inside: avoid;
+                page-break-inside: avoid;
+            }
+            .section-header-bar {
+                break-inside: avoid;
+                page-break-inside: avoid;
+                break-after: avoid;
+                page-break-after: avoid;
+            }
+            thead {
+                display: table-header-group;
+            }
+            tfoot {
+                display: table-footer-group;
+            }
+            tr {
+                break-inside: avoid;
+                page-break-inside: avoid;
             }
         }
         * {
@@ -273,7 +298,8 @@
 
     <div class="page-container">
 
-        {{-- Top Header Grid matching Form 1 --}}
+        {{-- Top Header Grid + Title Banner --}}
+        <div class="print-section">
         <table class="header-grid">
             <tr>
                 <td style="width: 52%;">
@@ -309,8 +335,10 @@
                 @endif
             </div>
         </div>
+        </div>
 
         {{-- SECTION I: PATIENT INFORMATION --}}
+        <div class="print-section">
         <div class="section-header-bar">I. PATIENT INFORMATION (IMPORMASYON NG PASYENTE)</div>
         <table class="form-table">
             <tr>
@@ -359,8 +387,10 @@
                 </tr>
             @endif
         </table>
+        </div>
 
         {{-- SECTION II: EXPOSURE & ANIMAL DETAILS --}}
+        <div class="print-section">
         <div class="section-header-bar">II. EXPOSURE &amp; ANIMAL DETAILS</div>
         <table class="form-table">
             <tr>
@@ -448,6 +478,7 @@
                 </tr>
             @endif
         </table>
+        </div>
 
         {{-- SECTION III: RABIES VACCINATION ADMINISTRATION --}}
         <div class="section-header-bar">III. RABIES VACCINATION ADMINISTRATION SCHEDULE</div>
@@ -526,6 +557,7 @@
         @endif
 
         {{-- Signatures --}}
+        <div class="print-section">
         <table class="sig-block">
             <tr>
                 <td style="width: 45%;">
@@ -545,6 +577,7 @@
                 </td>
             </tr>
         </table>
+        </div>
 
     </div>
 

@@ -1,5 +1,7 @@
-import { useRef, useLayoutEffect } from 'react';
+import { useRef, useLayoutEffect, useState } from 'react';
 import FormModal from '../../../components/forms/FormModal';
+import { resolvePrintLogoUrls } from '../../../components/print/printHeaderHelper';
+import { waitForPrintImages } from '../../../components/print/printReady';
 import type { GeneralTreatmentFormProps } from '../types/consultation.types';
 import { useGeneralTreatmentForm } from '../hooks/useGeneralTreatmentForm';
 import { ConsultationDialog } from '../styles/ConsultationDialog.styles';
@@ -35,6 +37,7 @@ export default function GeneralTreatmentForm(props: GeneralTreatmentFormProps) {
   const dialogRef = useRef<HTMLDivElement>(null);
   const summaryRef = useRef<HTMLParagraphElement>(null);
   const focusErrorsRef = useRef(false);
+  const [printingForm2, setPrintingForm2] = useState(false);
 
   const {
     formData,
@@ -592,6 +595,55 @@ export default function GeneralTreatmentForm(props: GeneralTreatmentFormProps) {
     />
   );
 
+  const resolvedPatientId = entry?.patient?.patient_id || entry?.patient?.id || entry?.patient_id;
+  const resolvedBiteId = selectedIncident?.bite_id || entry?.bite_id || entry?.incident?.bite_id || entry?.biteIncident?.bite_id || null;
+
+  const handlePrintForm2 = async () => {
+    if (!resolvedPatientId || printingForm2) return;
+    setPrintingForm2(true);
+    try {
+      const token = localStorage.getItem('authToken') || '';
+      const API_BASE = import.meta.env.VITE_API_URL || import.meta.env.VITE_API_BASE_URL || 'http://localhost:8000/api';
+      const biteQuery = resolvedBiteId ? `?bite_id=${resolvedBiteId}` : '';
+      const response = await fetch(`${API_BASE}/print/patient/${resolvedPatientId}/form2${biteQuery}`, {
+        headers: {
+          Authorization: `Bearer ${token}`,
+          Accept: 'text/html',
+        },
+      });
+      if (!response.ok) {
+        throw new Error(`Failed to load Form 2 print view (HTTP ${response.status})`);
+      }
+      const html = resolvePrintLogoUrls(await response.text());
+      const iframe = document.createElement('iframe');
+      iframe.style.position = 'fixed';
+      iframe.style.right = '0';
+      iframe.style.bottom = '0';
+      iframe.style.width = '0';
+      iframe.style.height = '0';
+      iframe.style.border = '0';
+      document.body.appendChild(iframe);
+      iframe.srcdoc = html;
+      iframe.onload = () => {
+        setTimeout(async () => {
+          try {
+            if (iframe.contentDocument) await waitForPrintImages(iframe.contentDocument);
+            iframe.contentWindow?.focus();
+            iframe.contentWindow?.print();
+          } finally {
+            setTimeout(() => {
+              if (document.body.contains(iframe)) document.body.removeChild(iframe);
+            }, 2000);
+            setPrintingForm2(false);
+          }
+        }, 250);
+      };
+    } catch (err) {
+      console.error('Form 2 print failed:', err);
+      setPrintingForm2(false);
+    }
+  };
+
   // Inline mode: return content directly inside ConsultationDialog wrapper
   if (inline) {
     return (
@@ -613,6 +665,17 @@ export default function GeneralTreatmentForm(props: GeneralTreatmentFormProps) {
         footer={
           <>
             <DraftStatusBadge status={draftStatus} savedAt={draftSavedAt} style={{ marginRight: 'auto' }} />
+            {Boolean(resolvedPatientId) && hasExistingRecord && (
+              <button
+                type="button"
+                className="fm-btn fm-btn--cancel"
+                onClick={handlePrintForm2}
+                disabled={printingForm2 || saving}
+                style={{ borderColor: '#059669', color: '#059669' }}
+              >
+                {printingForm2 ? 'Opening Print…' : '🖨️ Print Form 2'}
+              </button>
+            )}
             {hasAdministeredVaccine ? (
               <button className="fm-btn fm-btn--cancel" onClick={onClose} disabled={saving}>
                 Close (Locked)

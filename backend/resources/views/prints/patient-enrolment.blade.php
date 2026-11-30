@@ -6,7 +6,7 @@
     <title>DOH iCLINICSYS - PATIENT ENROLMENT RECORD - {{ $patient->patient_number }}</title>
     <style>
         @page {
-            size: auto;
+            size: A4 portrait;
             margin: 10mm 12mm;
         }
         @media print {
@@ -15,7 +15,7 @@
             }
             html, body {
                 width: 100%;
-                height: 100%;
+                height: auto !important;
                 margin: 0;
                 padding: 0;
                 background: #ffffff;
@@ -25,6 +25,33 @@
                 max-width: 100% !important;
                 margin: 0 !important;
                 box-shadow: none !important;
+                box-decoration-break: clone;
+                -webkit-box-decoration-break: clone;
+            }
+            .print-section,
+            .header-grid,
+            .title-banner,
+            .form-table,
+            .consent-grid,
+            .sig-block {
+                break-inside: avoid;
+                page-break-inside: avoid;
+            }
+            .section-header-bar {
+                break-inside: avoid;
+                page-break-inside: avoid;
+                break-after: avoid;
+                page-break-after: avoid;
+            }
+            thead {
+                display: table-header-group;
+            }
+            tfoot {
+                display: table-footer-group;
+            }
+            tr {
+                break-inside: avoid;
+                page-break-inside: avoid;
             }
         }
         * {
@@ -508,6 +535,7 @@
             $attendingProv    = $cx->attending_provider ?? '';
             $referredBy       = $cx->referred_by ?? '';
         @endphp
+        <div class="print-section">
         <div class="section-header-bar">II. CONSULTATION DETAILS &amp; VITALS</div>
         <table class="form-table">
             <tr>
@@ -553,8 +581,10 @@
                 </td>
             </tr>
         </table>
+        </div>
 
         {{-- SECTION III: PATIENT'S CONSENT --}}
+        <div class="print-section">
         <div class="section-header-bar">III. PATIENT'S CONSENT (PAHINTULOT NG PASYENTE)</div>
 
         <table class="consent-grid">
@@ -604,6 +634,7 @@
                 </td>
             </tr>
         </table>
+        </div>
 
     </div>
 

@@ -529,6 +529,86 @@ class AppointmentController extends Controller
     }
 
     // ────────────────────────────────────────────────────────────────────────
+    // POST /api/appointments/{id}/accept
+    // ────────────────────────────────────────────────────────────────────────
+    public function accept(Request $request, int $id): JsonResponse
+    {
+        $clinicId    = $request->user()->clinic_id;
+        $appointment = Appointment::where('clinic_id', $clinicId)
+            ->with('patient.accounts')
+            ->find($id);
+
+        if (!$appointment) {
+            return response()->json(['success' => false, 'message' => "Appointment #{$id} not found for this clinic."], 404);
+        }
+
+        if ($denied = $this->guardStation($clinicId, 'registration', 'accept this appointment booking')) {
+            return $denied;
+        }
+
+        if ($appointment->status === 'confirmed') {
+            return response()->json([
+                'success'           => true,
+                'already_confirmed' => true,
+                'message'           => 'Appointment is already confirmed.',
+                'appointment'       => $appointment,
+            ]);
+        }
+
+        if (!in_array($appointment->status, ['pending', 'scheduled'], true)) {
+            return response()->json([
+                'success' => false,
+                'message' => 'Only pending or scheduled appointments can be accepted.',
+            ], 422);
+        }
+
+        $appointment->update(['status' => 'confirmed']);
+        $fresh = $appointment->fresh(['patient.accounts']);
+
+        $accountId = $fresh->booked_by_account_id
+            ?: $fresh->patient?->accounts?->firstWhere('pivot.status', 'verified')?->id
+            ?: $fresh->patient?->accounts?->first()?->id;
+
+        if ($accountId) {
+            $patientName = $fresh->patient
+                ? trim("{$fresh->patient->first_name} {$fresh->patient->last_name}")
+                : 'Patient';
+            $readableType = match ($fresh->appointment_type) {
+                'booster'      => 'rabies booster',
+                'vaccination'  => 'vaccination',
+                'consultation' => 'bite consultation',
+                default        => $fresh->appointment_type ?? 'clinic',
+            };
+            $dateStr = Carbon::parse($fresh->scheduled_date ?? $fresh->appointment_date)->format('F j, Y');
+
+            \App\Models\Notification::create([
+                'clinic_id'          => $clinicId,
+                'patient_id'         => $fresh->patient_id,
+                'patient_account_id' => (int) $accountId,
+                'appointment_id'     => $fresh->appointment_id,
+                'type'               => 'booking_confirmation',
+                'title'              => 'Appointment Confirmed',
+                'message'            => "{$patientName}'s {$readableType} appointment on {$dateStr} has been confirmed by Registration. Please arrive on your scheduled date for check-in.",
+                'status'             => 'pending',
+                'send_time'          => now(),
+            ]);
+
+            app(\App\Services\Mobile\MobileNotificationService::class)
+                ->invalidateNotificationCache((int) $accountId);
+        }
+
+        AppointmentStatusChanged::dispatch(
+            AppointmentStatusChanged::fromModel($fresh, 'confirmed', $accountId ? (int) $accountId : null)
+        );
+
+        return response()->json([
+            'success'     => true,
+            'message'     => 'Appointment confirmed. Patient has been notified.',
+            'appointment' => $fresh,
+        ]);
+    }
+
+    // ────────────────────────────────────────────────────────────────────────
     // POST /api/appointments/{id}/check-in
     // ────────────────────────────────────────────────────────────────────────
     public function checkIn(Request $request, int $id): JsonResponse

@@ -38,6 +38,55 @@ class ProfileAddressContactSection extends StatelessWidget {
                 ? 'Residential address — $provinceLabel'
                 : 'Residential address',
             children: [
+              if (controller.locationError != null)
+                Padding(
+                  padding: const EdgeInsets.only(bottom: 12),
+                  child: Container(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 12,
+                      vertical: 8,
+                    ),
+                    decoration: BoxDecoration(
+                      color: const Color(0xFFFFF8E1),
+                      borderRadius: BorderRadius.circular(10),
+                      border: Border.all(color: const Color(0xFFFFE082)),
+                    ),
+                    child: Row(
+                      children: [
+                        const Icon(
+                          Icons.info_outline,
+                          size: 16,
+                          color: Color(0xFFB45309),
+                        ),
+                        const SizedBox(width: 8),
+                        Expanded(
+                          child: Text(
+                            controller.locationError!,
+                            style: const TextStyle(
+                              fontSize: 12,
+                              color: Color(0xFF92400E),
+                            ),
+                          ),
+                        ),
+                        TextButton(
+                          onPressed:
+                              disabled || controller.loadingMunicipalities
+                              ? null
+                              : () => controller.loadMunicipalities(),
+                          style: TextButton.styleFrom(
+                            padding: const EdgeInsets.symmetric(horizontal: 8),
+                            minimumSize: Size.zero,
+                            tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                          ),
+                          child: const Text(
+                            'Retry',
+                            style: TextStyle(fontSize: 12),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
               if (showMunicipality)
                 if (controller.useManualAddressFields)
                   profileInputField(
@@ -72,7 +121,9 @@ class ProfileAddressContactSection extends StatelessWidget {
                     onChanged: controller.setMunicipality,
                   ),
               if (showBarangay)
-                if (controller.useManualAddressFields || !showMunicipality)
+                if (controller.useManualAddressFields ||
+                    controller.useManualBarangayField ||
+                    !showMunicipality)
                   profileInputField(
                     'Barangay',
                     controller.barangayText,
@@ -111,13 +162,34 @@ class ProfileAddressContactSection extends StatelessWidget {
                   required: policy.isProfileFieldRequired('address_purok'),
                 ),
               if (showProvince)
-                profileInputField(
-                  'Province',
-                  controller.provinceText,
-                  hint: 'e.g. Misamis Oriental',
-                  isDisabled: disabled,
-                  required: policy.isProfileFieldRequired('province'),
-                ),
+                if (controller.provinces.isNotEmpty)
+                  profileDropdownField<String>(
+                    label: 'Province',
+                    selectedValue: controller.selectedProvinceCode,
+                    isDisabled: disabled || controller.loadingProvinces,
+                    required: policy.isProfileFieldRequired('province'),
+                    allowClear: true,
+                    hint: controller.loadingProvinces
+                        ? 'Loading...'
+                        : 'Select province',
+                    items: controller.provinces
+                        .map(
+                          (p) => DropdownMenuItem(
+                            value: p.code,
+                            child: Text(p.name),
+                          ),
+                        )
+                        .toList(),
+                    onChanged: controller.setProvince,
+                  )
+                else
+                  profileInputField(
+                    'Province',
+                    controller.provinceText,
+                    hint: 'e.g. Misamis Oriental',
+                    isDisabled: disabled,
+                    required: policy.isProfileFieldRequired('province'),
+                  ),
             ],
           ),
         profileSectionCard(

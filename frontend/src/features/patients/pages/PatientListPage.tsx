@@ -95,6 +95,7 @@ export default function PatientList() {
   } | null>(null);
   const [checkInError,         setCheckInError]         = useState('');
   const [checkingInIntakeId,   setCheckingInIntakeId]   = useState<number | null>(null);
+  const [acceptingPatientId,   setAcceptingPatientId]   = useState<number | null>(null);
   const [checkingInPatientId,      setCheckingInPatientId]      = useState<number | null>(null);
   const [checkingInNursePatientId, setCheckingInNursePatientId] = useState<number | null>(null);
 
@@ -355,7 +356,7 @@ export default function PatientList() {
       return intake.status === 'pending'
         && appointment?.booked_by_account_id
         && appointment?.appointment_type === 'consultation'
-        && ['scheduled', 'missed'].includes(appointment?.status);
+        && ['pending', 'scheduled', 'confirmed', 'missed'].includes(appointment?.status);
     });
   };
 
@@ -370,6 +371,20 @@ export default function PatientList() {
 
   const handleOpenMobileIntakeCheckIn = (patient: Patient, intake: any) => {
     setOnlineCheckInTarget({ patient, intake });
+  };
+
+  const handleAcceptBooking = async (patient: Patient, appointmentId: number) => {
+    const patientId = patient.patient_id || patient.id;
+    setAcceptingPatientId(patientId);
+    try {
+      const response = await api.post(`/appointments/${appointmentId}/accept`);
+      showToast(response.data?.message || 'Appointment confirmed. Patient has been notified.', 'success');
+      fetchPatients();
+    } catch (err: any) {
+      showToast(err.response?.data?.message || 'Unable to accept this booking.', 'error');
+    } finally {
+      setAcceptingPatientId(null);
+    }
   };
 
   const handleMobileIntakeCheckIn = async (patient: Patient, intake: any) => {
@@ -1027,15 +1042,32 @@ export default function PatientList() {
       };
     }
 
-    // 3. Check for Appointments Scheduled for Today
+    // 2b. Check for Pending Mobile Booking awaiting Registration Acceptance
+    const pendingApprovalAppt = appts.find(a => a.status === 'pending');
+    if (pendingApprovalAppt) {
+      const apptDate = new Date(pendingApprovalAppt.scheduled_date || pendingApprovalAppt.appointment_date);
+      const apptLabel = pendingApprovalAppt.appointment_type === 'consultation'
+        ? 'Bite Consultation'
+        : formatDoseLabel(pendingApprovalAppt);
+      return {
+        label: `Pending Booking: ${apptLabel} (${apptDate.toLocaleDateString('en-US', { month: 'short', day: 'numeric' })})`,
+        icon: Clock01Icon,
+        bg: '#fef3c7',
+        color: '#b45309',
+      };
+    }
+
+    // 3. Check for Appointments Scheduled/Confirmed for Today
     const todayAppt = appts.find(a => {
-      if (a.status !== 'scheduled') return false;
+      if (!['scheduled', 'confirmed'].includes(a.status)) return false;
       const d = new Date(a.scheduled_date || a.appointment_date);
       return d.toDateString() === todayStr;
     });
 
     if (todayAppt) {
-      const doseLabel = formatDoseLabel(todayAppt);
+      const doseLabel = todayAppt.appointment_type === 'consultation'
+        ? 'Bite Consultation'
+        : formatDoseLabel(todayAppt);
       return {
         label: `Appt Today: ${doseLabel} (${todayAppt.time_slot || 'regular'})`,
         icon: Clock01Icon,
@@ -1046,7 +1078,7 @@ export default function PatientList() {
 
     // 4. Check for Next Upcoming Future Appointment (closest future date)
     const upcomingAppts = appts.filter(a => {
-      if (a.status !== 'scheduled') return false;
+      if (!['scheduled', 'confirmed'].includes(a.status)) return false;
       const d = new Date(a.scheduled_date || a.appointment_date);
       return d > todayDate && d.toDateString() !== todayStr;
     });
@@ -1059,9 +1091,14 @@ export default function PatientList() {
       });
       const nextAppt = upcomingAppts[0];
       const apptDate = new Date(nextAppt.scheduled_date || nextAppt.appointment_date);
-      const doseLabel = formatDoseLabel(nextAppt);
+      const doseLabel = nextAppt.appointment_type === 'consultation'
+        ? 'Bite Consultation'
+        : formatDoseLabel(nextAppt);
+      const isConfirmed = nextAppt.status === 'confirmed';
       return {
-        label: `Next Appt: ${doseLabel} (${apptDate.toLocaleDateString('en-US', { month: 'short', day: 'numeric' })})`,
+        label: isConfirmed
+          ? `Confirmed · Waiting for ${apptDate.toLocaleDateString('en-US', { month: 'short', day: 'numeric' })}`
+          : `Next Appt: ${doseLabel} (${apptDate.toLocaleDateString('en-US', { month: 'short', day: 'numeric' })})`,
         icon: Calendar03Icon,
         bg: '#f0fdf4',
         color: '#166534',
@@ -1685,6 +1722,7 @@ export default function PatientList() {
                               triageStationEnabled
                             )}
                             canInvite={canSendPortalInvite}
+                            onAccept={handleAcceptBooking}
                             onCheckIn={(patient) => {
                               if (mobileIntakeIsDue && mobileIntakeForCheckIn) {
                                 handleOpenMobileIntakeCheckIn(patient, mobileIntakeForCheckIn);
@@ -1714,7 +1752,9 @@ export default function PatientList() {
                               setShowViewModal(true);
                             }}
                             loadingAction={
-                              checkingInPatientId === (p.patient_id || p.id)
+                              acceptingPatientId === (p.patient_id || p.id)
+                                ? 'accept'
+                                : checkingInPatientId === (p.patient_id || p.id)
                                 ? 'checkin'
                                 : checkingInNursePatientId === (p.patient_id || p.id)
                                 ? 'nurse_queue'

@@ -69,12 +69,15 @@ class BiteIntakeController extends ChangeNotifier {
   TimeOfDay? incidentTime;
   DateTime? priorVaccinationDate;
 
+  List<PsgcLocation> provinces = [];
   List<PsgcLocation> municipalities = [];
   List<PsgcLocation> barangays = [];
+  String? selectedProvinceCode;
   String? selectedMunicipalityCode;
   String? selectedMunicipalityName;
   String? selectedBarangayCode;
   String? selectedBarangayName;
+  bool loadingProvinces = false;
   bool loadingMunicipalities = false;
   bool loadingBarangays = false;
 
@@ -243,19 +246,80 @@ class BiteIntakeController extends ChangeNotifier {
     }
   }
 
-  Future<void> loadMunicipalities() async {
+  Future<void> loadMunicipalities({String? provinceCode}) async {
     loadingMunicipalities = true;
+    loadingProvinces = provinces.isEmpty;
     _notify();
+
+    final effectiveProvinceCode = provinceCode ?? selectedProvinceCode;
+    final Future<List<PsgcLocation>> fetchProvincesFuture = provinces.isEmpty
+        ? Future(() async {
+            try {
+              return await api.locationProvinces() as List<PsgcLocation>;
+            } catch (_) {
+              return <PsgcLocation>[];
+            }
+          })
+        : Future.value(provinces);
+    final Future<ClinicLocationContext?> fetchContextFuture =
+        selectedProvinceCode == null
+        ? Future(() async {
+            try {
+              return await api.locationContext() as ClinicLocationContext?;
+            } catch (_) {
+              return null;
+            }
+          })
+        : Future.value(null);
+    final Future<List<PsgcLocation>> fetchMunisFuture = Future(
+      () async =>
+          await api.locationMunicipalities(provinceCode: effectiveProvinceCode)
+              as List<PsgcLocation>,
+    );
+
     try {
-      final list = await api.locationMunicipalities() as List<PsgcLocation>;
+      final results = await Future.wait<dynamic>(<Future<dynamic>>[
+        fetchProvincesFuture,
+        fetchContextFuture,
+        fetchMunisFuture,
+      ]);
       if (_disposed) return;
-      municipalities = list;
+
+      final loadedProvinces = results[0] as List<PsgcLocation>;
+      if (provinces.isEmpty && loadedProvinces.isNotEmpty) {
+        provinces = loadedProvinces;
+      }
+      final ctx = results[1] as ClinicLocationContext?;
+      if (selectedProvinceCode == null && ctx != null && provinces.isNotEmpty) {
+        final ctxCode = ctx.provinceCode?.trim();
+        if (ctxCode != null &&
+            ctxCode.isNotEmpty &&
+            provinces.any((p) => p.code == ctxCode)) {
+          selectedProvinceCode = ctxCode;
+        }
+      }
+      municipalities = results[2] as List<PsgcLocation>;
     } catch (_) {
     } finally {
       if (!_disposed) {
+        loadingProvinces = false;
         loadingMunicipalities = false;
         _notify();
       }
+    }
+  }
+
+  void setProvince(String? code) {
+    selectedProvinceCode = code;
+    selectedMunicipalityCode = null;
+    selectedMunicipalityName = null;
+    selectedBarangayCode = null;
+    selectedBarangayName = null;
+    municipalities = [];
+    barangays = [];
+    _notify();
+    if (code != null) {
+      loadMunicipalities(provinceCode: code);
     }
   }
 

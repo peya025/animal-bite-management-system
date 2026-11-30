@@ -511,11 +511,11 @@ class _BookingViewState extends State<BookingView> {
             Icons.assignment_turned_in_outlined,
             color: AppColors.primary,
           ),
-          title: Text(isBooster ? 'Booster booked' : 'Vaccination booked'),
+          title: Text(isBooster ? 'Booster booking pending' : 'Vaccination booking pending'),
           content: Text(
             isBooster
-                ? '${patient.name} has been scheduled for Booster Day 0 on ${DateSelector.formatDate(_selectedDate)}. Follow-up Booster Day 3 will be set for 3 days later.'
-                : '${patient.name} has been scheduled for vaccination on ${DateSelector.formatDate(_selectedDate)}.',
+                ? '${patient.name}\'s Booster Day 0 booking for ${DateSelector.formatDate(_selectedDate)} (with Day 3 follow-up) is pending confirmation from Registration. You will be notified once accepted.'
+                : '${patient.name}\'s vaccination booking for ${DateSelector.formatDate(_selectedDate)} is pending confirmation from Registration. You will be notified once accepted.',
           ),
           actions: [
             FilledButton(

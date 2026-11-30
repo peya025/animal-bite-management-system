@@ -83,14 +83,19 @@ class ProfileSetupController extends ChangeNotifier {
   DateTime? selectedBirthDate;
 
   // PSGC state
+  List<PsgcLocation> provinces = [];
   List<PsgcLocation> municipalities = [];
   List<PsgcLocation> barangays = [];
+  String? selectedProvinceCode;
   String? selectedMunicipalityCode;
   String? selectedBarangayCode;
+  bool loadingProvinces = false;
   bool loadingMunicipalities = false;
   bool loadingBarangays = false;
   bool _didSyncAddressFromExistingPatient = false;
   bool useManualAddressFields = false;
+  bool useManualBarangayField = false;
+  String? locationError;
   ClinicLocationContext? locationContext;
 
   // Config & lifecycle state
@@ -219,29 +224,97 @@ class ProfileSetupController extends ChangeNotifier {
     }
   }
 
-  Future<void> loadMunicipalities() async {
+  Future<void> loadMunicipalities({String? provinceCode}) async {
     loadingMunicipalities = true;
+    loadingProvinces = provinces.isEmpty;
+    locationError = null;
     _notify();
+
+    final effectiveProvinceCode = provinceCode ?? selectedProvinceCode;
+    final Future<List<PsgcLocation>> fetchProvincesFuture = provinces.isEmpty
+        ? Future(() async {
+            try {
+              return await api.locationProvinces() as List<PsgcLocation>;
+            } catch (_) {
+              return <PsgcLocation>[];
+            }
+          })
+        : Future.value(provinces);
+    final Future<ClinicLocationContext> fetchContextFuture =
+        locationContext != null
+        ? Future.value(locationContext!)
+        : Future(
+            () async => await api.locationContext() as ClinicLocationContext,
+          );
+    final Future<List<PsgcLocation>> fetchMunisFuture = Future(
+      () async =>
+          await api.locationMunicipalities(provinceCode: effectiveProvinceCode)
+              as List<PsgcLocation>,
+    );
+
     try {
-      final ctx = await api.locationContext() as ClinicLocationContext;
-      final list = await api.locationMunicipalities() as List<PsgcLocation>;
+      final results = await Future.wait<dynamic>(<Future<dynamic>>[
+        fetchProvincesFuture,
+        fetchContextFuture,
+        fetchMunisFuture,
+      ]);
       if (_disposed) return;
+
+      final loadedProvinces = results[0] as List<PsgcLocation>;
+      if (provinces.isEmpty && loadedProvinces.isNotEmpty) {
+        provinces = loadedProvinces;
+      }
+      final ctx = results[1] as ClinicLocationContext;
+      final list = results[2] as List<PsgcLocation>;
+
       locationContext = ctx;
       municipalities = list;
+      loadingProvinces = false;
       loadingMunicipalities = false;
       useManualAddressFields = list.isEmpty;
+      useManualBarangayField = false;
+      if (list.isEmpty) {
+        locationError =
+            'No municipalities returned for this province. You can enter them manually or retry.';
+      }
       final ctxProvince = ctx.province?.trim() ?? '';
       if (provinceText.text.trim().isEmpty && ctxProvince.isNotEmpty) {
         provinceText.text = ctxProvince;
       }
+      _syncSelectedProvinceFromTextOrContext(ctx);
       _notify();
       await _syncAddressSelectionFromExistingPatient();
     } catch (_) {
       if (_disposed) return;
+      loadingProvinces = false;
       loadingMunicipalities = false;
       useManualAddressFields = true;
+      locationError =
+          'Could not load location dropdowns. Tap Retry or type your address manually.';
       _notify();
       await _syncAddressSelectionFromExistingPatient();
+    }
+  }
+
+  void _syncSelectedProvinceFromTextOrContext(ClinicLocationContext ctx) {
+    if (provinces.isEmpty) return;
+    if (selectedProvinceCode != null &&
+        provinces.any((p) => p.code == selectedProvinceCode)) {
+      return;
+    }
+    final textName = provinceText.text.trim();
+    if (textName.isNotEmpty) {
+      final byName = _findLocationByName(provinces, textName);
+      if (byName != null) {
+        selectedProvinceCode = byName.code;
+        return;
+      }
+    }
+    final ctxCode = ctx.provinceCode?.trim();
+    if (ctxCode != null &&
+        ctxCode.isNotEmpty &&
+        provinces.any((p) => p.code == ctxCode)) {
+      selectedProvinceCode = ctxCode;
     }
   }
 
@@ -249,6 +322,7 @@ class ProfileSetupController extends ChangeNotifier {
     loadingBarangays = true;
     barangays = [];
     selectedBarangayCode = null;
+    useManualBarangayField = false;
     _notify();
     try {
       final list =
@@ -257,12 +331,12 @@ class ProfileSetupController extends ChangeNotifier {
       if (_disposed) return;
       barangays = list;
       loadingBarangays = false;
-      useManualAddressFields = list.isEmpty;
+      useManualBarangayField = list.isEmpty;
       _notify();
     } catch (_) {
       if (_disposed) return;
       loadingBarangays = false;
-      useManualAddressFields = true;
+      useManualBarangayField = true;
       _notify();
     }
   }
@@ -430,6 +504,23 @@ class ProfileSetupController extends ChangeNotifier {
     selectedBirthDate = date;
     birthDate.text = date.toIso8601String().split('T').first;
     _notify();
+  }
+
+  void setProvince(String? code) {
+    selectedProvinceCode = code;
+    selectedMunicipalityCode = null;
+    selectedBarangayCode = null;
+    municipalityText.clear();
+    barangayText.clear();
+    municipalities = [];
+    barangays = [];
+    useManualBarangayField = false;
+    final matched = provinces.where((p) => p.code == code).firstOrNull;
+    provinceText.text = matched?.name ?? '';
+    _notify();
+    if (code != null) {
+      loadMunicipalities(provinceCode: code);
+    }
   }
 
   void setMunicipality(String? code) {

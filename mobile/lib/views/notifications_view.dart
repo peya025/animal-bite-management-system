@@ -139,7 +139,9 @@ class _NotificationsViewState extends State<NotificationsView> {
     unawaited(_markRead(notification));
 
     switch (notification.type) {
+      case 'booking_pending':
       case 'booking_confirmation':
+      case 'appointment_checked_in':
       case 'booking_cancelled':
       case 'missed_consultation_recall':
         Navigator.of(context).pushNamed(AppRoutes.appointments);

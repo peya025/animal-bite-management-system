@@ -184,6 +184,7 @@ Route::prefix('mobile')->group(function () {
         Route::get('/patients/{patient}/vaccination-card', [MobileVaccinationCardController::class, 'show']);
 
         Route::get('/locations/context', [MobileLocationController::class, 'context']);
+        Route::get('/locations/provinces', [MobileLocationController::class, 'provinces']);
         Route::get('/locations/municipalities', [MobileLocationController::class, 'municipalities']);
         Route::get('/locations/barangays', [MobileLocationController::class, 'barangays']);
         Route::get('/bite-intake-schema', BiteIntakeSchemaController::class);
@@ -643,6 +644,7 @@ Route::middleware(['auth:sanctum', 'active.user'])->group(function () {
             Route::get('/today', [AppointmentController::class, 'today']);
             Route::get('/upcoming', [AppointmentController::class, 'upcoming']);
             Route::get('/overdue', [AppointmentController::class, 'overdue']);
+            Route::post('/{id}/accept', [AppointmentController::class, 'accept']);
             Route::post('/{id}/check-in', [AppointmentController::class, 'checkIn']);
             Route::post('/patient/{patientId}/check-in', [AppointmentController::class, 'checkInByPatient']);
             Route::post('/patient/{patientId}/cancel-check-in', [AppointmentController::class, 'cancelCheckInByPatient']);

@@ -6,48 +6,29 @@
     <title>DOH iCLINICSYS - INDIVIDUAL TREATMENT RECORD (FORM 2) - {{ $patient->patient_number }}</title>
     <style>
         @page {
-            size: auto;
+            size: A4 portrait;
             margin: 10mm 12mm;
-        }
-        @media print {
-            .no-print {
-                display: none !important;
-            }
-            html, body {
-                width: 100%;
-                height: 100%;
-                margin: 0;
-                padding: 0;
-                background: #ffffff;
-            }
-            .page-container {
-                width: 100% !important;
-                max-width: 100% !important;
-                margin: 0 !important;
-                box-shadow: none !important;
-            }
         }
         * {
             box-sizing: border-box;
+            -webkit-print-color-adjust: exact !important;
+            print-color-adjust: exact !important;
         }
-        body {
-            font-family: Arial, Helvetica, sans-serif;
-            font-size: 10.5px;
-            color: #000000;
-            background-color: #ffffff;
+        html, body {
+            width: 100%;
+            height: 100%;
             margin: 0;
             padding: 0;
+            background-color: #ffffff;
+            color: #000000;
+            font-family: Arial, Helvetica, sans-serif;
+            font-size: 10.5px;
             line-height: 1.25;
         }
-        .page-container {
-            width: 100%;
-            max-width: 100%;
-            margin: 0 auto;
-            border: 2px solid #000000;
-            padding: 8px 10px;
-        }
         .no-print-bar {
-            text-align: right;
+            display: flex;
+            justify-content: flex-end;
+            align-items: center;
             padding: 8px 15px;
             background-color: #f3f4f6;
             border-bottom: 1px solid #d1d5db;
@@ -63,536 +44,783 @@
             border-radius: 4px;
             cursor: pointer;
         }
+        .page-container {
+            width: 100%;
+            max-width: 100%;
+            margin: 0 auto;
+            border: 2px solid #000000;
+            padding: 8px 10px;
+            background-color: #ffffff;
+        }
+        /* Top Header Grid */
         .header-grid {
             width: 100%;
             border-collapse: collapse;
+            table-layout: fixed;
             margin-bottom: 6px;
         }
         .header-grid td {
             border: 1.5px solid #000000;
             padding: 6px 8px;
             vertical-align: middle;
+            background-color: #ffffff;
         }
         .doh-brand {
             display: flex;
             align-items: center;
-            gap: 12px;
+            gap: 10px;
         }
-        .doh-logo-img {
-            width: 52px;
-            height: 52px;
+        .doh-logo {
+            width: 44px;
+            height: 44px;
             object-fit: contain;
+            flex-shrink: 0;
         }
-        .doh-text {
-            font-size: 9.5px;
-            line-height: 1.25;
+        .doh-agency {
+            line-height: 1.18;
+            color: #000000;
         }
-        .doh-text strong {
-            font-size: 11.5px;
-            display: block;
+        .doh-agency .rep {
+            font-size: 8.5px;
+        }
+        .doh-agency .dept {
+            font-size: 13px;
+            font-weight: 700;
             margin: 1px 0;
         }
+        .doh-agency .kag {
+            font-size: 8px;
+        }
+        /* Title Banner */
         .title-banner {
             text-align: center;
-            padding: 6px 4px 8px;
+            padding: 4px 4px 6px;
         }
-        .title-banner h2 {
-            margin: 0;
-            font-size: 11px;
-            font-weight: bold;
-            letter-spacing: 0.5px;
+        .title-sub {
+            font-size: 10.5px;
+            font-weight: 700;
             text-transform: uppercase;
+            letter-spacing: 0.4px;
+            margin: 0;
         }
-        .title-banner h1 {
-            margin: 3px 0;
-            font-size: 16px;
-            font-weight: 800;
-            letter-spacing: 1.2px;
+        .title-main {
+            font-size: 15.5px;
+            font-weight: 900;
+            letter-spacing: 1px;
+            text-transform: uppercase;
+            margin: 2px 0 3px;
         }
         .instructions-text {
-            font-size: 9px;
+            display: flex;
+            align-items: flex-start;
+            gap: 8px;
+            text-align: left;
+            font-size: 8.5px;
             font-style: italic;
+            line-height: 1.25;
+            color: #000000;
             margin-top: 3px;
-            color: #222222;
         }
-        .section-header-bar {
-            background-color: #000000;
-            color: #ffffff;
-            font-weight: bold;
-            font-size: 11px;
+        .instructions-label {
+            font-weight: 700;
+            white-space: nowrap;
+            flex-shrink: 0;
+        }
+        /* Section Headings */
+        .section-title {
+            font-size: 9.5px;
+            font-weight: 700;
             text-transform: uppercase;
-            padding: 4px 8px;
-            letter-spacing: 0.5px;
-            margin-top: 8px;
-            margin-bottom: 4px;
-            page-break-inside: avoid;
+            letter-spacing: 0.3px;
+            color: #000000;
+            padding: 3px 2px 3px;
+            margin-top: 5px;
+            margin-bottom: 2px;
         }
+        /* Main Form Tables */
         .form-table {
             width: 100%;
             border-collapse: collapse;
-            margin-bottom: 4px;
+            table-layout: fixed;
+            margin-bottom: 6px;
+            background-color: #ffffff;
         }
-        .form-table td, .form-table th {
+        .form-table td,
+        .form-table th {
             border: 1.5px solid #000000;
             padding: 4px 7px;
-            vertical-align: top;
+            vertical-align: middle;
+            background-color: #ffffff;
+            word-wrap: break-word;
+            overflow-wrap: break-word;
         }
-        .form-table th {
-            background-color: #f0f0f0;
-            font-size: 9.5px;
-            text-transform: uppercase;
-            text-align: left;
+        .clinical-wrap {
+            flex: 1 1 auto;
+            display: flex;
+            flex-direction: column;
         }
-        .lbl {
-            font-weight: bold;
-            font-size: 9.5px;
-            color: #000000;
-            display: block;
-            margin-bottom: 2px;
-            text-transform: uppercase;
+        .clinical-table {
+            flex: 1 1 auto;
+            height: 100%;
+            margin-bottom: 4px;
         }
-        .sub-lbl {
-            font-size: 9px;
-            font-weight: normal;
-            color: #333333;
-            font-style: italic;
-            text-transform: none;
-        }
-        .val {
-            font-size: 11px;
-            font-weight: bold;
-            color: #000000;
-            white-space: pre-line;
-        }
-        .chk-label {
-            display: inline-flex;
-            align-items: center;
-            margin-right: 14px;
-            font-size: 10px;
-            white-space: nowrap;
-        }
-        .sig-block {
-            margin-top: 24px;
+        .inner-table {
             width: 100%;
             border-collapse: collapse;
-            page-break-inside: avoid;
+            table-layout: fixed;
         }
-        .sig-block td {
-            text-align: center;
-            vertical-align: bottom;
-            padding: 0 15px;
+        .inner-table td {
+            border: none;
+            border-right: 1.5px solid #000000;
+            padding: 3px 6px;
+            vertical-align: middle;
+            background-color: #ffffff;
         }
-        .sig-name {
-            font-size: 11px;
-            font-weight: bold;
-            text-transform: uppercase;
-            margin-bottom: 4px;
-            min-height: 16px;
+        .inner-table td:last-child {
+            border-right: none;
         }
-        .sig-line {
-            border-top: 1.5px solid #000000;
-            padding-top: 4px;
-            font-weight: bold;
+        .p-0 {
+            padding: 0 !important;
+        }
+        .lbl {
+            font-weight: 700;
+            font-size: 8.5px;
+            color: #000000;
+            line-height: 1.15;
+            display: block;
+        }
+        .lbl-inline {
+            font-weight: 700;
+            font-size: 8.5px;
+            color: #000000;
+            line-height: 1.15;
+        }
+        .lbl-sub {
+            font-weight: 400;
+            font-size: 8px;
+            font-style: italic;
+            color: #000000;
+            display: block;
+        }
+        .val {
             font-size: 9.5px;
-            text-transform: uppercase;
+            font-weight: 700;
+            color: #000000;
+            white-space: pre-wrap;
+            line-height: 1.25;
+        }
+        .val-top {
+            vertical-align: top !important;
+            padding-top: 4px !important;
+        }
+        .chk-cell {
+            width: 20px;
+            text-align: center;
+            font-weight: 900;
+            font-size: 10px;
+            padding: 2px 0 !important;
+        }
+        .opt-cell {
+            font-size: 8.5px;
+            font-weight: 600;
+            padding: 2px 5px !important;
+            line-height: 1.15;
+        }
+        .date-row {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            width: 100%;
+        }
+        .date-hint {
+            font-size: 8px;
+            font-weight: 700;
+            white-space: nowrap;
+        }
+        .sub-hdr-cell {
+            font-weight: 700;
+            font-size: 8.5px;
+            text-align: center;
+            padding: 3px 5px !important;
+        }
+        .footer-line {
+            text-align: right;
+            font-size: 8px;
+            font-weight: 700;
+            padding-top: 2px;
+            color: #000000;
+        }
+        @media print {
+            .no-print {
+                display: none !important;
+            }
+            html, body {
+                width: 100%;
+                height: auto !important;
+                margin: 0 !important;
+                padding: 0 !important;
+                background: #ffffff !important;
+            }
+            .page-container {
+                width: 100% !important;
+                max-width: 100% !important;
+                margin: 0 !important;
+                padding: 8px 10px !important;
+                box-shadow: none !important;
+                box-decoration-break: clone;
+                -webkit-box-decoration-break: clone;
+            }
+            .print-section,
+            .header-grid,
+            .title-banner,
+            tbody.keep-together {
+                break-inside: avoid;
+                page-break-inside: avoid;
+            }
+            .section-title {
+                break-inside: avoid;
+                page-break-inside: avoid;
+                break-after: avoid;
+                page-break-after: avoid;
+            }
+            thead {
+                display: table-header-group;
+            }
+            tfoot {
+                display: table-footer-group;
+            }
+            tr {
+                break-inside: avoid;
+                page-break-inside: avoid;
+            }
         }
     </style>
 </head>
 <body>
 
-    {{-- Non-printable print toolbar --}}
     <div class="no-print-bar no-print">
-        <button class="btn-print" onclick="window.print()">🖨️ Print Form 2 Record</button>
+        <button type="button" class="btn-print" onclick="window.print()">Print Form 2 (Individual Treatment Record)</button>
     </div>
 
     @php
         $clinic = $patient->clinic ?? \App\Models\Clinic::first();
-        $details = $patient->details;
         $cx = $consultation ?? null;
         $inc = $incident ?? null;
         $plan = $treatmentPlan ?? null;
         $pOrders = is_array($cx?->prophylaxis_orders ?? null) ? $cx->prophylaxis_orders : [];
 
-        $gender = strtolower($patient->gender ?? $patient->sex ?? '');
-        $modeTx = strtolower($cx->mode_of_transaction ?? '');
-        $natureVisit = strtolower($cx->nature_of_visit ?? '');
-        $exposureCategory = strtoupper((string) ($pOrders['consultation_exposure_category'] ?? $inc?->exposure_category ?? ''));
+        // Embed official DOH logo as base64 data URI so iframe.srcdoc & print preview always render crisply
+        $dohLogoSrc = null;
+        $dohLogoPath = public_path('assets/logo_doh.jpg');
+        if (is_string($dohLogoPath) && file_exists($dohLogoPath)) {
+            $dohLogoSrc = 'data:image/jpeg;base64,' . base64_encode((string) file_get_contents($dohLogoPath));
+        } elseif (!empty($clinic?->left_print_logo_url)) {
+            $dohLogoSrc = $clinic->left_print_logo_url;
+        }
 
-        $fmtDate = function($d) {
-            if (!$d) return '';
-            try { return \Carbon\Carbon::parse($d)->format('F d, Y'); } catch (\Throwable $e) { return (string) $d; }
-        };
-
-        $fmtTime = function($t) {
-            if (!$t) return '';
-            if (preg_match('/(AM|PM)/i', (string) $t)) return (string) $t;
-            try { return \Carbon\Carbon::createFromFormat('H:i', substr((string) $t, 0, 5))->format('h:i A'); } catch (\Throwable $e) { return (string) $t; }
-        };
-
-        $fmtLabel = function($v) {
-            if (!$v) return '';
-            return ucwords(str_replace('_', ' ', (string) $v));
-        };
-
-        $chkBox = function($isChecked) {
-            if ($isChecked) {
-                return '<svg width="13" height="13" viewBox="0 0 16 16" style="vertical-align: middle; margin-right: 4px; display: inline-block;">
-                    <rect x="1" y="1" width="14" height="14" rx="2.5" fill="#000000" stroke="#000000" stroke-width="1.5"/>
-                    <path d="M4 8.5L6.5 11L12.5 4.5" fill="none" stroke="#ffffff" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"/>
-                </svg>';
+        $cleanStr = function ($value): string {
+            if ($value === null) return '';
+            $str = trim((string) $value);
+            if ($str === '' || in_array(strtolower($str), ['null', 'undefined', 'n/a', '—'], true)) {
+                return '';
             }
-            return '<svg width="13" height="13" viewBox="0 0 16 16" style="vertical-align: middle; margin-right: 4px; display: inline-block;">
-                <rect x="1" y="1" width="14" height="14" rx="2.5" fill="#ffffff" stroke="#000000" stroke-width="1.5"/>
-            </svg>';
+            return $str;
         };
 
-        $fullName = trim(implode(' ', array_filter([
-            $patient->last_name ? strtoupper($patient->last_name) . ',' : '',
-            strtoupper($patient->first_name ?? ''),
-            strtoupper($patient->middle_name ?? ''),
-            strtoupper($patient->suffix ?? ''),
-        ])));
+        $fmtLabel = function ($v) use ($cleanStr): string {
+            $s = $cleanStr($v);
+            return $s === '' ? '' : ucwords(str_replace('_', ' ', $s));
+        };
 
-        $consultDate   = $cx ? $fmtDate($cx->consultation_date) : '';
-        $consultTime   = $cx ? $fmtTime($cx->consultation_time ?? '') : '';
-        $bp            = $cx->blood_pressure ?? '';
-        $temperature   = $cx->temperature ?? '';
-        $height        = $cx->height ?? '';
-        $weight        = $cx->weight ?? '';
-        $providerName  = $cx->provider_name ?: ($cx->attending_provider ?? '');
-        $referredFrom  = $cx->referred_from ?: ($cx->referred_by ?: ($inc->referred_from ?? ''));
-        $referredTo    = $cx->referred_to ?: ($inc->transferred_to_facility ?? '');
-        $referralReason = $cx->reason_for_referral ?: ($inc->transfer_reason ?? '');
+        // Header codes
+        $familySerialNo = $cleanStr($patient->patient_number ?? '');
+        $facilityCode = $cleanStr($clinic?->code ?? ($clinic?->doh_accreditation_no ?? ($clinic?->hospital_no ?? '')));
 
-        $planTypeRaw = $pOrders['consultation_treatment_plan'] ?? $plan?->plan_type ?? '';
+        // Patient Information (Section I)
+        $lastName = strtoupper($cleanStr($patient->last_name ?? ''));
+        $firstName = strtoupper($cleanStr($patient->first_name ?? ''));
+        $middleName = strtoupper($cleanStr($patient->middle_name ?? ''));
+        $suffix = strtoupper($cleanStr($patient->suffix ?? ''));
+        $ageVal = ($patient->age !== null && $patient->age !== '') ? (string) $patient->age : '';
+        $addressVal = $cleanStr($patient->address ?? '');
+
+        // Mode of Transaction
+        $modeTx = strtolower($cleanStr($cx?->mode_of_transaction ?? ''));
+        $isWalkIn = in_array($modeTx, ['walk-in', 'walk_in', 'walk in'], true);
+        $isVisited = ($modeTx === 'visited');
+        $isReferral = ($modeTx === 'referral');
+
+        // Referral fields
+        $referredFrom = $cleanStr($cx?->referred_from ?? ($inc?->referred_from ?? ''));
+        $referredTo = $cleanStr($cx?->referred_to ?? ($inc?->transferred_to_facility ?? ''));
+        $referralReason = $cleanStr($cx?->reason_for_referral ?? ($inc?->transfer_reason ?? ''));
+        $referredBy = $cleanStr($cx?->referred_by ?? '');
+
+        // Consultation Date & Time
+        $consultDateFormatted = '';
+        if (!empty($cx?->consultation_date)) {
+            try {
+                $consultDateFormatted = \Carbon\Carbon::parse($cx->consultation_date)->format('m / d / Y');
+            } catch (\Throwable $e) {
+                $consultDateFormatted = $cleanStr($cx->consultation_date);
+            }
+        }
+
+        $consultTimeFormatted = '';
+        if (!empty($cx?->consultation_time)) {
+            $rawTime = trim((string) $cx->consultation_time);
+            if (preg_match('/(AM|PM)/i', $rawTime)) {
+                $consultTimeFormatted = strtoupper($rawTime);
+            } else {
+                try {
+                    $consultTimeFormatted = \Carbon\Carbon::createFromFormat('H:i', substr($rawTime, 0, 5))->format('h:i A');
+                } catch (\Throwable $e) {
+                    $consultTimeFormatted = $rawTime;
+                }
+            }
+        }
+
+        // Vitals
+        $bp = $cleanStr($cx?->blood_pressure ?? '');
+        $temperature = $cleanStr($cx?->temperature ?? '');
+        $height = $cleanStr($cx?->height ?? '');
+        $weight = $cleanStr($cx?->weight ?? '');
+
+        // Providers
+        $attendingProvider = $cleanStr($cx?->attending_provider ?: ($cx?->provider_name ?? ''));
+        $healthCareProvider = $cleanStr($cx?->provider_name ?: ($cx?->attending_provider ?? ''));
+
+        // Nature of Visit
+        $natureVisit = strtolower($cleanStr($cx?->nature_of_visit ?? ''));
+        $isNewConsult = in_array($natureVisit, ['new_consultation', 'new consultation', 'new consultation/case'], true);
+        $isNewAdmission = in_array($natureVisit, ['new_admission', 'new admission'], true);
+        $isFollowUp = in_array($natureVisit, ['follow_up', 'follow-up', 'follow-up visit', 'follow up visit'], true);
+
+        // Type of Consultation / Purpose of Visit
+        $rawTypes = $cx?->consultation_types ?? [];
+        if (is_string($rawTypes)) {
+            $decodedTypes = json_decode($rawTypes, true);
+            $rawTypes = is_array($decodedTypes) ? $decodedTypes : [];
+        }
+        $hasConsultType = function (string $key) use ($rawTypes): bool {
+            if (!is_array($rawTypes)) return false;
+            if (array_key_exists($key, $rawTypes)) {
+                return filter_var($rawTypes[$key], FILTER_VALIDATE_BOOLEAN);
+            }
+            return in_array($key, $rawTypes, true);
+        };
+
+        // Chief Complaints
+        $chiefComplaints = $cleanStr($cx?->chief_complaints ?? '');
+
+        // Clinical Information (Diagnosis, Medication/Treatment, Lab)
+        $exposureCategory = strtoupper($cleanStr($pOrders['consultation_exposure_category'] ?? ($inc?->exposure_category ?? '')));
+        $diagnosisParts = [];
+        $baseDiagnosis = $cleanStr($cx?->diagnosis ?? '');
+        if ($baseDiagnosis !== '') {
+            $diagnosisParts[] = $baseDiagnosis;
+        }
+        if ($exposureCategory !== '' && stripos($baseDiagnosis, 'category') === false) {
+            $diagnosisParts[] = 'WHO Exposure Category: Category ' . $exposureCategory;
+        }
+        $pertinentHistory = $cleanStr($cx?->pertinent_history ?? '');
+        if ($pertinentHistory !== '') {
+            $diagnosisParts[] = 'Pertinent History: ' . $pertinentHistory;
+        }
+        $diagnosisText = implode("\n", $diagnosisParts);
+
+        // Medication / Treatment
+        $medParts = [];
+        $baseMed = $cleanStr($cx?->medication_treatment ?? '');
+        if ($baseMed !== '') {
+            $medParts[] = $baseMed;
+        }
+
+        $planTypeRaw = strtolower($cleanStr($pOrders['consultation_treatment_plan'] ?? ($plan?->plan_type ?? '')));
         $planLabels = [
             'full_pep'   => 'Full PEP Schedule (Day 0, 3, 7, 28)',
             'booster'    => 'Booster Schedule (Day 0, 3)',
             'no_vaccine' => 'No Rabies Vaccine Indicated (Category I)',
             'continue'   => 'Continue Existing Schedule',
         ];
-        $planLabel = $planLabels[strtolower((string) $planTypeRaw)] ?? $fmtLabel($planTypeRaw);
+        $planLabel = $planLabels[$planTypeRaw] ?? $fmtLabel($planTypeRaw);
+        if ($planLabel !== '') {
+            $medParts[] = 'Treatment Plan: ' . $planLabel;
+        }
 
-        $tetanusSummaryParts = array_filter([
+        $prescribedVaccine = $cleanStr($cx?->prescribed_vaccine_type ?? '');
+        if ($prescribedVaccine !== '') {
+            $medParts[] = 'Prescribed PEP Vaccine: ' . $prescribedVaccine;
+        }
+
+        $tetanusParts = array_filter([
             !empty($pOrders['tetanus_vaccine']) ? 'TT: ' . $pOrders['tetanus_vaccine'] : null,
             !empty($pOrders['tetanus_passive']) && strtolower((string) $pOrders['tetanus_passive']) !== 'none'
                 ? 'Passive: ' . $pOrders['tetanus_passive']
                 : null,
-            !empty($pOrders['tetanus_category']) ? 'Wound: ' . $fmtLabel($pOrders['tetanus_category']) : null,
             !empty($pOrders['tetanus_notes']) ? $pOrders['tetanus_notes'] : null,
         ]);
-        $tetanusSummary = implode(' | ', $tetanusSummaryParts);
+        if (!empty($tetanusParts)) {
+            $medParts[] = 'Tetanus Prophylaxis: ' . implode(' | ', $tetanusParts);
+        }
 
-        $rigType = $pOrders['rig_type'] ?? $pOrders['rig_brand'] ?? '';
-        $rigDose = $cx?->dose_iu ?: ($pOrders['rig_dose_iu'] ?? '');
-        $rigSummaryParts = array_filter([
-            $rigType ? (string) $rigType : null,
-            $rigDose ? $rigDose . ' IU' : null,
-            !empty($inc?->rig_decision_reason) ? '(' . $inc->rig_decision_reason . ')' : null,
-        ]);
-        $rigSummary = implode(' ', $rigSummaryParts);
+        $rigType = $cleanStr($pOrders['rig_type'] ?? ($pOrders['rig_brand'] ?? ''));
+        $rigDose = $cleanStr($cx?->dose_iu ?: ($pOrders['rig_dose_iu'] ?? ''));
+        if ($rigType !== '' || $rigDose !== '') {
+            $medParts[] = 'RIG Order: ' . trim($rigType . ($rigDose !== '' ? ' ' . $rigDose . ' IU' : ''));
+        }
 
-        $reassessmentDecision = $pOrders['reassessment_decision'] ?? '';
-        $reassessmentNotes = $pOrders['reassessment_notes'] ?? '';
+        $actionsTaken = $cleanStr($cx?->actions_taken ?? '');
+        if ($actionsTaken !== '') {
+            $medParts[] = 'Actions Taken: ' . $actionsTaken;
+        }
 
-        $hasReferralOut = !empty($referredTo) || !empty($referralReason);
-        $hasLabInfo = !empty($cx?->laboratory_findings) || !empty($cx?->performed_lab_test);
+        $medicationText = implode("\n", $medParts);
+
+        $labFindings = $cleanStr($cx?->laboratory_findings ?? '');
+        $performedLabTest = $cleanStr($cx?->performed_lab_test ?? '');
+
+        $markX = fn (bool $checked): string => $checked ? 'X' : '';
     @endphp
 
     <div class="page-container">
 
-        {{-- Top Header Grid matching Form 1 --}}
+        {{-- TOP HEADER GRID + TITLE BANNER --}}
+        <div class="print-section">
         <table class="header-grid">
+            <colgroup>
+                <col style="width: 52%;">
+                <col style="width: 26%;">
+                <col style="width: 22%;">
+            </colgroup>
             <tr>
-                <td style="width: 52%;">
-                    <div class="doh-brand" style="justify-content: space-between;">
-                        @include('prints.partials.logo', ['url' => $clinic?->left_print_logo_url ?? null, 'side' => 'Left', 'size' => 52, 'spacerSize' => 55, 'class' => 'doh-logo-img'])
-                        <div class="doh-text" style="text-align: center; flex: 1; padding: 0 6px;">
-                            Republic of the Philippines<br>
-                            <strong>{{ strtoupper($clinic?->name ?? 'Department of Health') }}</strong>
-                            {{ $clinic?->municipality ? $clinic->municipality . ', ' : '' }}{{ $clinic?->province ?? 'Misamis Oriental' }}
+                <td>
+                    <div class="doh-brand">
+                        @if($dohLogoSrc)
+                            <img src="{{ $dohLogoSrc }}" alt="Department of Health Seal" class="doh-logo">
+                        @endif
+                        <div class="doh-agency">
+                            <div class="rep">Republic of the Philippines</div>
+                            <div class="dept">Department of Health</div>
+                            <div class="kag">Kagawaran ng Kalusugan</div>
                         </div>
-                        @include('prints.partials.logo', ['url' => $clinic?->right_print_logo_url ?? null, 'side' => 'Right', 'size' => 52, 'spacerSize' => 55, 'class' => 'doh-logo-img'])
                     </div>
                 </td>
-                <td style="width: 28%;">
-                    <span class="lbl">Family Serial Number</span>
-                    <span class="val" style="font-family: monospace; font-size: 13px;">{{ $patient->patient_number }}</span>
+                <td>
+                    <span class="lbl" style="text-transform: uppercase; margin-bottom: 2px;">Family Serial Number</span>
+                    <span class="val" style="font-family: monospace; font-size: 11.5px;">{{ $familySerialNo }}</span>
                 </td>
-                <td style="width: 24%;">
-                    <span class="lbl">Facility Code</span>
-                    <span class="val">{{ $clinic?->code ?? '104324' }}</span>
+                <td>
+                    <span class="lbl" style="text-transform: uppercase; margin-bottom: 2px;">Facility Code</span>
+                    <span class="val" style="font-family: monospace; font-size: 11.5px;">{{ $facilityCode }}</span>
                 </td>
             </tr>
         </table>
 
-        {{-- Title Banner --}}
+        {{-- TITLE BANNER --}}
         <div class="title-banner">
-            <h2>Integrated Clinic Information System (iCLINICSYS)</h2>
-            <h1>INDIVIDUAL TREATMENT RECORD (FORM 2)</h1>
+            <div class="title-sub">Integrated Clinic Information System (ICLINICSYS)</div>
+            <div class="title-main">INDIVIDUAL TREATMENT RECORD</div>
             <div class="instructions-text">
-                Doctor Consultation, Clinical Assessment &amp; Treatment Plan Record
-                @if($inc?->case_number)
-                    &nbsp;•&nbsp; Case No.: <strong>{{ $inc->case_number }}</strong>
-                @endif
+                <span class="instructions-label">Instructions:</span>
+                <div>
+                    For old, returning and/or referred patient. Please print legibly and mark appropriate boxes with &ldquo;X&rdquo;.<br>
+                    Para sa mga pasyente. Mangyaring isulat nang malinaw at markahan ang naangkop na kahon ng &ldquo;X&rdquo;.
+                </div>
             </div>
+        </div>
         </div>
 
         {{-- SECTION I: PATIENT INFORMATION --}}
-        <div class="section-header-bar">I. PATIENT INFORMATION (IMPORMASYON NG PASYENTE)</div>
+        <div class="print-section">
+        <div class="section-title">I. PATIENT INFORMATION (IMPORMASYON NG PASYENTE)</div>
         <table class="form-table">
+            <colgroup>
+                <col style="width: 17%;">
+                <col style="width: 34%;">
+                <col style="width: 14%;">
+                <col style="width: 16%;">
+                <col style="width: 8%;">
+                <col style="width: 11%;">
+            </colgroup>
             <tr>
-                <td style="width: 60%;">
-                    <span class="lbl">Patient Name <span class="sub-lbl">(Apelyido, Pangalan, Gitnang Pangalan)</span></span>
-                    <span class="val">{{ $fullName ?: '—' }}</span>
+                <td>
+                    <span class="lbl">Last Name<span class="lbl-sub">(Apelyido)</span></span>
                 </td>
-                <td style="width: 18%;">
-                    <span class="lbl">Age <span class="sub-lbl">(Edad)</span></span>
-                    <span class="val">{{ $patient->age !== null ? $patient->age . ' yrs' : '—' }}</span>
+                <td>
+                    <span class="val">{{ $lastName }}</span>
                 </td>
-                <td style="width: 22%;">
-                    <span class="lbl">Sex <span class="sub-lbl">(Kasarian)</span></span>
-                    <span class="chk-label">{!! $chkBox($gender === 'female') !!} Female</span>
-                    <span class="chk-label">{!! $chkBox($gender === 'male') !!} Male</span>
+                <td>
+                    <span class="lbl">Suffix<span class="lbl-sub">(e.g. Jr., Sr., II, III)</span></span>
+                </td>
+                <td>
+                    <span class="val">{{ $suffix }}</span>
+                </td>
+                <td>
+                    <span class="lbl">Age<span class="lbl-sub">(Edad)</span></span>
+                </td>
+                <td>
+                    <span class="val">{{ $ageVal }}</span>
                 </td>
             </tr>
             <tr>
                 <td>
-                    <span class="lbl">Residential Address <span class="sub-lbl">(Tirahan)</span></span>
-                    <span class="val">{{ $patient->address ?: '—' }}</span>
+                    <span class="lbl">First Name<span class="lbl-sub">(Pangalan)</span></span>
                 </td>
                 <td>
-                    <span class="lbl">Birth Date</span>
-                    <span class="val">{{ $patient->date_of_birth ? \Carbon\Carbon::parse($patient->date_of_birth)->format('m/d/Y') : '—' }}</span>
+                    <span class="val">{{ $firstName }}</span>
+                </td>
+                <td rowspan="2">
+                    <span class="lbl">Residential Address<span class="lbl-sub">(Tirahan)</span></span>
+                </td>
+                <td rowspan="2" colspan="3" class="val-top">
+                    <span class="val">{{ $addressVal }}</span>
+                </td>
+            </tr>
+            <tr>
+                <td>
+                    <span class="lbl">Middle Name<span class="lbl-sub">(Gitnang Pangalan)</span></span>
                 </td>
                 <td>
-                    <span class="lbl">Contact Number</span>
-                    <span class="val">{{ $patient->contact_number ?: '—' }}</span>
+                    <span class="val">{{ $middleName }}</span>
                 </td>
             </tr>
         </table>
+        </div>
 
-        {{-- SECTION II: CONSULTATION DETAILS & VITALS --}}
-        <div class="section-header-bar">II. CONSULTATION DETAILS &amp; VITAL SIGNS</div>
+        {{-- SECTION II: FOR CHU / RHU PERSONNEL ONLY --}}
+        <div class="print-section">
+        <div class="section-title">II. FOR CHU / RHU PERSONNEL ONLY (PARA SA KINATAWAN NG CHU / RHU LAMANG)</div>
         <table class="form-table">
+            <colgroup>
+                {{-- Left side: 51% --}}
+                <col style="width: 17%;">
+                <col style="width: 4%;">
+                <col style="width: 13%;">
+                <col style="width: 4%;">
+                <col style="width: 13%;">
+                {{-- Right side: 49% --}}
+                <col style="width: 13%;">
+                <col style="width: 36%;">
+            </colgroup>
+
+            {{-- Row 1: Mode of Transaction (Walk-in) | For REFERRAL Transaction only. --}}
             <tr>
-                <td style="width: 28%;">
-                    <span class="lbl">Date of Consultation</span>
-                    <span class="val">{{ $consultDate ?: '—' }}</span>
+                <td rowspan="3">
+                    <span class="lbl">Mode of<br>Transaction</span>
                 </td>
-                <td style="width: 22%;">
-                    <span class="lbl">Consultation Time</span>
-                    <span class="val">{{ $consultTime ?: '—' }}</span>
-                </td>
-                <td style="width: 50%;">
-                    <span class="lbl">Mode of Transaction</span>
-                    <span class="chk-label">{!! $chkBox($modeTx === 'walk-in' || $modeTx === 'walk_in') !!} Walk-in</span>
-                    <span class="chk-label">{!! $chkBox($modeTx === 'visited') !!} Visited</span>
-                    <span class="chk-label">{!! $chkBox($modeTx === 'referral') !!} Referral</span>
+                <td class="chk-cell">{{ $markX($isWalkIn) }}</td>
+                <td colspan="3" class="opt-cell">Walk-in</td>
+                <td colspan="2" style="font-style: italic; font-weight: 700; font-size: 8.5px;">
+                    For REFERRAL Transaction only.
                 </td>
             </tr>
+            {{-- Row 2: Visited | REFERRED FROM --}}
             <tr>
-                <td colspan="2">
-                    <span class="lbl">Nature of Visit</span>
-                    <span class="chk-label">{!! $chkBox($natureVisit === 'new_consultation') !!} New Consultation</span>
-                    <span class="chk-label">{!! $chkBox($natureVisit === 'new_admission') !!} New Admission</span>
-                    <span class="chk-label">{!! $chkBox($natureVisit === 'follow_up') !!} Follow-up Visit</span>
+                <td class="chk-cell">{{ $markX($isVisited) }}</td>
+                <td colspan="3" class="opt-cell">Visited</td>
+                <td><span class="lbl">REFERRED<br>FROM</span></td>
+                <td><span class="val">{{ $referredFrom }}</span></td>
+            </tr>
+            {{-- Row 3: Referral | REFERRED TO --}}
+            <tr>
+                <td class="chk-cell">{{ $markX($isReferral) }}</td>
+                <td colspan="3" class="opt-cell">Referral</td>
+                <td><span class="lbl">REFERRED<br>TO</span></td>
+                <td><span class="val">{{ $referredTo }}</span></td>
+            </tr>
+
+            {{-- Row 4: Date of Consultation | Reason(s) for Referral --}}
+            <tr>
+                <td><span class="lbl">Date of<br>Consultation</span></td>
+                <td colspan="4">
+                    <div class="date-row">
+                        <span class="val">{{ $consultDateFormatted }}</span>
+                        <span class="date-hint">(mm/dd/yyyy)</span>
+                    </div>
                 </td>
-                <td>
-                    <span class="lbl">Attending Physician / Provider</span>
-                    <span class="val">{{ $providerName ?: '—' }}</span>
+                <td rowspan="4"><span class="lbl">Reason(s)<br>for Referral</span></td>
+                <td rowspan="4" class="val-top"><span class="val">{{ $referralReason }}</span></td>
+            </tr>
+
+            {{-- Row 5: Consultation Time --}}
+            <tr>
+                <td><span class="lbl">Consultation Time</span></td>
+                <td colspan="4">
+                    <div class="date-row">
+                        <span class="val">{{ $consultTimeFormatted }}</span>
+                        @if($consultTimeFormatted === '')
+                            <span class="date-hint">AM / PM</span>
+                        @endif
+                    </div>
                 </td>
             </tr>
+
+            {{-- Row 6: Blood Pressure | Temperature --}}
             <tr>
-                <td style="width: 25%;">
-                    <span class="lbl">Blood Pressure <span class="sub-lbl">(mmHg)</span></span>
-                    <span class="val">{{ $bp ?: '—' }}</span>
-                </td>
-                <td style="width: 25%;">
-                    <span class="lbl">Temperature <span class="sub-lbl">(°C)</span></span>
-                    <span class="val">{{ $temperature ? $temperature . ' °C' : '—' }}</span>
-                </td>
-                <td>
-                    <table style="width: 100%; border-collapse: collapse;">
+                <td><span class="lbl">Blood Pressure</span></td>
+                <td colspan="4" class="p-0">
+                    <table class="inner-table">
+                        <colgroup>
+                            <col style="width: 30%;">
+                            <col style="width: 38%;">
+                            <col style="width: 32%;">
+                        </colgroup>
                         <tr>
-                            <td style="border: none; padding: 0 8px 0 0; width: 50%; border-right: 1px solid #000;">
-                                <span class="lbl">Height <span class="sub-lbl">(cm)</span></span>
-                                <span class="val">{{ $height ? $height . ' cm' : '—' }}</span>
-                            </td>
-                            <td style="border: none; padding: 0 0 0 8px; width: 50%;">
-                                <span class="lbl">Weight <span class="sub-lbl">(kg)</span></span>
-                                <span class="val">{{ $weight ? $weight . ' kg' : '—' }}</span>
-                            </td>
+                            <td><span class="val">{{ $bp }}</span></td>
+                            <td><span class="lbl">Temperature</span></td>
+                            <td><span class="val">{{ $temperature !== '' ? $temperature . ' °C' : '' }}</span></td>
                         </tr>
                     </table>
                 </td>
             </tr>
-            @if(!empty($referredFrom))
-                <tr>
-                    <td colspan="3">
-                        <span class="lbl">Referred From <span class="sub-lbl">(Health Center / Referring Facility)</span></span>
-                        <span class="val">{{ $referredFrom }}</span>
-                    </td>
-                </tr>
-            @endif
-        </table>
 
-        {{-- SECTION III: CLINICAL ASSESSMENT & EXPOSURE DETAILS --}}
-        <div class="section-header-bar">III. CLINICAL ASSESSMENT &amp; EXPOSURE DETAILS</div>
-        <table class="form-table">
+            {{-- Row 7: Height (cm) | Weight (kg) --}}
             <tr>
-                <td style="width: 45%;">
-                    <span class="lbl">Exposure Category</span>
-                    <span class="chk-label">{!! $chkBox($exposureCategory === 'I' || $exposureCategory === '1') !!} Category I</span>
-                    <span class="chk-label">{!! $chkBox($exposureCategory === 'II' || $exposureCategory === '2') !!} Category II</span>
-                    <span class="chk-label">{!! $chkBox($exposureCategory === 'III' || $exposureCategory === '3') !!} Category III</span>
-                </td>
-                <td style="width: 25%;">
-                    <span class="lbl">Date of Exposure / Bite</span>
-                    <span class="val">{{ $inc?->bite_date ? $fmtDate($inc->bite_date) : '—' }}</span>
-                </td>
-                <td style="width: 30%;">
-                    <span class="lbl">Animal Involved</span>
-                    <span class="val">
-                        {{ $inc?->animal_type ? $fmtLabel($inc->animal_type === 'other' && $inc->animal_type_others ? $inc->animal_type_others : $inc->animal_type) : '—' }}
-                        @if($inc?->animal_status)
-                            ({{ $fmtLabel($inc->animal_status) }})
-                        @endif
-                    </span>
+                <td><span class="lbl">Height (cm)</span></td>
+                <td colspan="4" class="p-0">
+                    <table class="inner-table">
+                        <colgroup>
+                            <col style="width: 30%;">
+                            <col style="width: 38%;">
+                            <col style="width: 32%;">
+                        </colgroup>
+                        <tr>
+                            <td><span class="val">{{ $height }}</span></td>
+                            <td><span class="lbl">Weight (kg)</span></td>
+                            <td><span class="val">{{ $weight }}</span></td>
+                        </tr>
+                    </table>
                 </td>
             </tr>
-            @if(!empty($inc?->bite_place))
-                <tr>
-                    <td colspan="3">
-                        <span class="lbl">Place of Exposure</span>
-                        <span class="val">{{ $inc->bite_place }}</span>
-                    </td>
-                </tr>
-            @endif
-            <tr>
-                <td colspan="3">
-                    <span class="lbl">Chief Complaints</span>
-                    <span class="val">{{ $cx?->chief_complaints ?: '—' }}</span>
-                </td>
-            </tr>
-            <tr>
-                <td colspan="3">
-                    <span class="lbl">Diagnosis &amp; Clinical Impression</span>
-                    <span class="val">{{ $cx?->diagnosis ?: '—' }}</span>
-                </td>
-            </tr>
-            @if(!empty($cx?->pertinent_history))
-                <tr>
-                    <td colspan="3">
-                        <span class="lbl">Pertinent Medical History</span>
-                        <span class="val">{{ $cx->pertinent_history }}</span>
-                    </td>
-                </tr>
-            @endif
-            @if(!empty($reassessmentDecision))
-                <tr>
-                    <td colspan="3">
-                        <span class="lbl">Reassessment Decision</span>
-                        <span class="val">{{ $fmtLabel($reassessmentDecision) }}@if(!empty($reassessmentNotes)) — {{ $reassessmentNotes }}@endif</span>
-                    </td>
-                </tr>
-            @endif
-        </table>
 
-        {{-- SECTION IV: PRESCRIBED TREATMENT & PROPHYLAXIS ORDERS --}}
-        <div class="section-header-bar">IV. PRESCRIBED TREATMENT &amp; PROPHYLAXIS ORDERS</div>
-        <table class="form-table">
+            {{-- Row 8: Name of Attending Provider | Referred by --}}
             <tr>
-                <td style="width: 50%;">
-                    <span class="lbl">Treatment Plan / Protocol</span>
-                    <span class="val">{{ $planLabel ?: '—' }}</span>
-                </td>
-                <td style="width: 50%;">
-                    <span class="lbl">Prescribed Rabies PEP Vaccine</span>
-                    <span class="val">
-                        {{ $cx?->prescribed_vaccine_type ?: ($exposureCategory === 'I' ? 'Not Indicated (Category I)' : '—') }}
-                    </span>
-                </td>
+                <td><span class="lbl">Name of Attending<br>Provider</span></td>
+                <td colspan="4"><span class="val">{{ $attendingProvider }}</span></td>
+                <td><span class="lbl">Referred by</span></td>
+                <td><span class="val">{{ $referredBy }}</span></td>
             </tr>
-            @if(!empty($tetanusSummary) || !empty($rigSummary))
-                <tr>
-                    <td>
-                        <span class="lbl">Tetanus Prophylaxis Order (TT / ATS)</span>
-                        <span class="val">{{ $tetanusSummary ?: 'None' }}</span>
-                    </td>
-                    <td>
-                        <span class="lbl">Rabies Immunoglobulin (RIG / ERIG) Order</span>
-                        <span class="val">{{ $rigSummary ?: 'None' }}</span>
-                    </td>
-                </tr>
-            @endif
-            @if(!empty($cx?->medication_treatment))
-                <tr>
-                    <td colspan="2">
-                        <span class="lbl">Medication / Treatment Instructions</span>
-                        <span class="val">{{ $cx->medication_treatment }}</span>
-                    </td>
-                </tr>
-            @endif
-            @if($hasLabInfo)
-                <tr>
-                    <td>
-                        <span class="lbl">Performed Lab Test</span>
-                        <span class="val">{{ $cx->performed_lab_test ?: '—' }}</span>
-                    </td>
-                    <td>
-                        <span class="lbl">Laboratory Findings</span>
-                        <span class="val">{{ $cx->laboratory_findings ?: '—' }}</span>
-                    </td>
-                </tr>
-            @endif
-            @if(!empty($cx?->actions_taken) || !empty($cx?->remarks))
-                <tr>
-                    <td colspan="2">
-                        <span class="lbl">Actions Taken / Clinical Remarks</span>
-                        <span class="val">{{ trim(implode("\n", array_filter([$cx->actions_taken, $cx->remarks]))) }}</span>
-                    </td>
-                </tr>
-            @endif
-        </table>
 
-        {{-- SECTION V: TRANSFER / REFERRAL (only if applicable) --}}
-        @if($hasReferralOut)
-            <div class="section-header-bar">V. TRANSFER / REFERRAL DETAILS</div>
-            <table class="form-table">
-                <tr>
-                    <td style="width: 50%;">
-                        <span class="lbl">Referred / Transferred To</span>
-                        <span class="val">{{ $referredTo ?: '—' }}</span>
-                    </td>
-                    <td style="width: 50%;">
-                        <span class="lbl">Reason for Referral</span>
-                        <span class="val">{{ $referralReason ?: '—' }}</span>
-                    </td>
-                </tr>
+            {{-- Rows 9-11: Nature of Visit | Chief Complaints --}}
+            <tr>
+                <td rowspan="3"><span class="lbl">Nature of Visit</span></td>
+                <td class="chk-cell">{{ $markX($isNewConsult) }}</td>
+                <td colspan="3" class="opt-cell">New Consultation/Case</td>
+                <td rowspan="10"><span class="lbl">Chief<br>Complaints:</span></td>
+                <td rowspan="10" class="val-top"><span class="val">{{ $chiefComplaints }}</span></td>
+            </tr>
+            <tr>
+                <td class="chk-cell">{{ $markX($isNewAdmission) }}</td>
+                <td colspan="3" class="opt-cell">New Admission</td>
+            </tr>
+            <tr>
+                <td class="chk-cell">{{ $markX($isFollowUp) }}</td>
+                <td colspan="3" class="opt-cell">Follow-up visit</td>
+            </tr>
+
+            {{-- Rows 12-18: Type of Consultation / Purpose of visit --}}
+            <tr>
+                <td rowspan="7">
+                    <span class="lbl">Type of<br>Consultation /<br>Purpose of visit</span>
+                </td>
+                <td class="chk-cell">{{ $markX($hasConsultType('general')) }}</td>
+                <td class="opt-cell">General</td>
+                <td class="chk-cell">{{ $markX($hasConsultType('family_planning')) }}</td>
+                <td class="opt-cell">Family Planning</td>
+            </tr>
+            <tr>
+                <td class="chk-cell">{{ $markX($hasConsultType('prenatal')) }}</td>
+                <td class="opt-cell">Prenatal</td>
+                <td class="chk-cell">{{ $markX($hasConsultType('postpartum')) }}</td>
+                <td class="opt-cell">Postpartum</td>
+            </tr>
+            <tr>
+                <td class="chk-cell">{{ $markX($hasConsultType('dental_care')) }}</td>
+                <td class="opt-cell">Dental Care</td>
+                <td class="chk-cell">{{ $markX($hasConsultType('tuberculosis')) }}</td>
+                <td class="opt-cell">Tuberculosis</td>
+            </tr>
+            <tr>
+                <td class="chk-cell">{{ $markX($hasConsultType('child_care')) }}</td>
+                <td class="opt-cell">Child Care</td>
+                <td class="chk-cell">{{ $markX($hasConsultType('child_immunization')) }}</td>
+                <td class="opt-cell">Child Immunization</td>
+            </tr>
+            <tr>
+                <td class="chk-cell">{{ $markX($hasConsultType('child_nutrition')) }}</td>
+                <td class="opt-cell">Child Nutrition</td>
+                <td class="chk-cell">{{ $markX($hasConsultType('sick_children')) }}</td>
+                <td class="opt-cell">Sick Children</td>
+            </tr>
+            <tr>
+                <td class="chk-cell">{{ $markX($hasConsultType('injury')) }}</td>
+                <td class="opt-cell">Injury</td>
+                <td class="chk-cell">{{ $markX($hasConsultType('firecracker_injury')) }}</td>
+                <td class="opt-cell">Firecracker Injury</td>
+            </tr>
+            <tr>
+                <td class="chk-cell">{{ $markX($hasConsultType('adult_immunization')) }}</td>
+                <td colspan="3" class="opt-cell">Adult Immunization</td>
+            </tr>
+        </table>
+        </div>
+
+        {{-- SECTION III: CLINICAL INFORMATION --}}
+        <div class="section-title">III. CLINICAL INFORMATION</div>
+        <div class="clinical-wrap">
+            <table class="form-table clinical-table">
+                <colgroup>
+                    <col style="width: 17%;">
+                    <col style="width: 55%;">
+                    <col style="width: 28%;">
+                </colgroup>
+
+                {{-- Diagnosis --}}
+                <tbody class="keep-together">
+                    <tr style="height: 74px;">
+                        <td><span class="lbl">Diagnosis:</span></td>
+                        <td colspan="2" class="val-top">
+                            <span class="val">{{ $diagnosisText }}</span>
+                        </td>
+                    </tr>
+                </tbody>
+
+                {{-- Medication / Treatment & Name of Health Care Provider --}}
+                <tbody class="keep-together">
+                    <tr style="height: 22px;">
+                        <td rowspan="2"><span class="lbl">Medication /<br>Treatment:</span></td>
+                        <td rowspan="2" class="val-top" style="height: 104px;">
+                            <span class="val">{{ $medicationText }}</span>
+                        </td>
+                        <td class="sub-hdr-cell">Name of Health Care Provider:</td>
+                    </tr>
+                    <tr style="height: 82px;">
+                        <td style="text-align: center; vertical-align: middle;">
+                            <span class="val">{{ $healthCareProvider }}</span>
+                        </td>
+                    </tr>
+                </tbody>
+
+                {{-- Laboratory Findings / Impression & Performed Laboratory Test --}}
+                <tbody class="keep-together">
+                    <tr style="height: 22px;">
+                        <td rowspan="2"><span class="lbl">Laboratory<br>Findings /<br>Impression:</span></td>
+                        <td rowspan="2" class="val-top" style="height: 74px;">
+                            <span class="val">{{ $labFindings }}</span>
+                        </td>
+                        <td class="sub-hdr-cell">Performed Laboratory Test:</td>
+                    </tr>
+                    <tr style="height: 52px;">
+                        <td class="val-top">
+                            <span class="val">{{ $performedLabTest }}</span>
+                        </td>
+                    </tr>
+                </tbody>
             </table>
-        @endif
+        </div>
 
-        {{-- Signatures --}}
-        <table class="sig-block">
-            <tr>
-                <td style="width: 45%;">
-                    <div class="sig-name">{{ $providerName }}</div>
-                    <div class="sig-line">
-                        ATTENDING PHYSICIAN / PROVIDER<br>
-                        LAGDA NG DOKTOR / PETSA
-                    </div>
-                </td>
-                <td style="width: 10%;"></td>
-                <td style="width: 45%;">
-                    <div class="sig-name"></div>
-                    <div class="sig-line">
-                        SIGNATURE OF PATIENT / GUARDIAN<br>
-                        PIRMA NG PASYENTE / PETSA
-                    </div>
-                </td>
-            </tr>
-        </table>
+        <div class="footer-line">Clinic Information System | FORM 2 | Page 1</div>
 
     </div>
 

@@ -35,7 +35,9 @@ class AppNotification {
     'upcoming_appointment_reminder' ||
     'digital_card_updated' =>
       AppNotificationKind.vaccination,
+    'booking_pending' ||
     'booking_confirmation' ||
+    'appointment_checked_in' ||
     'booking_cancelled' ||
     'missed_consultation_recall' =>
       AppNotificationKind.appointment,
@@ -44,7 +46,9 @@ class AppNotification {
   };
 
   String get title => switch (type) {
+    'booking_pending' => 'Booking pending',
     'booking_confirmation' => 'Appointment confirmed',
+    'appointment_checked_in' => 'Checked in',
     'booking_cancelled' => 'Appointment cancelled',
     'vaccination_reminder' => 'Vaccination reminder',
     'missed_triage_recall' => 'Urgent: Missed Doctor Triage & Day 0',

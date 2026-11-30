@@ -24,8 +24,10 @@ class _AppointmentsViewState extends State<AppointmentsView> {
   bool _scheduledOnly = true;
   int? _cancellingId;
 
+  static const _activeStatuses = {'pending', 'scheduled', 'confirmed', 'checked_in'};
+
   int get _scheduledCount => _appointments
-      .where((appointment) => appointment.status == 'scheduled')
+      .where((appointment) => _activeStatuses.contains(appointment.status))
       .length;
 
   @override
@@ -37,7 +39,7 @@ class _AppointmentsViewState extends State<AppointmentsView> {
   List<AppointmentSummary> get _visible {
     final appointments = _scheduledOnly
         ? _appointments
-              .where((appointment) => appointment.status == 'scheduled')
+              .where((appointment) => _activeStatuses.contains(appointment.status))
               .toList()
         : [..._appointments];
     appointments.sort((a, b) => a.scheduledDate.compareTo(b.scheduledDate));

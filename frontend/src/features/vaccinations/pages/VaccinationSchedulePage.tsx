@@ -245,7 +245,8 @@ export default function VaccinationSchedulePage() {
   const [recallMessage, setRecallMessage] = useState('');
   const [sendingRecall, setSendingRecall] = useState(false);
   const [channels, setChannels] = useState({ sms: false, email: false, in_app: true });
-  const [preferences, setPreferences] = useState({ sms: false, email: false });
+  const [preferences, setPreferences] = useState({ sms: true, email: true });
+  const [isDefaultPreferences, setIsDefaultPreferences] = useState(true);
   const [consentConfirmed, setConsentConfirmed] = useState(false);
   const [savingPreferences, setSavingPreferences] = useState(false);
   const [messagingLoaded, setMessagingLoaded] = useState(false);
@@ -267,6 +268,7 @@ export default function VaccinationSchedulePage() {
         if (!active) return;
         setChannels(settings.data.channels);
         setPreferences({ sms: Boolean(settings.data.preferences?.sms), email: Boolean(settings.data.preferences?.email) });
+        setIsDefaultPreferences(Boolean(settings.data.preferences?.is_default));
         setDeliveryHistory(history.data.logs.data);
         setMessagingLoaded(true);
       }).catch(() => { if (active) setFeedback({ message: 'Could not load messaging preferences and history.', severity: 'error' }); });
@@ -284,6 +286,7 @@ export default function VaccinationSchedulePage() {
           sms: Boolean(res.data.preferences.sms),
           email: Boolean(res.data.preferences.email),
         });
+        setIsDefaultPreferences(Boolean(res.data.preferences.is_default));
       }
       if (res.data?.channels) {
         setChannels(res.data.channels);
@@ -341,7 +344,7 @@ export default function VaccinationSchedulePage() {
         return 'Patient has no contact phone number on file for SMS delivery.';
       }
       if (!preferences.sms) {
-        return 'SMS delivery requires confirmed patient consent. Enable "Allow SMS reminders" above and save preferences.';
+        return 'SMS reminders are opted out for this patient. Enable "Allow SMS reminders" above and save preferences to send.';
       }
     } else if (recallChannel === 'email') {
       if (!channels.email) {
@@ -351,7 +354,7 @@ export default function VaccinationSchedulePage() {
         return 'Patient has no email address on file for email delivery.';
       }
       if (!preferences.email) {
-        return 'Email delivery requires confirmed patient consent. Enable "Allow email reminders" above and save preferences.';
+        return 'Email reminders are opted out for this patient. Enable "Allow email reminders" above and save preferences to send.';
       }
     } else if (recallChannel === 'all') {
       const smsEligible = channels.sms && Boolean(recallTarget.contact_number) && preferences.sms;
@@ -359,7 +362,7 @@ export default function VaccinationSchedulePage() {
       const inAppEligible = recallTarget.channel === 'online';
 
       if (!smsEligible && !emailEligible && !inAppEligible) {
-        return 'No delivery channels are eligible. Please link an active mobile account or confirm and save SMS/Email consent above.';
+        return 'No delivery channels are eligible. Link an active mobile account or ensure SMS/Email reminders are enabled above.';
       }
     }
 
@@ -1611,7 +1614,9 @@ export default function VaccinationSchedulePage() {
                 <FormControlLabel control={<Checkbox checked={consentConfirmed} onChange={e => setConsentConfirmed(e.target.checked)} />} label="I confirmed these preferences with the patient or authorized guardian." />
                 <Button onClick={savePreferences} disabled={!consentConfirmed || savingPreferences || !messagingLoaded}>Save preferences</Button>
                 <Typography variant="caption" sx={{ display: 'block', color: '#64748b', mt: 0.5 }}>
-                  Save changes before sending. Only recorded contacts with patient consent are used. In-App notifications are delivered to linked mobile accounts and do not require SMS or email consent.
+                  {isDefaultPreferences
+                    ? 'SMS and email PEP vaccination reminders are enabled by default. Uncheck and save if the patient wishes to opt out. In-App notifications are delivered to linked mobile accounts.'
+                    : 'Save changes before sending. Opted-out channels are suppressed for both automated and manual reminders. In-App notifications are delivered to linked mobile accounts.'}
                 </Typography>
               </Box>
               <Box>

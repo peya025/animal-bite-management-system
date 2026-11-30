@@ -27,7 +27,7 @@ class AppointmentEmailEvents
             return;
         }
         $recipient = trim((string) $patient->email);
-        if (! DB::table('communication_preferences')->where('patient_id', $patient->patient_id)->value('email')
+        if (! CommunicationConsent::allows((int) $patient->patient_id, 'email')
             || app(DeliveryPolicy::class)->error('email', $recipient)) {
             return;
         }

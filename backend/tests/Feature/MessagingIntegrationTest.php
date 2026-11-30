@@ -534,4 +534,73 @@ class MessagingIntegrationTest extends TestCase
         $this->assertSame('rate_limited', $rateMsg->fresh()->error_code);
         Http::assertSentCount(4);
     }
+
+    public function test_opt_out_by_default_allows_reminders_without_preference_row_and_honors_explicit_opt_out(): void
+    {
+        config(['messaging.default_consent' => 'opt_out', 'messaging.sms_provider' => 'unisms']);
+        Http::fake(['*unismsapi.com/api/sms' => Http::response(['message' => ['reference_id' => 'UNI-OPT-1']], 200)]);
+
+        $appointment = $this->appointment();
+        // Remove the seeded preference row to simulate an existing/new patient with no preference record.
+        DB::table('communication_preferences')->where('patient_id', $appointment->patient_id)->delete();
+
+        $staff = User::factory()->create(['clinic_id' => $appointment->clinic_id, 'role' => 'admin', 'is_active' => true]);
+        $this->actingAs($staff);
+
+        // API returns effective opt-out defaults (sms=true, email=true, is_default=true).
+        $this->getJson('/api/appointments/'.$appointment->appointment_id.'/messaging')
+            ->assertOk()
+            ->assertJsonPath('preferences.sms', true)
+            ->assertJsonPath('preferences.email', true)
+            ->assertJsonPath('preferences.is_default', true)
+            ->assertJsonPath('preferences.default_consent', 'opt_out');
+
+        // Dispatching SMS and email succeeds without any communication_preferences row.
+        $result = app(AppointmentReminderService::class)->sendRecallAlert($appointment, 'sms');
+        $this->assertTrue($result['success']);
+        $smsMessage = OutboundMessage::where('channel', 'sms')->firstOrFail();
+        app(OutboundDelivery::class)->deliver($smsMessage->id);
+        $this->assertSame('accepted', $smsMessage->fresh()->status);
+
+        $emailResult = app(AppointmentReminderService::class)->sendRecallAlert($appointment, 'email');
+        $this->assertTrue($emailResult['success']);
+        $emailMessage = OutboundMessage::where('channel', 'email')->firstOrFail();
+        app(OutboundDelivery::class)->deliver($emailMessage->id);
+        $this->assertSame('accepted', $emailMessage->fresh()->status);
+
+        // Explicitly opting out of SMS via API blocks subsequent SMS while leaving email allowed.
+        $this->putJson('/api/appointments/'.$appointment->appointment_id.'/messaging', [
+            'sms' => false,
+            'email' => true,
+            'consent_confirmed' => true,
+        ])
+            ->assertOk()
+            ->assertJsonPath('preferences.sms', false)
+            ->assertJsonPath('preferences.email', true)
+            ->assertJsonPath('preferences.is_default', false);
+
+        $nextAppt = Appointment::create([
+            'clinic_id' => $appointment->clinic_id,
+            'patient_id' => $appointment->patient_id,
+            'appointment_date' => today()->subDays(2),
+            'scheduled_date' => today()->subDays(2),
+            'appointment_type' => 'vaccination',
+            'status' => 'scheduled',
+        ]);
+        $blocked = app(AppointmentReminderService::class)->sendRecallAlert($nextAppt, 'sms');
+        $this->assertFalse($blocked['success']);
+        $this->assertSame('communication_consent_required', $blocked['errors']['sms']);
+    }
+
+    public function test_strict_opt_in_mode_blocks_missing_preference_row(): void
+    {
+        config(['messaging.default_consent' => 'opt_in']);
+        $appointment = $this->appointment();
+        DB::table('communication_preferences')->where('patient_id', $appointment->patient_id)->delete();
+
+        $result = app(AppointmentReminderService::class)->sendRecallAlert($appointment, 'sms');
+        $this->assertFalse($result['success']);
+        $this->assertSame('communication_consent_required', $result['errors']['sms']);
+        $this->assertDatabaseCount('outbound_messages', 0);
+    }
 }

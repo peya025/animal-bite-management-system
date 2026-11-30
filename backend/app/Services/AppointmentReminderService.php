@@ -8,6 +8,7 @@ use App\Models\AppointmentReminder;
 use App\Models\BiteIncident;
 use App\Models\OutboundMessage;
 use App\Models\TreatmentRecord;
+use App\Services\Messaging\CommunicationConsent;
 use App\Services\Messaging\DeliveryPolicy;
 use App\Services\Messaging\OutboundDelivery;
 use App\Services\Messaging\Sms\SmsLength;
@@ -432,7 +433,7 @@ class AppointmentReminderService
             if (! $recipient) {
                 $error = 'recipient_missing';
             }
-            if ($selected !== 'in_app' && ! ($preferences?->{$selected} ?? false)) {
+            if ($selected !== 'in_app' && ! CommunicationConsent::allows((int) $patient->patient_id, $selected, $preferences)) {
                 $error = 'communication_consent_required';
             }
             $error ??= app(DeliveryPolicy::class)->error($selected, $recipient, $provider);
@@ -663,7 +664,7 @@ class AppointmentReminderService
         }
 
         $preferences = DB::table('communication_preferences')->where('patient_id', $patient->patient_id)->first();
-        if (! ($preferences?->sms ?? false)) {
+        if (! CommunicationConsent::allows((int) $patient->patient_id, 'sms', $preferences)) {
             $error ??= 'communication_consent_required';
         }
 

@@ -69,12 +69,15 @@ class BiteIntakeController extends ChangeNotifier {
   TimeOfDay? incidentTime;
   DateTime? priorVaccinationDate;
 
+  List<PsgcLocation> provinces = [];
   List<PsgcLocation> municipalities = [];
   List<PsgcLocation> barangays = [];
+  String? selectedProvinceCode;
   String? selectedMunicipalityCode;
   String? selectedMunicipalityName;
   String? selectedBarangayCode;
   String? selectedBarangayName;
+  bool loadingProvinces = false;
   bool loadingMunicipalities = false;
   bool loadingBarangays = false;
 
@@ -193,6 +196,7 @@ class BiteIntakeController extends ChangeNotifier {
 
   void _applyConfig(FormConfiguration next) {
     _config = next;
+    _applyConfiguredOptionsToContract();
     final nextPolicy = ConfiguredFieldPolicy(next);
     if (!_appliedInitialDefaults) {
       _appliedInitialDefaults = true;
@@ -212,30 +216,110 @@ class BiteIntakeController extends ChangeNotifier {
     }
   }
 
+  void _applyConfiguredOptionsToContract() {
+    final cfg = _config;
+    if (cfg == null) return;
+    final configuredExposure = cfg.intake.exposureModeOptions;
+    final configuredBodyPart = cfg.intake.bodyPartGroupOptions;
+    if ((configuredExposure != null && configuredExposure.isNotEmpty) ||
+        (configuredBodyPart != null && configuredBodyPart.isNotEmpty)) {
+      contract = contract.copyWith(
+        exposureModes: (configuredExposure != null && configuredExposure.isNotEmpty)
+            ? configuredExposure
+            : null,
+        bodyPartGroups: (configuredBodyPart != null && configuredBodyPart.isNotEmpty)
+            ? configuredBodyPart
+            : null,
+      );
+    }
+  }
+
   Future<void> loadContract() async {
     try {
       final loaded = await api.biteIntakeContract() as BiteIntakeContract;
       if (_disposed) return;
       contract = loaded;
+      _applyConfiguredOptionsToContract();
       _notify();
     } catch (_) {
       // Fallback contract remains in place
     }
   }
 
-  Future<void> loadMunicipalities() async {
+  Future<void> loadMunicipalities({String? provinceCode}) async {
     loadingMunicipalities = true;
+    loadingProvinces = provinces.isEmpty;
     _notify();
+
+    final effectiveProvinceCode = provinceCode ?? selectedProvinceCode;
+    final Future<List<PsgcLocation>> fetchProvincesFuture = provinces.isEmpty
+        ? Future(() async {
+            try {
+              return await api.locationProvinces() as List<PsgcLocation>;
+            } catch (_) {
+              return <PsgcLocation>[];
+            }
+          })
+        : Future.value(provinces);
+    final Future<ClinicLocationContext?> fetchContextFuture =
+        selectedProvinceCode == null
+        ? Future(() async {
+            try {
+              return await api.locationContext() as ClinicLocationContext?;
+            } catch (_) {
+              return null;
+            }
+          })
+        : Future.value(null);
+    final Future<List<PsgcLocation>> fetchMunisFuture = Future(
+      () async =>
+          await api.locationMunicipalities(provinceCode: effectiveProvinceCode)
+              as List<PsgcLocation>,
+    );
+
     try {
-      final list = await api.locationMunicipalities() as List<PsgcLocation>;
+      final results = await Future.wait<dynamic>(<Future<dynamic>>[
+        fetchProvincesFuture,
+        fetchContextFuture,
+        fetchMunisFuture,
+      ]);
       if (_disposed) return;
-      municipalities = list;
+
+      final loadedProvinces = results[0] as List<PsgcLocation>;
+      if (provinces.isEmpty && loadedProvinces.isNotEmpty) {
+        provinces = loadedProvinces;
+      }
+      final ctx = results[1] as ClinicLocationContext?;
+      if (selectedProvinceCode == null && ctx != null && provinces.isNotEmpty) {
+        final ctxCode = ctx.provinceCode?.trim();
+        if (ctxCode != null &&
+            ctxCode.isNotEmpty &&
+            provinces.any((p) => p.code == ctxCode)) {
+          selectedProvinceCode = ctxCode;
+        }
+      }
+      municipalities = results[2] as List<PsgcLocation>;
     } catch (_) {
     } finally {
       if (!_disposed) {
+        loadingProvinces = false;
         loadingMunicipalities = false;
         _notify();
       }
+    }
+  }
+
+  void setProvince(String? code) {
+    selectedProvinceCode = code;
+    selectedMunicipalityCode = null;
+    selectedMunicipalityName = null;
+    selectedBarangayCode = null;
+    selectedBarangayName = null;
+    municipalities = [];
+    barangays = [];
+    _notify();
+    if (code != null) {
+      loadMunicipalities(provinceCode: code);
     }
   }
 

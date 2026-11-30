@@ -1,9 +1,16 @@
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useRef } from 'react';
 import FormModal from '../../../components/forms/FormModal';
 import api from '../../../shared/services/api';
 import { useAuth } from '../../../shared/contexts/AuthContext';
+import { useClinicModuleConfig } from '../../../hooks/useClinicModuleConfig';
 import type { Patient, DuplicatePatientMatch, PsgcItem } from '../types';
 import { checkDuplicatePatients } from '../services';
+import {
+  formatTemperatureInput,
+  handleTemperatureKeyDown,
+  normalizeTemperatureOnBlur,
+  validateTemperatureValue,
+} from '../../../shared/utils/temperature';
 import {
   MISAMIS_ORIENTAL_MUNICIPALITIES,
   FALLBACK_BARANGAYS,
@@ -151,12 +158,18 @@ function formatPatientName(patient: Patient | null): string {
 function formatExposureType(type?: string | null): string {
   if (!type) return 'Bite Exposure';
   const map: Record<string, string> = {
+    nibbling_uncovered_skin: 'Saliva or licking on intact skin',
+    nibbling_uncovered: 'Saliva or licking on intact skin',
+    nibbling_broken_skin: 'Saliva or licking on broken skin',
+    nibbling_wounded: 'Saliva or licking on broken skin',
+    scratch_abrasion: 'Scratch or abrasion',
     transdermal_bite: 'Transdermal bite',
-    scratch_abrasion: 'Scratch / abrasion',
-    nibbling_uncovered_skin: 'Nibbling on uncovered skin',
-    nibbling_broken_skin: 'Licking on broken skin / mucous',
-    bite: 'Bite',
-    scratch: 'Scratch',
+    handling_ingestion_raw_meat: 'Handling or ingestion of raw animal tissue',
+    handling_ingestion: 'Handling or ingestion of raw animal tissue',
+    unsure: 'Unsure',
+    bite: 'Transdermal bite',
+    scratch: 'Scratch or abrasion',
+    lick: 'Saliva or licking on intact skin',
   };
   return map[type] || type.replace(/_/g, ' ');
 }
@@ -169,6 +182,15 @@ export default function OnlineIntakeCheckInModal({
   onSuccess,
 }: OnlineIntakeCheckInModalProps) {
   const { user } = useAuth();
+  const { isFieldVisible, isFieldRequired } = useClinicModuleConfig();
+  const bpVisible = isFieldVisible('blood_pressure');
+  const bpRequired = isFieldRequired('blood_pressure');
+  const tempVisible = isFieldVisible('temperature');
+  const tempRequired = isFieldRequired('temperature');
+  const weightVisible = isFieldVisible('weight');
+  const weightRequired = isFieldRequired('weight');
+  const heightVisible = isFieldVisible('height');
+  const heightRequired = isFieldRequired('height');
 
   const [consultationDate, setConsultationDate] = useState(getManilaDateString());
   const [consultationTime, setConsultationTime] = useState(getManilaTimeString());
@@ -190,6 +212,29 @@ export default function OnlineIntakeCheckInModal({
   // Split Blood Pressure: systolic / diastolic
   const [systolic, setSystolic] = useState('');
   const [diastolic, setDiastolic] = useState('');
+
+  const systolicRef = useRef<HTMLInputElement>(null);
+  const diastolicRef = useRef<HTMLInputElement>(null);
+  const temperatureRef = useRef<HTMLInputElement>(null);
+  const heightRef = useRef<HTMLInputElement>(null);
+  const weightRef = useRef<HTMLInputElement>(null);
+
+  const focusNextVital = (
+    e: React.KeyboardEvent<HTMLInputElement>,
+    nextRefs: Array<React.RefObject<HTMLInputElement | null>>
+  ): boolean => {
+    if (e.key !== 'Enter') return false;
+    for (const ref of nextRefs) {
+      const el = ref.current;
+      if (el && !el.disabled && !el.readOnly) {
+        e.preventDefault();
+        el.focus();
+        el.select?.();
+        return true;
+      }
+    }
+    return false;
+  };
 
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState('');
@@ -293,7 +338,11 @@ export default function OnlineIntakeCheckInModal({
         setBloodPressure('');
       }
 
-      setTemperature(intake?.referral_temperature || '');
+      setTemperature(
+        intake?.referral_temperature
+          ? normalizeTemperatureOnBlur(formatTemperatureInput(String(intake.referral_temperature), ''))
+          : '',
+      );
       setWeight(intake?.referral_weight || '');
       setHeight(intake?.referral_height || '');
       setAttendingProvider(intake?.referral_provider_name || user?.name || '');
@@ -357,39 +406,59 @@ export default function OnlineIntakeCheckInModal({
     let finalBP: string | undefined = undefined;
     const sysTrim = systolic.trim();
     const diaTrim = diastolic.trim();
-    if (sysTrim || diaTrim) {
-      if (!sysTrim || !diaTrim) {
+    if (bpVisible) {
+      if (!sysTrim && !diaTrim) {
+        if (bpRequired) {
+          setError('Blood Pressure (both systolic and diastolic) is required.');
+          return;
+        }
+      } else if (!sysTrim || !diaTrim) {
         setError('Both systolic and diastolic values are required for blood pressure (e.g. 120/80).');
         return;
+      } else {
+        finalBP = `${sysTrim}/${diaTrim}`;
+        if (!/^\d{2,3}\/\d{2,3}$/.test(finalBP)) {
+          setError('Blood Pressure must be formatted as systolic/diastolic (e.g. 120/80).');
+          return;
+        }
       }
-      finalBP = `${sysTrim}/${diaTrim}`;
-      if (!/^\d{2,3}\/\d{2,3}$/.test(finalBP)) {
-        setError('Blood Pressure must be formatted as systolic/diastolic (e.g. 120/80).');
+    }
+
+    if (tempVisible) {
+      const tempError = validateTemperatureValue(temperature, { required: tempRequired });
+      if (tempError) {
+        setError(tempError);
         return;
       }
     }
 
-    if (temperature.trim()) {
-      const tempNum = Number(temperature.trim());
-      if (isNaN(tempNum) || tempNum < 30 || tempNum > 45) {
-        setError('Temperature must be a valid number between 30 and 45 °C.');
-        return;
+    if (heightVisible) {
+      if (!height.trim()) {
+        if (heightRequired) {
+          setError('Height (cm) is required.');
+          return;
+        }
+      } else {
+        const hNum = Number(height.trim());
+        if (isNaN(hNum) || hNum < 20 || hNum > 250) {
+          setError('Height must be a valid number between 20 and 250 cm.');
+          return;
+        }
       }
     }
 
-    if (height.trim()) {
-      const hNum = Number(height.trim());
-      if (isNaN(hNum) || hNum < 20 || hNum > 250) {
-        setError('Height must be a valid number between 20 and 250 cm.');
-        return;
-      }
-    }
-
-    if (weight.trim()) {
-      const wNum = Number(weight.trim());
-      if (isNaN(wNum) || wNum < 0.5 || wNum > 300) {
-        setError('Weight must be a valid number between 0.5 and 300 kg.');
-        return;
+    if (weightVisible) {
+      if (!weight.trim()) {
+        if (weightRequired) {
+          setError('Weight (kg) is required.');
+          return;
+        }
+      } else {
+        const wNum = Number(weight.trim());
+        if (isNaN(wNum) || wNum < 0.5 || wNum > 300) {
+          setError('Weight must be a valid number between 0.5 and 300 kg.');
+          return;
+        }
       }
     }
 
@@ -437,39 +506,59 @@ export default function OnlineIntakeCheckInModal({
     let finalBP: string | undefined = undefined;
     const sysTrim = systolic.trim();
     const diaTrim = diastolic.trim();
-    if (sysTrim || diaTrim) {
-      if (!sysTrim || !diaTrim) {
+    if (bpVisible) {
+      if (!sysTrim && !diaTrim) {
+        if (bpRequired) {
+          setError('Blood Pressure (both systolic and diastolic) is required.');
+          return;
+        }
+      } else if (!sysTrim || !diaTrim) {
         setError('Both systolic and diastolic values are required for blood pressure (e.g. 120/80).');
         return;
+      } else {
+        finalBP = `${sysTrim}/${diaTrim}`;
+        if (!/^\d{2,3}\/\d{2,3}$/.test(finalBP)) {
+          setError('Blood Pressure must be formatted as systolic/diastolic (e.g. 120/80).');
+          return;
+        }
       }
-      finalBP = `${sysTrim}/${diaTrim}`;
-      if (!/^\d{2,3}\/\d{2,3}$/.test(finalBP)) {
-        setError('Blood Pressure must be formatted as systolic/diastolic (e.g. 120/80).');
+    }
+
+    if (tempVisible) {
+      const tempError = validateTemperatureValue(temperature, { required: tempRequired });
+      if (tempError) {
+        setError(tempError);
         return;
       }
     }
 
-    if (temperature.trim()) {
-      const tempNum = Number(temperature.trim());
-      if (isNaN(tempNum) || tempNum < 30 || tempNum > 45) {
-        setError('Temperature must be a valid number between 30 and 45 °C.');
-        return;
+    if (heightVisible) {
+      if (!height.trim()) {
+        if (heightRequired) {
+          setError('Height (cm) is required.');
+          return;
+        }
+      } else {
+        const hNum = Number(height.trim());
+        if (isNaN(hNum) || hNum < 20 || hNum > 250) {
+          setError('Height must be a valid number between 20 and 250 cm.');
+          return;
+        }
       }
     }
 
-    if (height.trim()) {
-      const hNum = Number(height.trim());
-      if (isNaN(hNum) || hNum < 20 || hNum > 250) {
-        setError('Height must be a valid number between 20 and 250 cm.');
-        return;
-      }
-    }
-
-    if (weight.trim()) {
-      const wNum = Number(weight.trim());
-      if (isNaN(wNum) || wNum < 0.5 || wNum > 300) {
-        setError('Weight must be a valid number between 0.5 and 300 kg.');
-        return;
+    if (weightVisible) {
+      if (!weight.trim()) {
+        if (weightRequired) {
+          setError('Weight (kg) is required.');
+          return;
+        }
+      } else {
+        const wNum = Number(weight.trim());
+        if (isNaN(wNum) || wNum < 0.5 || wNum > 300) {
+          setError('Weight must be a valid number between 0.5 and 300 kg.');
+          return;
+        }
       }
     }
 
@@ -1071,6 +1160,7 @@ export default function OnlineIntakeCheckInModal({
             </div>
 
             {/* Row 2: Blood Pressure (Systolic / Diastolic) + Temperature */}
+            {(bpVisible || tempVisible) && (
             <div
               style={{
                 display: 'grid',
@@ -1078,9 +1168,10 @@ export default function OnlineIntakeCheckInModal({
                 gap: '14px 18px',
               }}
             >
+              {bpVisible && (
               <div className="fm-field">
                 <label className="fm-label">
-                  <span>Blood Pressure (mmHg)</span> <span style={{ color: '#ef4444' }}>*</span>
+                  <span>Blood Pressure (mmHg)</span> {bpRequired && <span style={{ color: '#ef4444' }}>*</span>}
                 </label>
                 <div
                   style={{
@@ -1109,11 +1200,20 @@ export default function OnlineIntakeCheckInModal({
                   }}
                 >
                   <input
+                    ref={systolicRef}
                     type="number"
                     min={0}
                     max={300}
                     value={systolic}
                     onChange={(e) => handleSystolicChange(e.target.value)}
+                    onKeyDown={(e) => {
+                      if (e.key === '/' || e.key === '\\') {
+                        e.preventDefault();
+                        diastolicRef.current?.focus();
+                        return;
+                      }
+                      focusNextVital(e, [diastolicRef, temperatureRef, heightRef, weightRef]);
+                    }}
                     placeholder="120"
                     aria-label="Systolic Blood Pressure"
                     disabled={submitting}
@@ -1142,11 +1242,19 @@ export default function OnlineIntakeCheckInModal({
                     /
                   </span>
                   <input
+                    ref={diastolicRef}
                     type="number"
                     min={0}
                     max={200}
                     value={diastolic}
                     onChange={(e) => handleDiastolicChange(e.target.value)}
+                    onKeyDown={(e) => {
+                      if (e.key === 'Backspace' && !diastolic) {
+                        systolicRef.current?.focus();
+                        return;
+                      }
+                      focusNextVital(e, [temperatureRef, heightRef, weightRef]);
+                    }}
                     placeholder="80"
                     aria-label="Diastolic Blood Pressure"
                     disabled={submitting}
@@ -1165,24 +1273,37 @@ export default function OnlineIntakeCheckInModal({
                   />
                 </div>
               </div>
+              )}
 
+              {tempVisible && (
               <div className="fm-field">
                 <label className="fm-label">
-                  <span>Temperature (°C)</span> <span style={{ color: '#ef4444' }}>*</span>
+                  <span>Temperature (°C)</span> {tempRequired && <span style={{ color: '#ef4444' }}>*</span>}
                 </label>
                 <input
+                  ref={temperatureRef}
                   className="fm-input"
                   type="text"
+                  inputMode="decimal"
+                  maxLength={4}
                   placeholder="36.5"
                   value={temperature}
-                  onChange={(e) => setTemperature(e.target.value)}
+                  onChange={(e) => setTemperature((prev) => formatTemperatureInput(e.target.value, prev))}
+                  onBlur={(e) => setTemperature(normalizeTemperatureOnBlur(e.target.value))}
+                  onKeyDown={(e) => {
+                    if (focusNextVital(e, [heightRef, weightRef])) return;
+                    handleTemperatureKeyDown(e);
+                  }}
                   disabled={submitting}
                   style={{ width: '100%', boxSizing: 'border-box' }}
                 />
               </div>
+              )}
             </div>
+            )}
 
             {/* Row 3: Height + Weight */}
+            {(heightVisible || weightVisible) && (
             <div
               style={{
                 display: 'grid',
@@ -1190,26 +1311,34 @@ export default function OnlineIntakeCheckInModal({
                 gap: '14px 18px',
               }}
             >
+              {heightVisible && (
               <div className="fm-field">
                 <label className="fm-label">
-                  <span>Height (cm)</span> <span style={{ color: '#ef4444' }}>*</span>
+                  <span>Height (cm)</span> {heightRequired && <span style={{ color: '#ef4444' }}>*</span>}
                 </label>
                 <input
+                  ref={heightRef}
                   className="fm-input"
                   type="text"
                   placeholder="170"
                   value={height}
                   onChange={(e) => setHeight(e.target.value)}
+                  onKeyDown={(e) => {
+                    focusNextVital(e, [weightRef]);
+                  }}
                   disabled={submitting}
                   style={{ width: '100%', boxSizing: 'border-box' }}
                 />
               </div>
+              )}
 
+              {weightVisible && (
               <div className="fm-field">
                 <label className="fm-label">
-                  <span>Weight (kg)</span> <span style={{ color: '#ef4444' }}>*</span>
+                  <span>Weight (kg)</span> {weightRequired && <span style={{ color: '#ef4444' }}>*</span>}
                 </label>
                 <input
+                  ref={weightRef}
                   className="fm-input"
                   type="text"
                   placeholder="70"
@@ -1219,7 +1348,9 @@ export default function OnlineIntakeCheckInModal({
                   style={{ width: '100%', boxSizing: 'border-box' }}
                 />
               </div>
+              )}
             </div>
+            )}
 
             {/* Row 4: Attending Provider */}
             <div className="fm-field">

@@ -28,6 +28,7 @@ export interface User {
   is_nursing?: boolean;
   is_active: boolean;
   last_login_at?: string;
+  has_seen_walkthrough?: boolean;
   created_at: string;
   updated_at: string;
 }
@@ -78,6 +79,7 @@ export interface AuthContextType {
   login: (credentials: LoginCredentials) => Promise<void>;
   logout: () => Promise<void> | void;
   updateClinic?: (clinic: Clinic) => void;
+  markWalkthroughSeen?: () => Promise<void>;
   isAuthenticated: boolean;
   isLoading: boolean;
 }
@@ -208,6 +210,8 @@ export interface VaccineTypePreset {
   administration_route?: string;
   is_multidose?: boolean;
   doses_per_vial?: number;
+  vial_volume_ml?: number | null;
+  iu_per_ml?: number | null;
   regimen_units_per_patient?: number;
   active_batches_count?: number;
   total_stock?: number;

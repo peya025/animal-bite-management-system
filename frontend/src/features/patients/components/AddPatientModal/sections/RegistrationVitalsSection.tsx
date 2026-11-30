@@ -1,10 +1,16 @@
 import OnlineReferralPhoto from '../../OnlineReferralPhoto';
-import React, { useState, useEffect, useContext } from 'react';
+import React, { useState, useEffect, useContext, useRef } from 'react';
 import { FormField } from './FormField';
 import { SearchableSelect } from '../../../../../components/forms/SearchableSelect';
 import { RegistrationErrors } from '../registrationAccessibility';
 import type { EnrolmentFormData } from '../../../types';
 import { useClinicModuleConfig } from '../../../../../hooks/useClinicModuleConfig';
+import { NATURE_OF_VISIT_OPTIONS } from '../../../../consultations/constants/consultation.constants';
+import {
+  formatTemperatureInput,
+  handleTemperatureKeyDown,
+  normalizeTemperatureOnBlur,
+} from '../../../../../shared/utils/temperature';
 import {
   MISAMIS_ORIENTAL_MUNICIPALITIES,
   FALLBACK_BARANGAYS,
@@ -124,6 +130,7 @@ export interface RegistrationVitalsFields extends Pick<EnrolmentFormData, 'anima
   reg_attending_provider: string;
   reg_referred_by: string;
   mode_of_transaction?: 'walk-in' | 'visited' | 'referral' | string;
+  nature_of_visit: 'new_consultation' | 'new_admission' | 'follow_up' | '';
 }
 
 export interface RegistrationVitalsSectionProps<T extends RegistrationVitalsFields = any> {
@@ -135,16 +142,17 @@ export interface RegistrationVitalsSectionProps<T extends RegistrationVitalsFiel
   onDirectChange: (key: any, value: string) => void;
   layout?: 'default' | 'two-column';
   errors?: Record<string, string>;
+  sectionStartNumber?: 2 | 3;
+  strictBpFormat?: boolean;
 }
 
 /**
- * II. For CHU / RHU Personnel Only (Para sa Kinatawan ng CHU / RHU Lamang) &
- * III. Consultation Details & Vitals
+ * For CHU / RHU Personnel Only, Consultation Details & Vitals, and Nature of Visit.
  *
  * Entered by Registration Staff during patient registration (Add Patient)
  * and during Re-Exposure registration check-in.
  * Values are saved to the treatment_records table (see PatientController::store & BiteCaseController::registerNewExposure).
- * Displayed read-only in Form 2 (VitalsConsultationSection with readOnly=true).
+ * Displayed read-only in Form 2 (ReferralSection, VitalsConsultationSection, NatureOfVisitSection).
  * Displayed in Form 1 print via patient-enrolment.blade.php.
  *
  * Field mapping to treatment_records columns:
@@ -157,6 +165,7 @@ export interface RegistrationVitalsSectionProps<T extends RegistrationVitalsFiel
  *   reg_weight                → weight
  *   reg_attending_provider    → attending_provider
  *   reg_referred_by           → referred_by  (full facility name string)
+ *   nature_of_visit           → nature_of_visit ('new_consultation' | 'new_admission' | 'follow_up')
  */
 export function RegistrationVitalsSection<T extends RegistrationVitalsFields = any>({
   data,
@@ -165,11 +174,39 @@ export function RegistrationVitalsSection<T extends RegistrationVitalsFields = a
   layout = 'two-column',
   errors: propsErrors,
   referralPatient,
+  sectionStartNumber = 2,
+  strictBpFormat = false,
 }: RegistrationVitalsSectionProps<T>) {
   const contextErrors = useContext(RegistrationErrors);
   const errors = propsErrors || contextErrors || {};
   const { isFieldVisible, isFieldRequired, isSectionEnabled } = useClinicModuleConfig();
   const isReferral = (data.mode_of_transaction || '').toLowerCase() === 'referral';
+  const sectionLabels = sectionStartNumber === 3
+    ? { personnel: 'III', vitals: 'IV' }
+    : { personnel: 'II', vitals: 'III' };
+
+  const systolicInputRef = useRef<HTMLInputElement>(null);
+  const diastolicInputRef = useRef<HTMLInputElement>(null);
+  const temperatureInputRef = useRef<HTMLInputElement>(null);
+  const heightInputRef = useRef<HTMLInputElement>(null);
+  const weightInputRef = useRef<HTMLInputElement>(null);
+
+  const focusNextVital = (
+    e: React.KeyboardEvent<HTMLInputElement>,
+    nextRefs: Array<React.RefObject<HTMLInputElement | null>>
+  ): boolean => {
+    if (e.key !== 'Enter') return false;
+    for (const ref of nextRefs) {
+      const el = ref.current;
+      if (el && !el.disabled && !el.readOnly) {
+        e.preventDefault();
+        el.focus();
+        el.select?.();
+        return true;
+      }
+    }
+    return false;
+  };
 
   // --- Blood pressure split/combine ---
   const splitBP = (bp: string) => {
@@ -180,15 +217,92 @@ export function RegistrationVitalsSection<T extends RegistrationVitalsFields = a
   const { systolic, diastolic } = splitBP(data.reg_blood_pressure);
 
   const handleSystolicChange = (e: React.ChangeEvent<HTMLInputElement>) => {
+    if (strictBpFormat) {
+      const raw = e.target.value;
+      if (raw.includes('/')) {
+        const [left = '', right = ''] = raw.split('/');
+        const sys = left.replace(/\D/g, '').slice(0, 3);
+        const dia = right.replace(/\D/g, '').slice(0, 3);
+        const combined = sys || dia ? `${sys}/${dia}` : '';
+        onDirectChange('reg_blood_pressure', combined);
+        diastolicInputRef.current?.focus();
+        return;
+      }
+      const digits = raw.replace(/\D/g, '');
+      if (digits.length > 3 && !diastolic) {
+        const sys = digits.slice(0, 3);
+        const dia = digits.slice(3, 6);
+        onDirectChange('reg_blood_pressure', `${sys}/${dia}`);
+        diastolicInputRef.current?.focus();
+        return;
+      }
+      const sys = digits.slice(0, 3);
+      const combined = sys || diastolic ? `${sys}/${diastolic}` : '';
+      onDirectChange('reg_blood_pressure', combined);
+      if (sys.length === 3 && systolic.length < 3) {
+        diastolicInputRef.current?.focus();
+      }
+      return;
+    }
     const sys = e.target.value;
     const combined = sys || diastolic ? `${sys}/${diastolic}` : '';
     onDirectChange('reg_blood_pressure', combined);
   };
 
   const handleDiastolicChange = (e: React.ChangeEvent<HTMLInputElement>) => {
+    if (strictBpFormat) {
+      const dia = e.target.value.replace(/\D/g, '').slice(0, 3);
+      const combined = systolic || dia ? `${systolic}/${dia}` : '';
+      onDirectChange('reg_blood_pressure', combined);
+      return;
+    }
     const dia = e.target.value;
     const combined = systolic || dia ? `${systolic}/${dia}` : '';
     onDirectChange('reg_blood_pressure', combined);
+  };
+
+  const handleBpKeyDown = (side: 'systolic' | 'diastolic') => (e: React.KeyboardEvent<HTMLInputElement>) => {
+    if (e.key === 'Enter') {
+      const targets =
+        side === 'systolic'
+          ? [diastolicInputRef, temperatureInputRef, heightInputRef, weightInputRef]
+          : [temperatureInputRef, heightInputRef, weightInputRef];
+      if (focusNextVital(e, targets)) return;
+    }
+
+    if (!strictBpFormat) return;
+    if (e.ctrlKey || e.metaKey || e.altKey) return;
+
+    const allowedKeys = [
+      'Backspace', 'Delete', 'Tab', 'Escape', 'Enter',
+      'ArrowLeft', 'ArrowRight', 'Home', 'End',
+    ];
+
+    if (side === 'systolic' && e.key === '/') {
+      e.preventDefault();
+      diastolicInputRef.current?.focus();
+      return;
+    }
+
+    if (side === 'diastolic' && e.key === 'Backspace' && diastolic.length === 0) {
+      systolicInputRef.current?.focus();
+      return;
+    }
+
+    if (allowedKeys.includes(e.key)) return;
+
+    if (!/^\d$/.test(e.key)) {
+      e.preventDefault();
+      return;
+    }
+
+    const input = e.currentTarget;
+    const hasSelection = input.selectionStart !== null
+      && input.selectionEnd !== null
+      && input.selectionStart !== input.selectionEnd;
+    if (!hasSelection && input.value.length >= 3) {
+      e.preventDefault();
+    }
   };
 
   // --- Referred By: municipality/barangay cascade (same logic as ReferralLocationSelector) ---
@@ -267,10 +381,10 @@ export function RegistrationVitalsSection<T extends RegistrationVitalsFields = a
 
   return (
     <RegistrationErrors.Provider value={errors || {}}>
-      {/* SECTION II: For CHU / RHU Personnel Only */}
+      {/* For CHU / RHU Personnel Only */}
       <div className="fm-section">
         <h3 className="fm-section-title">
-          II. For CHU / RHU Personnel Only (Para sa Kinatawan ng CHU / RHU Lamang)
+          {sectionLabels.personnel}. For CHU / RHU Personnel Only (Para sa Kinatawan ng CHU / RHU Lamang)
         </h3>
         <div className="fm-grid" style={{ marginBottom: 14 }}>
           <FormField label="Mode of Transaction">
@@ -431,16 +545,56 @@ export function RegistrationVitalsSection<T extends RegistrationVitalsFields = a
         )}
       </div>
 
-      {/* SECTION III: Consultation Details & Vitals */}
-      {isSectionEnabled('triage_section_enabled') && (
+      {/* Consultation Details & Vitals */}
       <div className="fm-section">
-        <h3 className="fm-section-title">III. Consultation Details &amp; Vitals</h3>
-        <OnlineReferralPhoto patient={referralPatient} />
-        <p className="registration-field-hint" style={{ marginBottom: 12, marginTop: -4 }}>
-          Entered by Registration Staff from the patient's referral paper or intake form. These values will be visible to the attending doctor in read-only mode.
-        </p>
+        <h3 className="fm-section-title">{sectionLabels.vitals}. Consultation Details &amp; Vitals</h3>
+        {isSectionEnabled('triage_section_enabled') && (
+          <>
+            <OnlineReferralPhoto patient={referralPatient} />
+            <p className="registration-field-hint" style={{ marginBottom: 12, marginTop: -4 }}>
+              Entered by Registration Staff from the patient's referral paper or intake form. These values will be visible to the attending doctor in read-only mode.
+            </p>
+          </>
+        )}
 
-      {layout === 'two-column' ? (
+        {/* Nature of Visit (Full-width above Date of Consultation; displayed read-only in Form 2) */}
+        <div
+          style={{
+            marginBottom: isSectionEnabled('triage_section_enabled')
+              ? (layout === 'two-column' ? 16 : 14)
+              : 0,
+          }}
+        >
+          <FormField
+            id="field-nature_of_visit"
+            label="Nature of Visit"
+            required
+            error={!!errors?.nature_of_visit}
+            errorText={errors?.nature_of_visit}
+          >
+            <div
+              role="radiogroup"
+              aria-label="Nature of Visit"
+              aria-required="true"
+              className="fm-radio-group"
+            >
+              {NATURE_OF_VISIT_OPTIONS.map((option) => (
+                <label key={option.value} className="fm-radio">
+                  <input
+                    type="radio"
+                    name="nature_of_visit"
+                    value={option.value}
+                    checked={data.nature_of_visit === option.value}
+                    onChange={onChange('nature_of_visit')}
+                  />
+                  <span>{option.label}</span>
+                </label>
+              ))}
+            </div>
+          </FormField>
+        </div>
+
+      {isSectionEnabled('triage_section_enabled') && (layout === 'two-column' ? (
         <>
           {/* Row 1: Date + Time */}
           <div
@@ -521,10 +675,11 @@ export function RegistrationVitalsSection<T extends RegistrationVitalsFields = a
               marginBottom: 16,
             }}
           >
+            {isFieldVisible('blood_pressure') && (
             <FormField
               id="field-reg_blood_pressure"
               label="Blood Pressure (mmHg)"
-              required
+              required={isFieldRequired('blood_pressure')}
               error={!!(errors?.reg_blood_pressure || errors?.bp_systolic || errors?.bp_diastolic)}
               errorText={errors?.reg_blood_pressure || errors?.bp_systolic || errors?.bp_diastolic}
             >
@@ -559,12 +714,17 @@ export function RegistrationVitalsSection<T extends RegistrationVitalsFields = a
                 }}
               >
                 <input
-                  type="number"
-                  min={0}
-                  max={300}
+                  ref={systolicInputRef}
+                  type={strictBpFormat ? 'text' : 'number'}
+                  inputMode={strictBpFormat ? 'numeric' : undefined}
+                  pattern={strictBpFormat ? '[0-9]{1,3}' : undefined}
+                  maxLength={strictBpFormat ? 3 : undefined}
+                  min={strictBpFormat ? undefined : 0}
+                  max={strictBpFormat ? undefined : 300}
                   name="bp_systolic"
                   value={systolic}
                   onChange={handleSystolicChange}
+                  onKeyDown={handleBpKeyDown('systolic')}
                   placeholder="120"
                   aria-label="Systolic Blood Pressure"
                   style={{
@@ -592,13 +752,18 @@ export function RegistrationVitalsSection<T extends RegistrationVitalsFields = a
                   /
                 </span>
                 <input
-                  type="number"
-                  min={0}
-                  max={200}
+                  ref={diastolicInputRef}
+                  type={strictBpFormat ? 'text' : 'number'}
+                  inputMode={strictBpFormat ? 'numeric' : undefined}
+                  pattern={strictBpFormat ? '[0-9]{1,3}' : undefined}
+                  maxLength={strictBpFormat ? 3 : undefined}
+                  min={strictBpFormat ? undefined : 0}
+                  max={strictBpFormat ? undefined : 200}
                   name="bp_diastolic"
                   value={diastolic}
                   onChange={handleDiastolicChange}
-                  placeholder="80"
+                  onKeyDown={handleBpKeyDown('diastolic')}
+                  placeholder={strictBpFormat ? '080' : '80'}
                   aria-label="Diastolic Blood Pressure"
                   style={{
                     flex: 1,
@@ -615,27 +780,45 @@ export function RegistrationVitalsSection<T extends RegistrationVitalsFields = a
                 />
               </div>
             </FormField>
+            )}
 
+            {isFieldVisible('temperature') && (
             <FormField
               id="field-reg_temperature"
               label="Temperature (°C)"
-              required
+              required={isFieldRequired('temperature')}
               error={!!errors?.reg_temperature}
               errorText={errors?.reg_temperature}
             >
               <input
+                ref={temperatureInputRef}
                 className="fm-input"
                 type="text"
+                inputMode="decimal"
+                pattern="[0-9]{2}\.[0-9]"
+                maxLength={4}
                 name="reg_temperature"
                 value={data.reg_temperature}
-                onChange={onChange('reg_temperature')}
+                onChange={(e) => onDirectChange('reg_temperature', formatTemperatureInput(e.target.value, data.reg_temperature))}
+                onBlur={(e) => {
+                  const normalized = normalizeTemperatureOnBlur(e.target.value);
+                  if (normalized !== data.reg_temperature) {
+                    onDirectChange('reg_temperature', normalized);
+                  }
+                }}
+                onKeyDown={(e) => {
+                  if (focusNextVital(e, [heightInputRef, weightInputRef])) return;
+                  handleTemperatureKeyDown(e);
+                }}
                 placeholder="36.5"
                 style={{ width: '100%', boxSizing: 'border-box' }}
               />
             </FormField>
+            )}
           </div>
 
           {/* Row 3: Height + Weight */}
+          {(isFieldVisible('height') || isFieldVisible('weight')) && (
           <div
             className="fm-grid fm-grid--2"
             style={{
@@ -645,31 +828,39 @@ export function RegistrationVitalsSection<T extends RegistrationVitalsFields = a
               marginBottom: 16,
             }}
           >
+            {isFieldVisible('height') && (
             <FormField
               id="field-reg_height"
               label="Height (cm)"
-              required
+              required={isFieldRequired('height')}
               error={!!errors?.reg_height}
               errorText={errors?.reg_height}
             >
               <input
+                ref={heightInputRef}
                 className="fm-input"
                 type="text"
                 name="reg_height"
                 value={data.reg_height}
                 onChange={onChange('reg_height')}
+                onKeyDown={(e) => {
+                  focusNextVital(e, [weightInputRef]);
+                }}
                 placeholder="170"
                 style={{ width: '100%', boxSizing: 'border-box' }}
               />
             </FormField>
+            )}
+            {isFieldVisible('weight') && (
             <FormField
               id="field-reg_weight"
               label="Weight (kg)"
-              required
+              required={isFieldRequired('weight')}
               error={!!errors?.reg_weight}
               errorText={errors?.reg_weight}
             >
               <input
+                ref={weightInputRef}
                 className="fm-input"
                 type="text"
                 name="reg_weight"
@@ -679,7 +870,9 @@ export function RegistrationVitalsSection<T extends RegistrationVitalsFields = a
                 style={{ width: '100%', boxSizing: 'border-box' }}
               />
             </FormField>
+            )}
           </div>
+          )}
 
           {/* Row 4: Attending Provider */}
           {isReferral && (
@@ -769,10 +962,11 @@ export function RegistrationVitalsSection<T extends RegistrationVitalsFields = a
 
           {/* Row 2: BP + Temperature */}
           <div className="fm-grid fm-grid--2" style={{ marginBottom: 14 }}>
+            {isFieldVisible('blood_pressure') && (
             <FormField
               id="field-reg_blood_pressure"
               label="Blood Pressure (mmHg)"
-              required
+              required={isFieldRequired('blood_pressure')}
               error={!!(errors?.reg_blood_pressure || errors?.bp_systolic || errors?.bp_diastolic)}
               errorText={errors?.reg_blood_pressure || errors?.bp_systolic || errors?.bp_diastolic}
             >
@@ -793,12 +987,17 @@ export function RegistrationVitalsSection<T extends RegistrationVitalsFields = a
                 }}
               >
                 <input
-                  type="number"
-                  min={0}
-                  max={300}
+                  ref={systolicInputRef}
+                  type={strictBpFormat ? 'text' : 'number'}
+                  inputMode={strictBpFormat ? 'numeric' : undefined}
+                  pattern={strictBpFormat ? '[0-9]{1,3}' : undefined}
+                  maxLength={strictBpFormat ? 3 : undefined}
+                  min={strictBpFormat ? undefined : 0}
+                  max={strictBpFormat ? undefined : 300}
                   name="bp_systolic"
                   value={systolic}
                   onChange={handleSystolicChange}
+                  onKeyDown={handleBpKeyDown('systolic')}
                   placeholder="120"
                   style={{
                     width: '45%',
@@ -816,13 +1015,18 @@ export function RegistrationVitalsSection<T extends RegistrationVitalsFields = a
                   /
                 </span>
                 <input
-                  type="number"
-                  min={0}
-                  max={200}
+                  ref={diastolicInputRef}
+                  type={strictBpFormat ? 'text' : 'number'}
+                  inputMode={strictBpFormat ? 'numeric' : undefined}
+                  pattern={strictBpFormat ? '[0-9]{1,3}' : undefined}
+                  maxLength={strictBpFormat ? 3 : undefined}
+                  min={strictBpFormat ? undefined : 0}
+                  max={strictBpFormat ? undefined : 200}
                   name="bp_diastolic"
                   value={diastolic}
                   onChange={handleDiastolicChange}
-                  placeholder="80"
+                  onKeyDown={handleBpKeyDown('diastolic')}
+                  placeholder={strictBpFormat ? '080' : '80'}
                   style={{
                     width: '45%',
                     padding: '8px',
@@ -837,51 +1041,77 @@ export function RegistrationVitalsSection<T extends RegistrationVitalsFields = a
                 />
               </div>
             </FormField>
+            )}
 
+            {isFieldVisible('temperature') && (
             <FormField
               id="field-reg_temperature"
               label="Temperature (°C)"
-              required
+              required={isFieldRequired('temperature')}
               error={!!errors?.reg_temperature}
               errorText={errors?.reg_temperature}
             >
               <input
+                ref={temperatureInputRef}
                 className="fm-input"
                 type="text"
+                inputMode="decimal"
+                pattern="[0-9]{2}\.[0-9]"
+                maxLength={4}
                 name="reg_temperature"
                 value={data.reg_temperature}
-                onChange={onChange('reg_temperature')}
+                onChange={(e) => onDirectChange('reg_temperature', formatTemperatureInput(e.target.value, data.reg_temperature))}
+                onBlur={(e) => {
+                  const normalized = normalizeTemperatureOnBlur(e.target.value);
+                  if (normalized !== data.reg_temperature) {
+                    onDirectChange('reg_temperature', normalized);
+                  }
+                }}
+                onKeyDown={(e) => {
+                  if (focusNextVital(e, [heightInputRef, weightInputRef])) return;
+                  handleTemperatureKeyDown(e);
+                }}
                 placeholder="36.5"
               />
             </FormField>
+            )}
           </div>
 
           {/* Row 3: Height + Weight */}
+          {(isFieldVisible('height') || isFieldVisible('weight')) && (
           <div className="fm-grid fm-grid--2" style={{ marginBottom: 14 }}>
+            {isFieldVisible('height') && (
             <FormField
               id="field-reg_height"
               label="Height (cm)"
-              required
+              required={isFieldRequired('height')}
               error={!!errors?.reg_height}
               errorText={errors?.reg_height}
             >
               <input
+                ref={heightInputRef}
                 className="fm-input"
                 type="text"
                 name="reg_height"
                 value={data.reg_height}
                 onChange={onChange('reg_height')}
+                onKeyDown={(e) => {
+                  focusNextVital(e, [weightInputRef]);
+                }}
                 placeholder="170"
               />
             </FormField>
+            )}
+            {isFieldVisible('weight') && (
             <FormField
               id="field-reg_weight"
               label="Weight (kg)"
-              required
+              required={isFieldRequired('weight')}
               error={!!errors?.reg_weight}
               errorText={errors?.reg_weight}
             >
               <input
+                ref={weightInputRef}
                 className="fm-input"
                 type="text"
                 name="reg_weight"
@@ -890,7 +1120,9 @@ export function RegistrationVitalsSection<T extends RegistrationVitalsFields = a
                 placeholder="70"
               />
             </FormField>
+            )}
           </div>
+          )}
 
           {/* Row 4: Attending Provider (full width) */}
           {isReferral && (
@@ -916,9 +1148,8 @@ export function RegistrationVitalsSection<T extends RegistrationVitalsFields = a
           )}
 
         </>
-      )}
-    </div>
-    )}
+      ))}
+      </div>
     </RegistrationErrors.Provider>
   );
 }

@@ -23,6 +23,7 @@ import EncounterFeesView from './EncounterFeesView';
 import OnlineReferralPhoto from './OnlineReferralPhoto';
 import { RegistrationDialog } from './AddPatientModal/RegistrationDialog.styles';
 import { RegistrationErrors } from './AddPatientModal/registrationAccessibility';
+import { validateTemperatureValue } from '../../../shared/utils/temperature';
 import ConfirmationDialog, { SuccessModal } from '../../../components/feedback/ConfirmationDialog';
 import PatientEditModal from './PatientEditModal';
 import TagoloanTreatmentCardModal from '../../vaccinations/components/TagoloanTreatmentCardModal';
@@ -445,6 +446,7 @@ export default function PatientDetailsModal({
     reg_weight: '',
     reg_attending_provider: '',
     reg_referred_by: '',
+    nature_of_visit: '' as 'new_consultation' | 'new_admission' | 'follow_up' | '',
     registration_fee: undefined as RegistrationFeePayload | undefined,
   });
 
@@ -643,14 +645,9 @@ export default function PatientDetailsModal({
     }
 
     // Temperature (°C)
-    const tempStr = newExposure.reg_temperature ? newExposure.reg_temperature.trim() : '';
-    if (!tempStr) {
-      errors.reg_temperature = 'Temperature is required.';
-    } else {
-      const temp = Number(tempStr);
-      if (isNaN(temp) || temp < 30 || temp > 45) {
-        errors.reg_temperature = 'Please enter a valid temperature between 30°C and 45°C.';
-      }
+    const tempError = validateTemperatureValue(newExposure.reg_temperature, { required: true });
+    if (tempError) {
+      errors.reg_temperature = tempError;
     }
 
     // Height (cm)
@@ -682,6 +679,11 @@ export default function PatientDetailsModal({
       }
     }
 
+    // Section IV: Nature of Visit
+    if (!newExposure.nature_of_visit) {
+      errors.nature_of_visit = 'Please select Nature of Visit';
+    }
+
     if (Object.keys(errors).length > 0) {
       setFormErrors(errors);
       setSubmitError('Please complete all required consultation details and vitals before proceeding.');
@@ -689,6 +691,7 @@ export default function PatientDetailsModal({
       const errorKeysPriority = [
         'bite_date',
         'reg_referred_by',
+        'nature_of_visit',
         'reg_date_of_consultation',
         'reg_consultation_time',
         'reg_blood_pressure',
@@ -747,6 +750,8 @@ export default function PatientDetailsModal({
         reg_weight: newExposure.reg_weight,
         reg_attending_provider: newExposure.mode_of_transaction === 'referral' ? newExposure.reg_attending_provider : undefined,
         reg_referred_by: newExposure.mode_of_transaction === 'referral' ? newExposure.reg_referred_by : undefined,
+        nature_of_visit: newExposure.nature_of_visit || undefined,
+        reg_nature_of_visit: newExposure.nature_of_visit || undefined,
         registration_fee: newExposure.registration_fee || undefined,
       });
 
@@ -894,6 +899,8 @@ export default function PatientDetailsModal({
         reg_weight: newExposure.reg_weight,
         reg_attending_provider: newExposure.mode_of_transaction === 'referral' ? newExposure.reg_attending_provider : undefined,
         reg_referred_by: newExposure.mode_of_transaction === 'referral' ? newExposure.reg_referred_by : undefined,
+        nature_of_visit: newExposure.nature_of_visit || undefined,
+        reg_nature_of_visit: newExposure.nature_of_visit || undefined,
         registration_fee: newExposure.registration_fee || undefined,
       });
       setNewExposureOpen(false);
@@ -919,14 +926,21 @@ export default function PatientDetailsModal({
     status: 'completed',
   };
 
-  const handleDirectPrint = async () => {
+  const handleDirectPrint = async (formType: 'form1' | 'form2' | 'form3' = 'form1') => {
     if (!patient || printing) return;
     setPrinting(true);
     try {
       const token = localStorage.getItem('authToken') || '';
       const patientId = (patient as any).patient_id || (patient as any).id;
       const API_BASE = import.meta.env.VITE_API_URL || import.meta.env.VITE_API_BASE_URL || 'http://localhost:8000/api';
-      const printUrl = `${API_BASE}/print/patient/${patientId}/enrolment`;
+      const biteQuery = currentEp?.bite_id ? `?bite_id=${currentEp.bite_id}` : '';
+      const endpoint =
+        formType === 'form1'
+          ? `enrolment`
+          : formType === 'form2'
+            ? `form2${biteQuery}`
+            : `form3${biteQuery}`;
+      const printUrl = `${API_BASE}/print/patient/${patientId}/${endpoint}`;
 
       const response = await fetch(printUrl, {
         headers: {
@@ -1160,10 +1174,10 @@ export default function PatientDetailsModal({
         })()}
 
         <Box sx={{ display: 'flex', alignItems: 'center', gap: 1 }}>
-          {activeTab === 'form1' && (
+          {(activeTab === 'form1' || activeTab === 'form2' || activeTab === 'form3') && (
             <Button
               variant="outlined"
-              onClick={handleDirectPrint}
+              onClick={() => handleDirectPrint(activeTab)}
               disabled={printing}
               startIcon={printing ? <CircularProgress size={14} sx={{ color: '#059669' }} /> : <Icon name="print" size={15} color="#059669" />}
               sx={{
@@ -1172,7 +1186,13 @@ export default function PatientDetailsModal({
                 '&:hover': { bgcolor: 'rgba(16, 185, 129, 0.1)', borderColor: '#059669' },
               }}
             >
-              {printing ? 'Opening Printer…' : 'Print Form 1 (Enrolment)'}
+              {printing
+                ? 'Opening Printer…'
+                : activeTab === 'form1'
+                  ? 'Print Form 1 (Enrolment)'
+                  : activeTab === 'form2'
+                    ? 'Print Form 2 (Doctor)'
+                    : 'Print Form 3 (Nurse)'}
             </Button>
           )}
           <Button

@@ -10,8 +10,10 @@ class StatusChip extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final (foreground, background) = switch (status.toLowerCase()) {
-      'scheduled' => (AppColors.primaryDark, AppColors.primaryLight),
-      'completed' => (AppColors.success, const Color(0xFFE8F7ED)),
+      'scheduled' ||
+      'checked_in' => (AppColors.primaryDark, AppColors.primaryLight),
+      'confirmed' ||
+      'completed' ||
       'verified' => (AppColors.success, const Color(0xFFE8F7ED)),
       'pending' => (const Color(0xFFA85A00), const Color(0xFFFFE4A8)),
       'cancelled' => (AppColors.errorDark, AppColors.errorLight),

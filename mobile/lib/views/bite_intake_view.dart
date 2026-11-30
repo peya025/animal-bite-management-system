@@ -241,9 +241,9 @@ class _BiteIntakeViewState extends State<BiteIntakeView> {
             color: AppColors.primary,
             size: 36,
           ),
-          title: const Text('Consultation booked'),
+          title: const Text('Consultation booking pending'),
           content: Text(
-            '${_controller.patient.name}\'s consultation has been scheduled for review.',
+            '${_controller.patient.name}\'s consultation booking is pending confirmation from Registration. You will be notified once accepted.',
           ),
           actions: [
             FilledButton(
@@ -423,12 +423,16 @@ class _BiteIntakeViewState extends State<BiteIntakeView> {
               incidentTime: _controller.incidentTime,
               onChooseIncidentTime: _chooseIncidentTime,
               purokController: _controller.purokController,
+              provinces: _controller.provinces,
               municipalities: _controller.municipalities,
               barangays: _controller.barangays,
+              selectedProvinceCode: _controller.selectedProvinceCode,
               selectedMunicipalityCode: _controller.selectedMunicipalityCode,
               selectedBarangayCode: _controller.selectedBarangayCode,
+              loadingProvinces: _controller.loadingProvinces,
               loadingMunicipalities: _controller.loadingMunicipalities,
               loadingBarangays: _controller.loadingBarangays,
+              onProvinceChanged: _controller.setProvince,
               onMunicipalityChanged: (code) {
                 _controller.updateState(() {
                   _controller.selectedMunicipalityCode = code;

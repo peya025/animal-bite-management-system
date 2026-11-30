@@ -95,13 +95,14 @@ export default function PatientList() {
   } | null>(null);
   const [checkInError,         setCheckInError]         = useState('');
   const [checkingInIntakeId,   setCheckingInIntakeId]   = useState<number | null>(null);
+  const [acceptingPatientId,   setAcceptingPatientId]   = useState<number | null>(null);
   const [checkingInPatientId,      setCheckingInPatientId]      = useState<number | null>(null);
   const [checkingInNursePatientId, setCheckingInNursePatientId] = useState<number | null>(null);
 
   // Returning Patient Vitals & Referral Check-In / Reassessment state
   const [reassessmentCheckInPatient, setReassessmentCheckInPatient] = useState<{
     patient: Patient;
-    mode: 'reassess' | 'checkin';
+    mode: 'reassess' | 'checkin' | 'nurse';
   } | null>(null);
 
   // Online Mobile Booking Intake Check-In state
@@ -113,7 +114,6 @@ export default function PatientList() {
   const { clinic: authClinic, user: authUser } = useAuth();
   const { echo, isConnected } = useEcho();
   const [invitingPatientId, setInvitingPatientId] = useState<number | null>(null);
-  const [reassessConfirmPatient, setReassessConfirmPatient] = useState<Patient | null>(null);
   const [toast, setToast] = useState<{
     open: boolean;
     message: string;
@@ -356,7 +356,7 @@ export default function PatientList() {
       return intake.status === 'pending'
         && appointment?.booked_by_account_id
         && appointment?.appointment_type === 'consultation'
-        && ['scheduled', 'missed'].includes(appointment?.status);
+        && ['pending', 'scheduled', 'confirmed', 'missed'].includes(appointment?.status);
     });
   };
 
@@ -371,6 +371,20 @@ export default function PatientList() {
 
   const handleOpenMobileIntakeCheckIn = (patient: Patient, intake: any) => {
     setOnlineCheckInTarget({ patient, intake });
+  };
+
+  const handleAcceptBooking = async (patient: Patient, appointmentId: number) => {
+    const patientId = patient.patient_id || patient.id;
+    setAcceptingPatientId(patientId);
+    try {
+      const response = await api.post(`/appointments/${appointmentId}/accept`);
+      showToast(response.data?.message || 'Appointment confirmed. Patient has been notified.', 'success');
+      fetchPatients();
+    } catch (err: any) {
+      showToast(err.response?.data?.message || 'Unable to accept this booking.', 'error');
+    } finally {
+      setAcceptingPatientId(null);
+    }
   };
 
   const handleMobileIntakeCheckIn = async (patient: Patient, intake: any) => {
@@ -485,11 +499,11 @@ export default function PatientList() {
     }
   };
 
-  const handleOpenReassessmentCheckIn = (patient: Patient, mode: 'reassess' | 'checkin' = 'reassess') => {
+  const handleOpenReassessmentCheckIn = (patient: Patient, mode: 'reassess' | 'checkin' | 'nurse' = 'reassess') => {
     setReassessmentCheckInPatient({ patient, mode });
   };
 
-  const handleNurseCheckIn = async (patient: Patient) => {
+  const handleNurseCheckIn = (patient: Patient) => {
     if (isPreRegisteredOnly(patient)) {
       setCheckInError('This patient is only pre-registered from the mobile app and has not booked an appointment or submitted an intake.');
       return;
@@ -501,27 +515,7 @@ export default function PatientList() {
       return;
     }
 
-    setCheckingInNursePatientId(patientId);
-    try {
-      const response = await api.post(`/patients/${patientId}/check-in-nurse`);
-      const queue = response.data?.queue;
-      setCheckInModalData({
-        patientName: fullName(patient),
-        patientNumber: patient.patient_number || '',
-        queueNumber: response.data?.queue_number || queue?.queue_number || '',
-        station: response.data?.station || 'Treatment Room (Station 2)',
-      });
-      fetchPatients();
-    } catch (err: any) {
-      if (err.response?.status === 404) {
-        setCheckInError('This patient is no longer available in your clinic. The patient list has been refreshed. Please select an available patient.');
-        await fetchPatients();
-        return;
-      }
-      setCheckInError(err.response?.data?.message || 'Unable to check in this patient for the Nurse queue.');
-    } finally {
-      setCheckingInNursePatientId(null);
-    }
+    handleOpenReassessmentCheckIn(patient, 'nurse');
   };
 
   const isEligibleForNurseCheckIn = (p: Patient) => {
@@ -563,8 +557,8 @@ export default function PatientList() {
     const hasCompletedConsultation = Boolean(
       latestConsultation && (
         latestConsultation.status === 'completed' ||
-        Boolean(latestConsultation.nature_of_visit) ||
-        Boolean(latestConsultation.diagnosis)
+        Boolean(latestConsultation.diagnosis) ||
+        Boolean(latestConsultation.chief_complaints)
       )
     );
     const hasCompletedDoses = Boolean(
@@ -636,8 +630,8 @@ export default function PatientList() {
     const hasCompletedConsultation = Boolean(
       latestConsultation && (
         latestConsultation.status === 'completed' ||
-        Boolean(latestConsultation.nature_of_visit) ||
-        Boolean(latestConsultation.diagnosis)
+        Boolean(latestConsultation.diagnosis) ||
+        Boolean(latestConsultation.chief_complaints)
       )
     );
     if (hasCompletedConsultation) return false;
@@ -1048,15 +1042,32 @@ export default function PatientList() {
       };
     }
 
-    // 3. Check for Appointments Scheduled for Today
+    // 2b. Check for Pending Mobile Booking awaiting Registration Acceptance
+    const pendingApprovalAppt = appts.find(a => a.status === 'pending');
+    if (pendingApprovalAppt) {
+      const apptDate = new Date(pendingApprovalAppt.scheduled_date || pendingApprovalAppt.appointment_date);
+      const apptLabel = pendingApprovalAppt.appointment_type === 'consultation'
+        ? 'Bite Consultation'
+        : formatDoseLabel(pendingApprovalAppt);
+      return {
+        label: `Pending Booking: ${apptLabel} (${apptDate.toLocaleDateString('en-US', { month: 'short', day: 'numeric' })})`,
+        icon: Clock01Icon,
+        bg: '#fef3c7',
+        color: '#b45309',
+      };
+    }
+
+    // 3. Check for Appointments Scheduled/Confirmed for Today
     const todayAppt = appts.find(a => {
-      if (a.status !== 'scheduled') return false;
+      if (!['scheduled', 'confirmed'].includes(a.status)) return false;
       const d = new Date(a.scheduled_date || a.appointment_date);
       return d.toDateString() === todayStr;
     });
 
     if (todayAppt) {
-      const doseLabel = formatDoseLabel(todayAppt);
+      const doseLabel = todayAppt.appointment_type === 'consultation'
+        ? 'Bite Consultation'
+        : formatDoseLabel(todayAppt);
       return {
         label: `Appt Today: ${doseLabel} (${todayAppt.time_slot || 'regular'})`,
         icon: Clock01Icon,
@@ -1067,7 +1078,7 @@ export default function PatientList() {
 
     // 4. Check for Next Upcoming Future Appointment (closest future date)
     const upcomingAppts = appts.filter(a => {
-      if (a.status !== 'scheduled') return false;
+      if (!['scheduled', 'confirmed'].includes(a.status)) return false;
       const d = new Date(a.scheduled_date || a.appointment_date);
       return d > todayDate && d.toDateString() !== todayStr;
     });
@@ -1080,9 +1091,14 @@ export default function PatientList() {
       });
       const nextAppt = upcomingAppts[0];
       const apptDate = new Date(nextAppt.scheduled_date || nextAppt.appointment_date);
-      const doseLabel = formatDoseLabel(nextAppt);
+      const doseLabel = nextAppt.appointment_type === 'consultation'
+        ? 'Bite Consultation'
+        : formatDoseLabel(nextAppt);
+      const isConfirmed = nextAppt.status === 'confirmed';
       return {
-        label: `Next Appt: ${doseLabel} (${apptDate.toLocaleDateString('en-US', { month: 'short', day: 'numeric' })})`,
+        label: isConfirmed
+          ? `Confirmed · Waiting for ${apptDate.toLocaleDateString('en-US', { month: 'short', day: 'numeric' })}`
+          : `Next Appt: ${doseLabel} (${apptDate.toLocaleDateString('en-US', { month: 'short', day: 'numeric' })})`,
         icon: Calendar03Icon,
         bg: '#f0fdf4',
         color: '#166534',
@@ -1125,9 +1141,9 @@ export default function PatientList() {
     );
     const hasCompletedConsultation = Boolean(
       (p as any).latest_consultation_record?.status === 'completed' ||
-      (p as any).latest_consultation_record?.nature_of_visit ||
       (p as any).latest_consultation_record?.diagnosis ||
-      (record && (record.status === 'completed' || record.nature_of_visit || record.diagnosis))
+      (p as any).latest_consultation_record?.chief_complaints ||
+      (record && (record.status === 'completed' || record.diagnosis || record.chief_complaints))
     );
     const hasTriage = Boolean(hasConfirmedIncident || hasCompletedConsultation || (record && record.dose_number !== null && record.dose_number !== undefined));
     if (!hasTriage) {
@@ -1706,6 +1722,7 @@ export default function PatientList() {
                               triageStationEnabled
                             )}
                             canInvite={canSendPortalInvite}
+                            onAccept={handleAcceptBooking}
                             onCheckIn={(patient) => {
                               if (mobileIntakeIsDue && mobileIntakeForCheckIn) {
                                 handleOpenMobileIntakeCheckIn(patient, mobileIntakeForCheckIn);
@@ -1713,7 +1730,7 @@ export default function PatientList() {
                                 handleOpenReassessmentCheckIn(patient, 'checkin');
                               }
                             }}
-                            onReassess={(patient) => setReassessConfirmPatient(patient)}
+                            onReassess={(patient) => handleOpenReassessmentCheckIn(patient, 'reassess')}
                             onNurseCheckIn={handleNurseCheckIn}
                             onNewExposure={(patient) => {
                               setSelectedViewPatient(patient);
@@ -1735,7 +1752,9 @@ export default function PatientList() {
                               setShowViewModal(true);
                             }}
                             loadingAction={
-                              checkingInPatientId === (p.patient_id || p.id)
+                              acceptingPatientId === (p.patient_id || p.id)
+                                ? 'accept'
+                                : checkingInPatientId === (p.patient_id || p.id)
                                 ? 'checkin'
                                 : checkingInNursePatientId === (p.patient_id || p.id)
                                 ? 'nurse_queue'
@@ -2044,54 +2063,6 @@ export default function PatientList() {
           onConfirm={() => setSuccessModal(null)}
         />
       )}
-
-      {/* ── Reassess Confirmation Dialog ── */}
-      <Dialog
-        open={Boolean(reassessConfirmPatient)}
-        onClose={() => setReassessConfirmPatient(null)}
-        maxWidth="xs"
-        fullWidth
-        slotProps={{
-          paper: { sx: { borderRadius: '12px', p: 1 } },
-        }}
-      >
-        <DialogTitle sx={{ fontWeight: 600, fontSize: '16px', pb: 1 }}>
-          Physician Reassessment
-        </DialogTitle>
-        <DialogContent>
-          <Typography variant="body2" sx={{ color: '#374151' }}>
-            This patient has an unfinished prior visit. Send to the doctor for reassessment?
-          </Typography>
-        </DialogContent>
-        <DialogActions sx={{ px: 3, pb: 2, pt: 1, gap: 1 }}>
-          <Button
-            variant="outlined"
-            onClick={() => setReassessConfirmPatient(null)}
-            sx={{ textTransform: 'none', borderRadius: '8px' }}
-          >
-            Cancel
-          </Button>
-          <Button
-            variant="contained"
-            onClick={() => {
-              const target = reassessConfirmPatient;
-              setReassessConfirmPatient(null);
-              if (target) {
-                handleOpenReassessmentCheckIn(target);
-              }
-            }}
-            sx={{
-              backgroundColor: '#d97706',
-              '&:hover': { backgroundColor: '#b45309' },
-              textTransform: 'none',
-              borderRadius: '8px',
-              fontWeight: 600,
-            }}
-          >
-            Send
-          </Button>
-        </DialogActions>
-      </Dialog>
 
       {/* ── Global Toast / Snackbar ── */}
       <Snackbar

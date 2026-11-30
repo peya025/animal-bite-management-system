@@ -466,6 +466,7 @@ class PatientService
                 'reg_date_of_consultation', 'reg_consultation_time', 'reg_blood_pressure',
                 'reg_temperature', 'reg_height', 'reg_weight',
                 'reg_attending_provider', 'reg_referred_by',
+                'nature_of_visit', 'reg_nature_of_visit',
             ];
             $hasVitals = collect($vitalsFields)->contains(
                 fn($f) => !empty($rawInput[$f])
@@ -511,6 +512,9 @@ class PatientService
                 $modeOfTx = $rawInput['mode_of_transaction'] ?? ($rawInput['reg_mode_of_transaction'] ?? null);
                 $validMode = in_array($modeOfTx, ['walk-in', 'visited', 'referral', 'online'], true) ? $modeOfTx : 'walk-in';
 
+                $natureOfVisit = $rawInput['nature_of_visit'] ?? ($rawInput['reg_nature_of_visit'] ?? null);
+                $validNatureOfVisit = in_array($natureOfVisit, ['new_consultation', 'new_admission', 'follow_up'], true) ? $natureOfVisit : null;
+
                 TreatmentRecord::create([
                     'clinic_id'             => $clinicId,
                     'patient_id'            => $patient->patient_id,
@@ -524,6 +528,7 @@ class PatientService
                     'temperature'           => $rawInput['reg_temperature'] ?? null,
                     'height'                => $rawInput['reg_height'] ?? null,
                     'weight'                => $rawInput['reg_weight'] ?? null,
+                    'nature_of_visit'       => $validNatureOfVisit,
                     'attending_provider'    => $validMode === 'referral' ? ($rawInput['reg_attending_provider'] ?? null) : null,
                     'referred_by'           => $validMode === 'referral' ? ($rawInput['reg_referred_by'] ?? null) : null,
                     'mode_of_transaction'   => $validMode,
@@ -816,8 +821,8 @@ class PatientService
             ->whereNull('dose_number')
             ->where(function ($q) {
                 $q->where('status', 'completed')
-                  ->orWhereNotNull('nature_of_visit')
-                  ->orWhereNotNull('diagnosis');
+                  ->orWhereNotNull('diagnosis')
+                  ->orWhereNotNull('chief_complaints');
             })
             ->exists();
 
@@ -873,12 +878,22 @@ class PatientService
         }
 
         if ($isPendingTreatmentReassessment) {
+            $configService = app(\App\Services\Clinic\ClinicModuleConfigService::class);
+            $clinicConfig = $configService->getOrCreateConfigForClinic($clinicId);
+            $fieldRules = $configService->normalizeFieldRules($clinicConfig->field_rules);
+
             $bp = trim((string) ($payload['blood_pressure'] ?? ''));
             $temp = trim((string) ($payload['temperature'] ?? ''));
             $weight = trim((string) ($payload['weight'] ?? ''));
             $height = trim((string) ($payload['height'] ?? ''));
 
-            if ($bp === '' || $temp === '' || $weight === '' || $height === '') {
+            $missingRequiredVitals =
+                (($fieldRules['blood_pressure'] ?? 'required') === 'required' && $bp === '') ||
+                (($fieldRules['temperature'] ?? 'required') === 'required' && $temp === '') ||
+                (($fieldRules['weight'] ?? 'required') === 'required' && $weight === '') ||
+                (($fieldRules['height'] ?? 'required') === 'required' && $height === '');
+
+            if ($missingRequiredVitals) {
                 return [
                     'status' => 422,
                     'data' => [
@@ -1315,8 +1330,8 @@ class PatientService
             ->whereNull('dose_number')
             ->where(function ($q) {
                 $q->where('status', 'completed')
-                  ->orWhereNotNull('nature_of_visit')
-                  ->orWhereNotNull('diagnosis');
+                  ->orWhereNotNull('diagnosis')
+                  ->orWhereNotNull('chief_complaints');
             })
             ->exists();
 
@@ -1350,8 +1365,12 @@ class PatientService
         $isDischarged = in_array(strtolower($patient->status ?? ''), ['discharged'])
             || in_array(strtolower($patient->treatment_status ?? ''), ['completed', 'discharged']);
 
-        $hasPendingAppointments = Appointment::where('clinic_id', $clinicId)
-            ->where('patient_id', $patient->patient_id)
+        $appointmentService = app(\App\Services\AppointmentService::class);
+        $followUpQuery = Appointment::where('clinic_id', $clinicId)
+            ->where('patient_id', $patient->patient_id);
+        $appointmentService->scopeFollowUpAppointments($followUpQuery, false);
+
+        $hasPendingAppointments = (clone $followUpQuery)
             ->whereIn('status', ['scheduled', 'missed'])
             ->exists();
 
@@ -1367,7 +1386,7 @@ class PatientService
         }
 
         // 5. Transaction with atomic lock for queue number assignment
-        return DB::transaction(function () use ($clinicId, $patient, $todayDate, $user, $request, $hasCompletedDoses) {
+        return DB::transaction(function () use ($clinicId, $patient, $todayDate, $user, $request, $hasCompletedDoses, $appointmentService) {
             app(QueueController::class)->expireStaleTickets($clinicId, $todayDate);
 
             $lockName = "queue_checkin_{$clinicId}_{$todayDate}";
@@ -1379,13 +1398,54 @@ class PatientService
             }
 
             try {
-                // Find matching appointment (due today or overdue/missed)
-                $appointment = Appointment::where('clinic_id', $clinicId)
-                    ->where('patient_id', $patient->patient_id)
+                // Select ONLY due or overdue eligible follow-up appointments (never consultations, pending mobile intakes, boosters, or future doses)
+                $eligibleFollowUpBase = Appointment::where('clinic_id', $clinicId)
+                    ->where('patient_id', $patient->patient_id);
+                $appointmentService->scopeFollowUpAppointments($eligibleFollowUpBase, false);
+
+                $appointment = (clone $eligibleFollowUpBase)
                     ->whereIn('status', ['scheduled', 'missed', 'confirmed'])
-                    ->orderByRaw("CASE WHEN DATE(scheduled_date) = '{$todayDate}' OR DATE(appointment_date) = '{$todayDate}' THEN 0 WHEN scheduled_date < '{$todayDate}' OR appointment_date < '{$todayDate}' THEN 1 ELSE 2 END")
-                    ->orderBy('scheduled_date', 'asc')
+                    ->whereRaw('DATE(COALESCE(scheduled_date, appointment_date)) <= ?', [$todayDate])
+                    ->orderByRaw("CASE WHEN DATE(COALESCE(scheduled_date, appointment_date)) = ? THEN 0 ELSE 1 END", [$todayDate])
+                    ->orderByRaw('COALESCE(scheduled_date, appointment_date) ASC')
                     ->first();
+
+                if (!$appointment && $hasCompletedDoses) {
+                    $futureFollowUp = (clone $eligibleFollowUpBase)
+                        ->where('status', 'scheduled')
+                        ->whereRaw('DATE(COALESCE(scheduled_date, appointment_date)) > ?', [$todayDate])
+                        ->orderByRaw('COALESCE(scheduled_date, appointment_date) ASC')
+                        ->first();
+
+                    if ($futureFollowUp) {
+                        $scheduledStr = Carbon::parse($futureFollowUp->scheduled_date ?? $futureFollowUp->appointment_date)->format('M j, Y');
+                        return [
+                            'status' => 422,
+                            'data' => [
+                                'success' => false,
+                                'code' => 'appointment_not_yet_due',
+                                'message' => "The next follow-up dose (Day {$futureFollowUp->dose_number}) is scheduled for {$scheduledStr} and cannot be checked in before its scheduled date.",
+                            ],
+                        ];
+                    }
+
+                    $hasPendingMobileConsultation = Appointment::where('clinic_id', $clinicId)
+                        ->where('patient_id', $patient->patient_id)
+                        ->whereIn('status', ['scheduled', 'missed', 'confirmed'])
+                        ->get()
+                        ->contains(fn(Appointment $appt) => $appointmentService->isMobileBiteConsultation($appt));
+
+                    if ($hasPendingMobileConsultation) {
+                        return [
+                            'status' => 422,
+                            'data' => [
+                                'success' => false,
+                                'code' => 'mobile_consultation_registration_required',
+                                'message' => 'Mobile bite consultations must be checked in from Registration using the submitted bite intake before they enter the Doctor queue.',
+                            ],
+                        ];
+                    }
+                }
 
                 // Find bite incident
                 $biteIncident = $appointment?->biteIncident ?? BiteIncident::where('clinic_id', $clinicId)
@@ -1466,6 +1526,70 @@ class PatientService
                     ? "Day {$appointment->dose_number} Dose"
                     : ($isBooster ? 'Booster Dose' : 'Vaccination Dose');
                 $checkInNotes = "Re-checked in to Nurse queue by Registration staff ({$doseInfo})";
+
+                // Persist follow-up visit vital signs when provided
+                $bp = trim((string) ($request->input('blood_pressure') ?? ''));
+                $temp = trim((string) ($request->input('temperature') ?? ''));
+                $weight = trim((string) ($request->input('weight') ?? ''));
+                $height = trim((string) ($request->input('height') ?? ''));
+                if ($bp !== '' || $temp !== '' || $weight !== '' || $height !== '') {
+                    if ($bp !== '' && !preg_match('/^\d{2,3}\/\d{2,3}$/', $bp)) {
+                        return [
+                            'status' => 422,
+                            'data' => [
+                                'success' => false,
+                                'message' => 'Blood Pressure must be formatted as systolic/diastolic (e.g. 120/80).',
+                            ],
+                        ];
+                    }
+                    $checkInDate = $request->input('consultation_date') ?: $todayDate;
+                    $checkInTime = $request->input('consultation_time') ?: Carbon::now('Asia/Manila')->format('H:i');
+                    $modeOfTx = in_array($request->input('mode_of_transaction'), ['walk-in', 'visited', 'referral'], true)
+                        ? $request->input('mode_of_transaction')
+                        : 'walk-in';
+                    $referredByVal = trim((string) ($request->input('referred_by') ?? ''));
+
+                    $vitalsData = [
+                        'clinic_id'           => $clinicId,
+                        'patient_id'          => $patient->patient_id,
+                        'bite_id'             => $biteIncident?->bite_id,
+                        'appointment_id'      => $appointment?->appointment_id,
+                        'dose_number'         => $appointment?->dose_number,
+                        'status'              => 'scheduled',
+                        'scheduled_date'      => $checkInDate,
+                        'consultation_date'   => $checkInDate,
+                        'consultation_time'   => $checkInTime,
+                        'blood_pressure'      => $bp !== '' ? $bp : null,
+                        'temperature'         => $temp !== '' ? $temp : null,
+                        'weight'              => $weight !== '' ? $weight : null,
+                        'height'              => $height !== '' ? $height : null,
+                        'mode_of_transaction' => $modeOfTx,
+                        'referred_by'         => $referredByVal !== '' ? $referredByVal : null,
+                        'attending_provider'  => $user->name,
+                        'scheduled_by'        => $user->id,
+                        'remarks'             => "Follow-up check-in vitals ({$doseInfo})",
+                    ];
+
+                    $existingScheduledVitals = TreatmentRecord::where('clinic_id', $clinicId)
+                        ->where('patient_id', $patient->patient_id)
+                        ->when($biteIncident, fn ($q) => $q->where('bite_id', $biteIncident->bite_id))
+                        ->when($appointment && $appointment->dose_number !== null,
+                            fn ($q) => $q->where('dose_number', $appointment->dose_number),
+                            fn ($q) => $q->whereNull('dose_number')
+                        )
+                        ->where('status', 'scheduled')
+                        ->whereNull('treatment_date')
+                        ->whereNull('voided_at')
+                        ->whereDate('scheduled_date', $checkInDate)
+                        ->latest('treatment_id')
+                        ->first();
+
+                    if ($existingScheduledVitals) {
+                        $existingScheduledVitals->update($vitalsData);
+                    } else {
+                        TreatmentRecord::create($vitalsData);
+                    }
+                }
 
                 $queue = Queue::create([
                     'clinic_id'      => $clinicId,

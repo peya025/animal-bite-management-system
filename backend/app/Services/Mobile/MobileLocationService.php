@@ -77,6 +77,26 @@ class MobileLocationService
     }
 
     /**
+     * Get all PSGC provinces
+     *
+     * @return array<int, array{code: string, name: string}>
+     */
+    public function getProvinces(): array
+    {
+        return $this->psgcLookupService->getProvinces();
+    }
+
+    /**
+     * Get municipalities for an explicit PSGC province code
+     *
+     * @return array<int, array{code: string, name: string}>
+     */
+    public function getMunicipalitiesForProvinceCode(string $provinceCode): array
+    {
+        return $this->psgcLookupService->getMunicipalitiesForProvinceCode($provinceCode);
+    }
+
+    /**
      * Get barangays for a given municipality code
      *
      * @return array<int, array{code: string, name: string}>

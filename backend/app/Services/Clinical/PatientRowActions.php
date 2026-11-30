@@ -99,7 +99,7 @@ class PatientRowActions
                         return false;
                     }
                     $appt = $appointments->firstWhere('appointment_id', $intake->appointment_id);
-                    if (!$appt || !in_array($appt->status, ['scheduled', 'missed'], true)) {
+                    if (!$appt || !in_array($appt->status, ['pending', 'scheduled', 'confirmed', 'missed'], true)) {
                         return false;
                     }
                     $scheduledDate = $appt->scheduled_date ?? $appt->appointment_date;
@@ -111,7 +111,7 @@ class PatientRowActions
 
                 // Check scheduled appointment for today
                 $hasDueAppointment = $appointments->contains(function ($appt) use ($todayStr) {
-                    if (!in_array($appt->status, ['scheduled', 'missed'], true)) {
+                    if (!in_array($appt->status, ['pending', 'scheduled', 'confirmed', 'missed'], true)) {
                         return false;
                     }
                     $scheduledDate = $appt->scheduled_date ?? $appt->appointment_date;
@@ -150,8 +150,8 @@ class PatientRowActions
                     : $patient->latestConsultationRecord()->first();
                 $hasCompletedConsultation = $latestConsultation && (
                     $latestConsultation->status === 'completed'
-                    || !empty($latestConsultation->nature_of_visit)
                     || !empty($latestConsultation->diagnosis)
+                    || !empty($latestConsultation->chief_complaints)
                 );
 
                 $hasConfirmedEpisode = $biteIncidents->contains(function ($bi) {
@@ -185,12 +185,23 @@ class PatientRowActions
             }
         }
 
-        // 3. Precedence
+        // 3. Pending Mobile Booking awaiting Registration Acceptance
+        $appointmentsList = $patient->relationLoaded('appointments')
+            ? $patient->appointments
+            : $patient->appointments()->get();
+        $pendingBookingAppt = $appointmentsList
+            ->where('status', 'pending')
+            ->sortBy(fn ($a) => (string) ($a->scheduled_date ?? $a->appointment_date ?? ''))
+            ->first();
+
+        // 4. Precedence
         // Pending administration (with or without pending arrival): Reassess only. Check In is hidden and blocked.
+        // Pending mobile booking (not yet accepted by Registration): Accept first (or Check In if no pending booking).
         // Pending arrival, no pending administration: Check In.
         // Neither: none.
         $primary = $hasPendingAdministration ? 'reassess'
-                 : ($hasPendingArrival ? 'checkin' : null);
+                 : ($pendingBookingAppt ? 'accept'
+                 : ($hasPendingArrival ? 'checkin' : null));
 
         $checkInBlockedReason = ($hasPendingAdministration && $hasPendingArrival)
                  ? 'REASSESSMENT_REQUIRED' : null;
@@ -239,6 +250,7 @@ class PatientRowActions
 
         return [
             'primary' => $primary,
+            'pending_appointment_id' => $pendingBookingAppt?->appointment_id,
             'check_in_blocked_reason' => $checkInBlockedReason,
             'invite' => $invite,
             'invite_disabled_reason' => $inviteDisabledReason,

@@ -50,6 +50,8 @@ export default function VaccineTypeDialog({ open, preset, onClose, onSaved }: Va
     category: 'Anti-Rabies Vaccines (ARV)',
     is_multidose: false,
     doses_per_vial: 3,
+    vial_volume_ml: '' as string,
+    iu_per_ml: '' as string,
     default_open_vial_hours: 6 as number | null,
     storage_temperature_notes: '',
   });
@@ -70,6 +72,8 @@ export default function VaccineTypeDialog({ open, preset, onClose, onSaved }: Va
         category: categoryValue,
         is_multidose: isMulti,
         doses_per_vial: isMulti ? Math.max(1, Number(preset.doses_per_vial ?? 3)) : 1,
+        vial_volume_ml: preset.vial_volume_ml != null ? String(preset.vial_volume_ml) : '',
+        iu_per_ml: preset.iu_per_ml != null ? String(preset.iu_per_ml) : '',
         default_open_vial_hours: preset.default_open_vial_hours ?? 6,
         storage_temperature_notes: preset.storage_temperature_notes || '',
       });
@@ -79,6 +83,8 @@ export default function VaccineTypeDialog({ open, preset, onClose, onSaved }: Va
         category: 'Anti-Rabies Vaccines (ARV)',
         is_multidose: false,
         doses_per_vial: 3,
+        vial_volume_ml: '',
+        iu_per_ml: '',
         default_open_vial_hours: 6,
         storage_temperature_notes: '',
       });
@@ -136,6 +142,8 @@ export default function VaccineTypeDialog({ open, preset, onClose, onSaved }: Va
       category: form.category,
       is_multidose: form.is_multidose,
       doses_per_vial: form.is_multidose ? Math.max(1, Number(form.doses_per_vial || 1)) : 1,
+      vial_volume_ml: form.vial_volume_ml.trim() !== '' ? Number(form.vial_volume_ml) : null,
+      iu_per_ml: form.iu_per_ml.trim() !== '' ? Number(form.iu_per_ml) : null,
       default_open_vial_hours: Number(form.default_open_vial_hours),
       storage_temperature_notes: form.storage_temperature_notes.trim() || null,
       default_shelf_life_months: preset?.default_shelf_life_months ?? 24,
@@ -360,6 +368,64 @@ export default function VaccineTypeDialog({ open, preset, onClose, onSaved }: Va
                   sx={{ '& .MuiOutlinedInput-root': { borderRadius: 2, bgcolor: '#f8fafc' } }}
                 />
               </Grid>
+
+              <Grid size={{ xs: 12, sm: 6 }}>
+                <Typography sx={{ fontSize: 13, fontWeight: 700, color: '#334155', mb: 0.5 }}>
+                  Vial Volume (mL)
+                </Typography>
+                <TextField
+                  fullWidth
+                  size="small"
+                  type="number"
+                  placeholder={form.category === 'Rabies Immunoglobulins (RIG)' ? 'e.g. 5 (ERIG) or 2 (HRIG)' : 'e.g. 0.5'}
+                  value={form.vial_volume_ml}
+                  onChange={(e) => setForm((prev) => ({ ...prev, vial_volume_ml: e.target.value }))}
+                  helperText="Total liquid volume per vial (used to compute mL used & remainder wasted)."
+                  slotProps={{
+                    htmlInput: { min: 0.05, max: 500, step: 0.1 },
+                    input: {
+                      endAdornment: (
+                        <InputAdornment position="end">
+                          <Typography sx={{ fontSize: 12, color: '#64748b' }}>mL</Typography>
+                        </InputAdornment>
+                      ),
+                    },
+                  }}
+                  sx={{ '& .MuiOutlinedInput-root': { borderRadius: 2, bgcolor: '#f8fafc' } }}
+                />
+              </Grid>
+
+              {form.category === 'Rabies Immunoglobulins (RIG)' && (
+                <Grid size={{ xs: 12, sm: 6 }}>
+                  <Typography sx={{ fontSize: 13, fontWeight: 700, color: '#334155', mb: 0.5 }}>
+                    Strength (IU per mL)
+                  </Typography>
+                  <TextField
+                    fullWidth
+                    size="small"
+                    type="number"
+                    placeholder="e.g. 200 (ERIG) or 150 (HRIG)"
+                    value={form.iu_per_ml}
+                    onChange={(e) => setForm((prev) => ({ ...prev, iu_per_ml: e.target.value }))}
+                    helperText={
+                      Number(form.vial_volume_ml) > 0 && Number(form.iu_per_ml) > 0
+                        ? `Total per vial: ${Math.round(Number(form.vial_volume_ml) * Number(form.iu_per_ml)).toLocaleString()} IU`
+                        : 'ERIG = 200 IU/mL (1000 IU/5 mL) · HRIG = 150 IU/mL (300 IU/2 mL)'
+                    }
+                    slotProps={{
+                      htmlInput: { min: 1, max: 10000, step: 1 },
+                      input: {
+                        endAdornment: (
+                          <InputAdornment position="end">
+                            <Typography sx={{ fontSize: 12, color: '#64748b' }}>IU/mL</Typography>
+                          </InputAdornment>
+                        ),
+                      },
+                    }}
+                    sx={{ '& .MuiOutlinedInput-root': { borderRadius: 2, bgcolor: '#f8fafc' } }}
+                  />
+                </Grid>
+              )}
             </Grid>
           </Box>
 

@@ -114,7 +114,7 @@ class BiteIncidentIntakeService
                 }
             }
 
-            if (!in_array($appointment->status, ['scheduled', 'missed'], true)) {
+            if (!in_array($appointment->status, ['pending', 'scheduled', 'confirmed', 'missed'], true)) {
                 return [
                     'status' => 422,
                     'data' => [
@@ -270,7 +270,7 @@ class BiteIncidentIntakeService
 
             $appointment->update([
                 'bite_id' => $incident->bite_id,
-                'status' => 'confirmed',
+                'status' => 'checked_in',
                 'queue_number' => $queue->queue_number,
             ]);
 
@@ -292,7 +292,23 @@ class BiteIncidentIntakeService
             $this->notificationService->notifyQueueEvent($queue->load('patient'), 'checked_in', $user);
 
             QueueTicketUpdated::dispatch(QueueTicketUpdated::fromModel($queue->fresh(), 'checked_in'));
-            AppointmentStatusChanged::dispatch(AppointmentStatusChanged::fromModel($appointment->fresh(), 'confirmed', (int) $lockedIntake->patient_account_id));
+            AppointmentStatusChanged::dispatch(AppointmentStatusChanged::fromModel($appointment->fresh(), 'checked_in', (int) $lockedIntake->patient_account_id));
+
+            if ($lockedIntake->patient_account_id) {
+                \App\Models\Notification::create([
+                    'clinic_id'          => $clinicId,
+                    'patient_id'         => $lockedIntake->patient_id,
+                    'patient_account_id' => $lockedIntake->patient_account_id,
+                    'appointment_id'     => $appointment->appointment_id,
+                    'type'               => 'appointment_checked_in',
+                    'title'              => 'Checked In',
+                    'message'            => "{$patient->first_name} {$patient->last_name} has been checked in at Registration (Queue #{$queue->queue_number}).",
+                    'status'             => 'pending',
+                    'send_time'          => now(),
+                ]);
+                app(\App\Services\Mobile\MobileNotificationService::class)
+                    ->invalidateNotificationCache((int) $lockedIntake->patient_account_id);
+            }
 
             $encounter = app(\App\Services\RegistrationFeeService::class)->getOrCreateEncounter(
                 $clinicId,

@@ -433,5 +433,105 @@ class ProphylaxisWorkflowTest extends TestCase
             'inventory_id' => $this->stock['TT']->inventory_id,
         ]);
     }
+
+    public function test_rig_multi_vial_deduction_records_used_ml_and_wasted_remainder(): void
+    {
+        $clinicId = $this->nurse->clinic_id;
+        \App\Models\VaccineTypePreset::create([
+            'clinic_id' => $clinicId,
+            'vaccine_name' => 'ERIG',
+            'category' => 'Rabies Immunoglobulins (RIG)',
+            'default_open_vial_hours' => 6,
+            'vial_volume_ml' => 5.0,
+            'iu_per_ml' => 200.0,
+        ]);
+
+        // Set patient weight to 60 kg (60 * 40 IU/kg = 2400 IU -> 12.0 mL used -> 3 vials / 15.0 mL opened -> 3.0 mL / 600 IU wasted)
+        $orders = $this->consultation->prophylaxis_orders;
+        $orders['rig_weight_kg'] = '60';
+        $this->consultation->update(['prophylaxis_orders' => $orders]);
+
+        $this->submit([
+            $this->administration([
+                'medication' => 'ERIG',
+                'dose_iu' => 2400,
+                'dosage_ml' => null,
+                'inventory_units_used' => 3,
+            ]),
+        ])->assertCreated();
+
+        $this->assertSame(2, $this->stock['ERIG']->fresh()->current_quantity);
+        $this->assertDatabaseHas('treatment_records', [
+            'medication_given' => 'ERIG',
+            'dose_iu' => 2400,
+            'dosage_ml' => 12.0,
+            'inventory_units_used' => 3,
+        ]);
+        $this->assertDatabaseHas('vaccine_vial_wastages', [
+            'clinic_id' => $clinicId,
+            'inventory_id' => $this->stock['ERIG']->inventory_id,
+            'vaccine_type' => $this->stock['ERIG']->vaccine_type,
+            'wasted_ml' => 3.0,
+            'wasted_iu' => 600.0,
+        ]);
+    }
+
+    public function test_hrig_preset_enforces_20_iu_per_kg_and_logs_wastage(): void
+    {
+        $clinicId = $this->nurse->clinic_id;
+        \App\Models\VaccineTypePreset::create([
+            'clinic_id' => $clinicId,
+            'vaccine_name' => 'HRIG',
+            'category' => 'Rabies Immunoglobulins (RIG)',
+            'default_open_vial_hours' => 6,
+            'vial_volume_ml' => 2.0,
+            'iu_per_ml' => 150.0,
+        ]);
+
+        $hrigBatch = \App\Models\VaccineInventory::create([
+            'clinic_id' => $clinicId,
+            'vaccine_type' => 'HRIG',
+            'batch_number' => 'HRIG-001',
+            'quantity' => 5,
+            'current_quantity' => 5,
+            'expiration_date' => now()->addYear()->toDateString(),
+            'status' => 'active',
+        ]);
+
+        // Update Form 2 order to HRIG for 60 kg patient (max = 60 * 20 = 1200 IU)
+        $orders = $this->consultation->prophylaxis_orders;
+        $orders['rig'] = 'HRIG';
+        $this->consultation->update(['prophylaxis_orders' => $orders]);
+
+        // 1500 IU exceeds HRIG 20 IU/kg max (1200 IU) -> rejected
+        $this->submit([
+            $this->administration([
+                'medication' => 'HRIG',
+                'inventory_id' => $hrigBatch->inventory_id,
+                'dose_iu' => 1500,
+                'inventory_units_used' => 5,
+            ]),
+        ])->assertUnprocessable();
+
+        // 1000 IU within 1200 IU max -> 6.67 mL used -> 4 vials (8.0 mL opened) -> 1.33 mL (200 IU) wasted
+        $this->submit([
+            $this->administration([
+                'medication' => 'HRIG',
+                'inventory_id' => $hrigBatch->inventory_id,
+                'dose_iu' => 1000,
+                'dosage_ml' => null,
+                'inventory_units_used' => 4,
+            ]),
+        ])->assertCreated();
+
+        $this->assertSame(1, $hrigBatch->fresh()->current_quantity);
+        $this->assertDatabaseHas('vaccine_vial_wastages', [
+            'clinic_id' => $clinicId,
+            'inventory_id' => $hrigBatch->inventory_id,
+            'vaccine_type' => 'HRIG',
+            'wasted_ml' => 1.33,
+            'wasted_iu' => 200.0,
+        ]);
+    }
 }
 

@@ -13,6 +13,7 @@ export interface User {
   is_nursing?: boolean;
   is_active: boolean;
   last_login_at?: string;
+  has_seen_walkthrough?: boolean;
   created_at: string;
   updated_at: string;
 }
@@ -63,6 +64,7 @@ export interface AuthContextType {
   login: (credentials: LoginCredentials) => Promise<void>;
   logout: () => Promise<void> | void;
   updateClinic?: (clinic: Clinic) => void;
+  markWalkthroughSeen?: () => Promise<void>;
   isAuthenticated: boolean;
   isLoading: boolean;
 }
@@ -223,6 +225,12 @@ export interface FieldRules {
   rig_fee: FieldRuleValue;
   anti_rabies_fee: FieldRuleValue;
   additional_fees: FieldRuleValue;
+
+  // VITAL SIGNS (Registration, Online Check-In, Reassessment & Follow-up, default Required)
+  blood_pressure: FieldRuleValue;
+  temperature: FieldRuleValue;
+  weight: FieldRuleValue;
+  height: FieldRuleValue;
 }
 
 export type FieldRuleKey = keyof FieldRules;
@@ -247,6 +255,36 @@ export interface ClinicStationModules {
 
 export type ClinicStationKey = keyof ClinicStationModules;
 
+export interface ClinicalOptionItem {
+  key: string;
+  label: string;
+  enabled: boolean;
+  is_custom?: boolean;
+}
+
+export interface ClinicClinicalOptions {
+  exposure_modes: ClinicalOptionItem[];
+  body_part_groups: ClinicalOptionItem[];
+}
+
+export const DEFAULT_CLINICAL_OPTIONS: ClinicClinicalOptions = {
+  exposure_modes: [
+    { key: 'nibbling_uncovered_skin', label: 'Saliva or licking on intact skin', enabled: true },
+    { key: 'nibbling_broken_skin', label: 'Saliva or licking on broken skin', enabled: true },
+    { key: 'scratch_abrasion', label: 'Scratch or abrasion', enabled: true },
+    { key: 'transdermal_bite', label: 'Transdermal bite', enabled: true },
+    { key: 'handling_ingestion_raw_meat', label: 'Handling or ingestion of raw animal tissue', enabled: true },
+  ],
+  body_part_groups: [
+    { key: 'head_neck', label: 'Head and neck', enabled: true },
+    { key: 'upper_extremities', label: 'Upper extremities (arm or hand)', enabled: true },
+    { key: 'lower_extremities', label: 'Lower extremities (leg or foot)', enabled: true },
+    { key: 'trunk_torso', label: 'Trunk or torso', enabled: true },
+    { key: 'multiple_sites', label: 'Multiple sites', enabled: true },
+    { key: 'na_ingestion', label: 'Not applicable for ingestion or handling', enabled: true },
+  ],
+};
+
 export interface ClinicModuleConfig extends ClinicModuleSections, ClinicStationModules {
   id?: number;
   schema_version: number;
@@ -257,6 +295,7 @@ export interface ClinicModuleConfig extends ClinicModuleSections, ClinicStationM
   google_sso_roles?: string[];
   google_sso_domain?: string | null;
   field_rules: FieldRules;
+  clinical_options?: ClinicClinicalOptions;
   created_at?: string;
   updated_at?: string;
 }
@@ -264,6 +303,7 @@ export interface ClinicModuleConfig extends ClinicModuleSections, ClinicStationM
 export interface ClinicModuleConfigUpdatePayload extends ClinicModuleSections, ClinicStationModules {
   revision: number;
   field_rules: FieldRules;
+  clinical_options?: ClinicClinicalOptions;
 }
 
 export interface ClinicModuleConfigUpdateResponse {
@@ -339,6 +379,10 @@ export const DEFAULT_CANONICAL_FIELD_RULES: Readonly<FieldRules> = Object.freeze
   rig_fee: 'hidden',
   anti_rabies_fee: 'hidden',
   additional_fees: 'hidden',
+  blood_pressure: 'required',
+  temperature: 'required',
+  weight: 'required',
+  height: 'required',
 });
 
 export const DEFAULT_CANONICAL_SECTIONS: Readonly<ClinicModuleSections> = Object.freeze({

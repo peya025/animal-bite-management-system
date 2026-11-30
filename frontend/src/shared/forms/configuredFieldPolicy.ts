@@ -106,6 +106,12 @@ export const ENCLOSING_SECTION_BY_FIELD: Record<
   rig_fee: null,
   anti_rabies_fee: null,
   additional_fees: null,
+
+  // Vital Signs (Registration, Online Check-In, Reassessment & Follow-up Check-In)
+  blood_pressure: null,
+  temperature: null,
+  weight: null,
+  height: null,
 };
 
 /**
@@ -193,6 +199,11 @@ export const FIELD_SURFACES: Record<keyof FieldRules, FieldPolicySurface[]> = {
   rig_fee: ['staff_fees'],
   anti_rabies_fee: ['staff_fees'],
   additional_fees: ['staff_fees'],
+
+  blood_pressure: ['web_form1', 'web_form2'],
+  temperature: ['web_form1', 'web_form2'],
+  weight: ['web_form1', 'web_form2'],
+  height: ['web_form1', 'web_form2'],
 };
 
 const FEE_FIELDS = new Set<keyof FieldRules>([

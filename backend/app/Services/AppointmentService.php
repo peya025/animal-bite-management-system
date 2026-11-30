@@ -35,7 +35,10 @@ class AppointmentService
 
     public function isScheduledFollowUp(?Appointment $appointment): bool
     {
-        return $appointment !== null && (int) ($appointment->dose_number ?? 0) > 0;
+        return $appointment !== null
+            && (int) ($appointment->dose_number ?? 0) > 0
+            && !$this->isBoosterAppointment($appointment)
+            && !$this->isConsultationAppointment($appointment);
     }
 
     public function isMobileBiteConsultation(?Appointment $appointment): bool
@@ -44,6 +47,73 @@ class AppointmentService
             && $appointment->booked_by_account_id !== null
             && $appointment->appointment_type === 'consultation'
             && $appointment->biteIntake()->exists();
+    }
+
+    public function isConsultationAppointment(?Appointment $appointment): bool
+    {
+        if ($appointment === null) {
+            return false;
+        }
+
+        return $appointment->appointment_type === 'consultation'
+            || str_contains(strtolower($appointment->notes ?? ''), 'consultation')
+            || $this->isMobileBiteConsultation($appointment)
+            || $appointment->biteIntake()->where('status', 'pending')->exists();
+    }
+
+    public function isFutureScheduledAppointment(?Appointment $appointment, ?string $todayDate = null): bool
+    {
+        if ($appointment === null) {
+            return false;
+        }
+
+        $rawDate = $appointment->scheduled_date ?? $appointment->appointment_date;
+        if (!$rawDate) {
+            return false;
+        }
+
+        $today = $todayDate ?: Carbon::today()->toDateString();
+
+        return Carbon::parse($rawDate)->toDateString() > $today;
+    }
+
+    /**
+     * Scope a query to Station 2 follow-up dose appointments, excluding consultations,
+     * pending mobile bite intakes, and (unless requested) booster requests.
+     */
+    public function scopeFollowUpAppointments($appointmentQuery, bool $includeBoosters = false): void
+    {
+        if ($includeBoosters) {
+            $appointmentQuery->where(fn($q) =>
+                $q->where('dose_number', '>=', 90)
+                  ->orWhere('appointment_type', 'booster')
+                  ->orWhere('notes', 'like', '%booster%')
+            );
+        } else {
+            $appointmentQuery->where('dose_number', '>', 0)
+                ->where(fn($stream) =>
+                    $stream->whereNull('appointment_type')
+                           ->orWhereNotIn('appointment_type', ['consultation', 'booster'])
+                )
+                ->where(fn($stream) =>
+                    $stream->whereNull('notes')
+                           ->orWhere(fn($note) =>
+                               $note->where('notes', 'not like', '%booster%')
+                                    ->where('notes', 'not like', '%consultation%')
+                           )
+                )
+                ->whereDoesntHave('biteIntake', fn($intake) =>
+                    $intake->where('status', 'pending')
+                );
+        }
+
+        $appointmentQuery->where(fn($plan) =>
+            $plan->whereDoesntHave('biteIncident.treatmentPlan')
+                 ->orWhereHas('biteIncident.treatmentPlan', fn($tp) =>
+                     $tp->whereIn('plan_type', ['full_pep', 'two_dose_booster', 'single_booster'])
+                        ->where('status', 'approved')
+                 )
+        );
     }
 
     // ── Bulk auto-complete ─────────────────────────────────────────────────
@@ -107,8 +177,9 @@ class AppointmentService
         ?Appointment    $appointment,
         string          $todayDate,
         string          $priority = 'normal',
+        array           $vitalsPayload = [],
     ): JsonResponse {
-        return DB::transaction(function () use ($clinicId, $user, $patientId, $appointment, $todayDate, $priority) {
+        return DB::transaction(function () use ($clinicId, $user, $patientId, $appointment, $todayDate, $priority, $vitalsPayload) {
             $patient = Patient::where('clinic_id', $clinicId)->findOrFail($patientId);
 
             // Guard: mobile bite consultation
@@ -132,6 +203,16 @@ class AppointmentService
                 return response()->json([
                     'success' => false,
                     'message' => 'Day 0 treatment requires Registration and Doctor assessment. Only a scheduled follow-up dose can check in directly at Treatment.',
+                ], 422);
+            }
+
+            // Guard: Prevent premature check-in of future scheduled follow-up doses
+            if ($this->isScheduledFollowUp($appointment) && $this->isFutureScheduledAppointment($appointment, $todayDate)) {
+                $scheduledStr = Carbon::parse($appointment->scheduled_date ?? $appointment->appointment_date)->format('M j, Y');
+                return response()->json([
+                    'success' => false,
+                    'code'    => 'appointment_not_yet_due',
+                    'message' => "Day {$appointment->dose_number} follow-up is scheduled for {$scheduledStr} and cannot be checked in before its scheduled date.",
                 ], 422);
             }
 
@@ -189,6 +270,69 @@ class AppointmentService
                 : null;
             $noteText = $doseInfo ? "Checked in for {$doseInfo}" : 'Checked in via patient list';
 
+            // Persist follow-up visit vital signs when provided
+            $bp = trim((string) ($vitalsPayload['blood_pressure'] ?? ''));
+            $temp = trim((string) ($vitalsPayload['temperature'] ?? ''));
+            $weight = trim((string) ($vitalsPayload['weight'] ?? ''));
+            $height = trim((string) ($vitalsPayload['height'] ?? ''));
+            if ($bp !== '' || $temp !== '' || $weight !== '' || $height !== '') {
+                if ($bp !== '' && !preg_match('/^\d{2,3}\/\d{2,3}$/', $bp)) {
+                    return response()->json([
+                        'success' => false,
+                        'message' => 'Blood Pressure must be formatted as systolic/diastolic (e.g. 120/80).',
+                    ], 422);
+                }
+                $checkInDate = !empty($vitalsPayload['consultation_date']) ? $vitalsPayload['consultation_date'] : $todayDate;
+                $checkInTime = !empty($vitalsPayload['consultation_time']) ? $vitalsPayload['consultation_time'] : Carbon::now('Asia/Manila')->format('H:i');
+                $modeOfTx = in_array($vitalsPayload['mode_of_transaction'] ?? '', ['walk-in', 'visited', 'referral'], true)
+                    ? $vitalsPayload['mode_of_transaction']
+                    : 'walk-in';
+                $referredByVal = trim((string) ($vitalsPayload['referred_by'] ?? ''));
+                $biteId = $appointment?->bite_id ?? $patient->biteIncidents()->latest('bite_id')->value('bite_id');
+                $vitalsLabel = $doseInfo ?: 'Follow-up Visit';
+
+                $vitalsData = [
+                    'clinic_id'           => $clinicId,
+                    'patient_id'          => $patientId,
+                    'bite_id'             => $biteId,
+                    'appointment_id'      => $appointment?->appointment_id,
+                    'dose_number'         => $appointment?->dose_number,
+                    'status'              => 'scheduled',
+                    'scheduled_date'      => $checkInDate,
+                    'consultation_date'   => $checkInDate,
+                    'consultation_time'   => $checkInTime,
+                    'blood_pressure'      => $bp !== '' ? $bp : null,
+                    'temperature'         => $temp !== '' ? $temp : null,
+                    'weight'              => $weight !== '' ? $weight : null,
+                    'height'              => $height !== '' ? $height : null,
+                    'mode_of_transaction' => $modeOfTx,
+                    'referred_by'         => $referredByVal !== '' ? $referredByVal : null,
+                    'attending_provider'  => $user->name ?? null,
+                    'scheduled_by'        => $user->id,
+                    'remarks'             => "Follow-up check-in vitals ({$vitalsLabel})",
+                ];
+
+                $existingScheduledVitals = TreatmentRecord::where('clinic_id', $clinicId)
+                    ->where('patient_id', $patientId)
+                    ->when($biteId, fn ($q) => $q->where('bite_id', $biteId))
+                    ->when($appointment && $appointment->dose_number !== null,
+                        fn ($q) => $q->where('dose_number', $appointment->dose_number),
+                        fn ($q) => $q->whereNull('dose_number')
+                    )
+                    ->where('status', 'scheduled')
+                    ->whereNull('treatment_date')
+                    ->whereNull('voided_at')
+                    ->whereDate('scheduled_date', $checkInDate)
+                    ->latest('treatment_id')
+                    ->first();
+
+                if ($existingScheduledVitals) {
+                    $existingScheduledVitals->update($vitalsData);
+                } else {
+                    TreatmentRecord::create($vitalsData);
+                }
+            }
+
             // Resolve station record
             $stationQuery = \App\Models\Station::where('clinic_id', $clinicId)->where('is_active', true);
             $stationObj   = $isFollowUp
@@ -212,6 +356,7 @@ class AppointmentService
             $queue = Queue::create([
                 'clinic_id'      => $clinicId,
                 'patient_id'     => $patientId,
+                'appointment_id' => $appointment?->appointment_id,
                 'bite_id'        => $appointment?->bite_id,
                 'queue_number'   => $nextQueueNumber,
                 'queue_date'     => $todayDate,

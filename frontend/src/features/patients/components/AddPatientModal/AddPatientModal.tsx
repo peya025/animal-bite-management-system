@@ -3,7 +3,7 @@ import { RegistrationDialog } from './RegistrationDialog.styles';
 import { RegistrationAddressSection } from './RegistrationAddressSection';
 import { RegistrationErrors, advanceOnEnter, focusFirstError, registrationServerErrors } from './registrationAccessibility';
 import FormModal from '../../../../components/forms/FormModal';
-import { formatPhilHealthNumber, formatPWDNumber } from '../../../../shared/utils';
+import { formatPhilHealthNumber, formatPWDNumber, validateTemperatureValue } from '../../../../shared/utils';
 import { isValidFourDigitYearDate, sanitizeDateInput, getManilaDateString } from '../../../../shared/utils/date';
 import { PatientFormContent } from '../../styles/AddPatientModal.styles';
 import type { AddPatientModalProps, DuplicatePatientMatch, EnrolmentFormData, RegistrationFeePayload } from '../../types';
@@ -432,47 +432,62 @@ export default function AddPatientModal({
         newFieldErrors.reg_consultation_time = 'Consultation time is required.';
       }
 
-      const bp = enrolment.reg_blood_pressure ? enrolment.reg_blood_pressure.trim() : '';
-      const [sys, dia] = bp ? bp.split('/') : ['', ''];
-      const hasSys = Boolean(sys && sys.trim());
-      const hasDia = Boolean(dia && dia.trim());
-      if (!hasSys || !hasDia) {
-        newFieldErrors.reg_blood_pressure = 'Blood pressure (both systolic and diastolic) is required.';
-      } else {
-        const s = Number(sys);
-        const d = Number(dia);
-        if (isNaN(s) || isNaN(d) || s < 40 || s > 300 || d < 20 || d > 200) {
-          newFieldErrors.reg_blood_pressure = 'Please enter a valid blood pressure (e.g. 120/80).';
+      if (isFieldVisible('blood_pressure')) {
+        const bp = enrolment.reg_blood_pressure ? enrolment.reg_blood_pressure.trim() : '';
+        const [sys, dia] = bp ? bp.split('/') : ['', ''];
+        const hasSys = Boolean(sys && sys.trim());
+        const hasDia = Boolean(dia && dia.trim());
+        if (!hasSys && !hasDia) {
+          if (isFieldRequired('blood_pressure')) {
+            newFieldErrors.reg_blood_pressure = 'Blood pressure (both systolic and diastolic) is required.';
+          }
+        } else if (!hasSys || !hasDia) {
+          newFieldErrors.reg_blood_pressure = 'Blood pressure (both systolic and diastolic) is required.';
+        } else if (!/^\d{1,3}\/\d{1,3}$/.test(bp)) {
+          newFieldErrors.reg_blood_pressure = 'Blood pressure must be numeric in 000/000 format (max 3 digits each, e.g. 120/080).';
+        } else {
+          const s = Number(sys);
+          const d = Number(dia);
+          if (isNaN(s) || isNaN(d) || s < 40 || s > 300 || d < 20 || d > 200) {
+            newFieldErrors.reg_blood_pressure = 'Please enter a valid blood pressure (e.g. 120/080).';
+          }
         }
       }
 
-      const tempStr = enrolment.reg_temperature ? enrolment.reg_temperature.trim() : '';
-      if (!tempStr) {
-        newFieldErrors.reg_temperature = 'Temperature is required.';
-      } else {
-        const temp = Number(tempStr);
-        if (isNaN(temp) || temp < 30 || temp > 45) {
-          newFieldErrors.reg_temperature = 'Please enter a valid temperature between 30°C and 45°C.';
+      if (isFieldVisible('temperature')) {
+        const tempError = validateTemperatureValue(enrolment.reg_temperature, {
+          required: isFieldRequired('temperature'),
+        });
+        if (tempError) {
+          newFieldErrors.reg_temperature = tempError;
         }
       }
 
-      const heightStr = enrolment.reg_height ? enrolment.reg_height.trim() : '';
-      if (!heightStr) {
-        newFieldErrors.reg_height = 'Height is required.';
-      } else {
-        const h = Number(heightStr);
-        if (isNaN(h) || h < 20 || h > 300) {
-          newFieldErrors.reg_height = 'Please enter a valid height in cm (e.g. 170).';
+      if (isFieldVisible('height')) {
+        const heightStr = enrolment.reg_height ? enrolment.reg_height.trim() : '';
+        if (!heightStr) {
+          if (isFieldRequired('height')) {
+            newFieldErrors.reg_height = 'Height is required.';
+          }
+        } else {
+          const h = Number(heightStr);
+          if (isNaN(h) || h < 20 || h > 300) {
+            newFieldErrors.reg_height = 'Please enter a valid height in cm (e.g. 170).';
+          }
         }
       }
 
-      const weightStr = enrolment.reg_weight ? enrolment.reg_weight.trim() : '';
-      if (!weightStr) {
-        newFieldErrors.reg_weight = 'Weight is required.';
-      } else {
-        const w = Number(weightStr);
-        if (isNaN(w) || w < 1 || w > 500) {
-          newFieldErrors.reg_weight = 'Please enter a valid weight in kg (e.g. 70).';
+      if (isFieldVisible('weight')) {
+        const weightStr = enrolment.reg_weight ? enrolment.reg_weight.trim() : '';
+        if (!weightStr) {
+          if (isFieldRequired('weight')) {
+            newFieldErrors.reg_weight = 'Weight is required.';
+          }
+        } else {
+          const w = Number(weightStr);
+          if (isNaN(w) || w < 1 || w > 500) {
+            newFieldErrors.reg_weight = 'Please enter a valid weight in kg (e.g. 70).';
+          }
         }
       }
 
@@ -481,6 +496,11 @@ export default function AddPatientModal({
           newFieldErrors.reg_attending_provider = 'Name of attending provider is required.';
         }
       }
+    }
+
+    // Nature of Visit (Required in Form 1, displayed read-only in Form 2)
+    if (!enrolment.nature_of_visit) {
+      newFieldErrors.nature_of_visit = 'Please select Nature of Visit';
     }
 
     // Validate Registration Fees if enabled
@@ -742,6 +762,8 @@ export default function AddPatientModal({
             onChange={handleFieldChange}
             onDirectChange={(key, value) => handleDirectChange(key, value)}
             errors={fieldErrors}
+            sectionStartNumber={3}
+            strictBpFormat
           />
           <RegistrationFeesSection
             data={enrolment.registration_fee}

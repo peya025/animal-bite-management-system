@@ -184,6 +184,7 @@ Route::prefix('mobile')->group(function () {
         Route::get('/patients/{patient}/vaccination-card', [MobileVaccinationCardController::class, 'show']);
 
         Route::get('/locations/context', [MobileLocationController::class, 'context']);
+        Route::get('/locations/provinces', [MobileLocationController::class, 'provinces']);
         Route::get('/locations/municipalities', [MobileLocationController::class, 'municipalities']);
         Route::get('/locations/barangays', [MobileLocationController::class, 'barangays']);
         Route::get('/bite-intake-schema', BiteIntakeSchemaController::class);
@@ -249,6 +250,7 @@ Route::middleware(['auth:sanctum', 'active.user'])->group(function () {
     Route::post('/logout', [AuthController::class, 'logout']);
     Route::get('/me', [AuthController::class, 'me']);
     Route::put('/me', [AuthController::class, 'updateProfile']);
+    Route::post('/me/walkthrough-seen', [AuthController::class, 'markWalkthroughSeen']);
 
     // Staff Invitations (admin only)
     Route::middleware('role:admin')->group(function () {
@@ -350,8 +352,12 @@ Route::middleware(['auth:sanctum', 'active.user'])->group(function () {
         Route::post('/{id}/cancel', [StaffInvitationController::class, 'cancel']);
     });
 
-    // Form 1 Printout (Protected and clinic-scoped by PatientPolicy)
+    // Form 1, Form 2 & Form 3 Printouts (Protected and clinic-scoped by PatientPolicy)
     Route::get('/print/patient/{patient}/enrolment', [PrintController::class, 'enrolment'])
+        ->middleware('can:printEnrolment,patient');
+    Route::get('/print/patient/{patient}/form2', [PrintController::class, 'form2'])
+        ->middleware('can:printEnrolment,patient');
+    Route::get('/print/patient/{patient}/form3', [PrintController::class, 'form3'])
         ->middleware('can:printEnrolment,patient');
 
     // DOH Official Reports & Bite Summary Print Endpoints
@@ -638,6 +644,7 @@ Route::middleware(['auth:sanctum', 'active.user'])->group(function () {
             Route::get('/today', [AppointmentController::class, 'today']);
             Route::get('/upcoming', [AppointmentController::class, 'upcoming']);
             Route::get('/overdue', [AppointmentController::class, 'overdue']);
+            Route::post('/{id}/accept', [AppointmentController::class, 'accept']);
             Route::post('/{id}/check-in', [AppointmentController::class, 'checkIn']);
             Route::post('/patient/{patientId}/check-in', [AppointmentController::class, 'checkInByPatient']);
             Route::post('/patient/{patientId}/cancel-check-in', [AppointmentController::class, 'cancelCheckInByPatient']);

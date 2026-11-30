@@ -458,6 +458,8 @@ class VaccineInventoryService
                 'administration_route'      => $data['administration_route'] ?? 'Intradermal (ID) / Intramuscular (IM)',
                 'is_multidose'              => $isMultidose,
                 'doses_per_vial'            => $isMultidose ? max(1, (int) ($data['doses_per_vial'] ?? 1)) : 1,
+                'vial_volume_ml'            => isset($data['vial_volume_ml']) && $data['vial_volume_ml'] !== '' ? (float) $data['vial_volume_ml'] : null,
+                'iu_per_ml'                 => isset($data['iu_per_ml']) && $data['iu_per_ml'] !== '' ? (float) $data['iu_per_ml'] : null,
                 'regimen_units_per_patient' => $data['regimen_units_per_patient'] ?? 1,
             ],
         );
@@ -487,6 +489,7 @@ class VaccineInventoryService
                 'vaccine_name', 'category', 'default_shelf_life_months',
                 'storage_temperature_notes', 'dosing_regimen_notes',
                 'administration_route', 'regimen_units_per_patient',
+                'vial_volume_ml', 'iu_per_ml',
             ])),
             [
                 'is_multidose'           => $isMultidose,

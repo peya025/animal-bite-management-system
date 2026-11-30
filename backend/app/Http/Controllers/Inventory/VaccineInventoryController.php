@@ -123,7 +123,24 @@ class VaccineInventoryController extends Controller
             }
         }
 
-        return response()->json(['stock' => $stock, 'tetanus_brands' => $tetanusBrands, 'ats_brands' => $atsBrands, 'rig_brands' => $rigBrands]);
+        $presetSpecs = [];
+        foreach ($allPresets as $p) {
+            $vName = trim((string) $p->vaccine_name);
+            if ($vName !== '') {
+                $presetSpecs[$vName] = [
+                    'vial_volume_ml' => $p->vial_volume_ml !== null ? (float) $p->vial_volume_ml : null,
+                    'iu_per_ml'      => $p->iu_per_ml !== null ? (float) $p->iu_per_ml : null,
+                ];
+            }
+        }
+
+        return response()->json([
+            'stock'          => $stock,
+            'tetanus_brands' => $tetanusBrands,
+            'ats_brands'     => $atsBrands,
+            'rig_brands'     => $rigBrands,
+            'preset_specs'   => $presetSpecs,
+        ]);
     }
 
     // ────────────────────────────────────────────────────────────────────────

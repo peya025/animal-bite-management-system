@@ -17,6 +17,8 @@ class StoreVaccinationRecordRequest extends FormRequest
         $composer = app(EffectiveFieldRuleComposer::class);
         $clinicId = $this->user()?->clinic_id;
         $dynamicRules = $composer->composeVaccinationRecordRules($clinicId, $this->all());
+        $allowedClinical = app(\App\Services\Clinic\ClinicModuleConfigService::class)
+            ->getAllowedClinicalOptionKeysForClinic($clinicId ? (int) $clinicId : null);
 
         return array_merge([
             'patient_id'                                    => 'required|exists:patients,patient_id',
@@ -26,9 +28,9 @@ class StoreVaccinationRecordRequest extends FormRequest
             'date_treatment_started'                        => 'nullable|date',
             'place_of_exposure'                             => 'nullable|string|max:255',
             'mode_of_exposure'                              => 'nullable|array',
-            'mode_of_exposure.*'                            => 'in:nibbling_uncovered,nibbling_wounded,scratch_abrasion,transdermal_bite,handling_ingestion',
+            'mode_of_exposure.*'                            => 'in:'.implode(',', $allowedClinical['exposure_modes']),
             'body_part_affected'                            => 'nullable|array',
-            'body_part_affected.*'                          => 'in:head_neck,upper_extremities,lower_extremities,trunk_torso,multiple_sites,other_parts,na_ingestion',
+            'body_part_affected.*'                          => 'in:'.implode(',', $allowedClinical['body_part_groups']),
             'body_part_detail'                              => 'nullable|string|max:255',
             'animal_type'                                   => 'nullable|string|max:100',
             'animal_type_other'                             => 'nullable|required_if:animal_type,other|string|max:255',
@@ -65,16 +67,27 @@ class StoreVaccinationRecordRequest extends FormRequest
                 'required_unless:prophylaxis_administrations.*.status,not_administered',
                 'nullable',
                 'integer',
-                function ($attribute, $value, $fail) {
+                function ($attribute, $value, $fail) use ($clinicId) {
                     preg_match('/prophylaxis_administrations\.(\d+)\.inventory_units_used/', $attribute, $matches);
                     $index = $matches[1] ?? null;
+                    $isRigItem = false;
                     if ($index !== null) {
                         $itemStatus = $this->input("prophylaxis_administrations.{$index}.status");
                         if ($itemStatus === 'not_administered') {
                             return;
                         }
+                        $med = (string) ($this->input("prophylaxis_administrations.{$index}.medication") ?? '');
+                        $route = (string) ($this->input("prophylaxis_administrations.{$index}.route") ?? '');
+                        $knownRigBrands = \App\Services\ProphylaxisService::configuredRigBrands($clinicId ? (int) $clinicId : null);
+                        $isRigItem = $route === 'wound_infiltration'
+                            || \App\Services\ProphylaxisService::isRigBrand($med, $knownRigBrands)
+                            || \App\Services\ProphylaxisService::isHrigBrand($med);
                     }
-                    if ((int) $value !== 1) {
+                    if ($isRigItem) {
+                        if ((int) $value < 1 || (int) $value > 10) {
+                            $fail('The ' . $attribute . ' must be between 1 and 10 for RIG.');
+                        }
+                    } elseif ((int) $value !== 1) {
                         $fail('The ' . $attribute . ' must be 1.');
                     }
                 },

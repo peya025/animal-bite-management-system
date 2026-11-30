@@ -20,7 +20,10 @@ class NotificationListRequest extends FormRequest
     public function rules(): array
     {
         return [
-            'limit' => ['nullable', 'integer', 'min:1', 'max:200'],
+            'limit'    => ['nullable', 'integer', 'min:1', 'max:200'],
+            'offset'   => ['nullable', 'integer', 'min:0', 'max:5000'],
+            'page'     => ['nullable', 'integer', 'min:1', 'max:500'],
+            'per_page' => ['nullable', 'integer', 'min:1', 'max:100'],
         ];
     }
 }

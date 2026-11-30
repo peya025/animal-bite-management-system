@@ -143,8 +143,8 @@ export function isNotificationRelevantToUser(
     }
   }
 
-  // Category relevance: Registration staff does not manage clinical inventory or batch expiries
-  if (role === 'registration' && (notification.category === 'inventory' || notification.category === 'expiry')) {
+  // Inventory & expiry alerts are for Admin, Developer, Nurse (treatment), and Registration — NOT Doctor (triage)
+  if ((role === 'triage' || (role as string) === 'doctor') && (notification.category === 'inventory' || notification.category === 'expiry')) {
     return false;
   }
 

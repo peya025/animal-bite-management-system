@@ -26,15 +26,22 @@ class NotificationController extends Controller
             return response()->json(['message' => 'Unauthenticated.'], 401);
         }
 
-        $notifications = $this->notificationService->getNotificationsForUser(
-            $user,
-            (int) $request->input('limit', 50)
-        );
-        $unreadCount = $this->notificationService->getUnreadCountForUser($user);
+        $perPage = $request->filled('per_page') ? (int) $request->input('per_page') : null;
+        $page    = max(1, (int) $request->input('page', 1));
+        $limit   = $perPage ?? (int) $request->input('limit', 50);
+        $offset  = $request->filled('offset')
+            ? (int) $request->input('offset')
+            : ($perPage !== null ? ($page - 1) * $perPage : 0);
+
+        $notifications = $this->notificationService->getNotificationsForUser($user, $limit, $offset);
+        $unreadCount   = $this->notificationService->getUnreadCountForUser($user);
+        $totalCount    = $this->notificationService->getTotalCountForUser($user);
 
         return response()->json([
             'notifications' => $notifications,
             'unread_count'  => $unreadCount,
+            'total'         => $totalCount,
+            'has_more'      => ($offset + $notifications->count()) < $totalCount,
         ]);
     }
 

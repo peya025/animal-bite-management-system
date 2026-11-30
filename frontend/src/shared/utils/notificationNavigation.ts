@@ -33,6 +33,24 @@ export function resolveNotificationDestination(
     return `/vaccinations?${params.toString()}`;
   }
 
+  // 1b. Follow-Up Dose Due Today (Treatment / Nurse)
+  if (type === 'followup_due_today' || category === 'followup') {
+    const patientId = data.patient_id || (notification as any).patient_id;
+    const appointmentId = data.appointment_id || (notification as any).appointment_id || '';
+    const dose = data.dose_number ?? '';
+
+    if (userRole === 'registration') {
+      return patientId ? `/patients?patient_id=${patientId}` : '/patients';
+    }
+
+    const params = new URLSearchParams();
+    params.set('tab', 'today');
+    if (patientId) params.set('patient_id', String(patientId));
+    if (appointmentId) params.set('appointment_id', String(appointmentId));
+    if (dose !== '') params.set('dose', String(dose));
+    return `/vaccinations?${params.toString()}`;
+  }
+
   // 2. Appointment Scheduled / Confirmed
   if (
     type === 'appointment_event' ||
@@ -86,6 +104,7 @@ export function resolveNotificationDestination(
 
   // 4. New Stock Received
   if (type === 'inventory_stock_received' || type === 'stock_received') {
+    if (userRole === 'registration') return '/dashboard';
     const inventoryId = data.inventory_id || '';
     if (inventoryId) {
       return `/inventory?tab=stockcard&batchId=${inventoryId}`;
@@ -102,6 +121,7 @@ export function resolveNotificationDestination(
     if (userRole === 'admin' || userRole === 'developer') {
       return presetId ? `/inventory/types?presetId=${presetId}` : '/inventory/types';
     }
+    if (userRole === 'registration') return '/dashboard';
 
     // Treatment nurse gets inventory table filtered to the new vaccine name
     if (vaccineName) {
@@ -117,6 +137,7 @@ export function resolveNotificationDestination(
     type === 'low_stock' ||
     type === 'out_of_stock'
   ) {
+    if (userRole === 'registration') return '/dashboard';
     const vaccineName = data.vaccine_name || '';
     const isOut = type.includes('out_of_stock');
     const statusFilter = isOut ? 'depleted' : 'low-stock';
@@ -136,6 +157,7 @@ export function resolveNotificationDestination(
     type === 'near_expiry' ||
     category === 'expiry'
   ) {
+    if (userRole === 'registration') return '/dashboard';
     const inventoryId = data.inventory_id || '';
     if (inventoryId) {
       return `/inventory?tab=stockcard&batchId=${inventoryId}`;
@@ -152,6 +174,7 @@ export function resolveNotificationDestination(
     return `/bite-cases?tab=cases&animal_condition=${encodeURIComponent(String(cond))}`;
   }
   if (type === 'vial_shortfall_7d') {
+    if (userRole === 'registration') return '/dashboard';
     return '/inventory?tab=forecast';
   }
 

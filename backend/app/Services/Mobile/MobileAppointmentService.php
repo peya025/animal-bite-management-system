@@ -134,7 +134,7 @@ class MobileAppointmentService
         // 2. Option A Consultation Check: Block duplicate active/upcoming bite consultation
         if ($validated['appointment_type'] === 'consultation') {
             $existingConsultation = Appointment::where('patient_id', $patient->patient_id)
-                ->whereIn('status', ['scheduled', 'confirmed'])
+                ->whereIn('status', ['pending', 'scheduled', 'confirmed'])
                 ->where('appointment_type', 'consultation')
                 ->where(function ($q) {
                     $today = Carbon::today()->toDateString();
@@ -172,7 +172,7 @@ class MobileAppointmentService
             }
 
             $existingBooster = Appointment::where('patient_id', $patient->patient_id)
-                ->whereIn('status', ['scheduled', 'confirmed'])
+                ->whereIn('status', ['pending', 'scheduled', 'confirmed'])
                 ->where('appointment_type', 'booster')
                 ->where(function ($q) {
                     $today = Carbon::today()->toDateString();
@@ -201,7 +201,7 @@ class MobileAppointmentService
         // 4. Same-Day Conflict Check: No two active appointments on the same calendar day
         $targetDate = Carbon::parse($validated['scheduled_date'])->toDateString();
         $sameDayAppointment = Appointment::where('patient_id', $patient->patient_id)
-            ->whereIn('status', ['scheduled', 'confirmed'])
+            ->whereIn('status', ['pending', 'scheduled', 'confirmed'])
             ->where(function ($q) use ($targetDate) {
                 $q->whereDate('scheduled_date', $targetDate)
                   ->orWhereDate('appointment_date', $targetDate);
@@ -226,7 +226,7 @@ class MobileAppointmentService
         if ($validated['appointment_type'] === 'booster') {
             $day3Target = Carbon::parse($validated['scheduled_date'])->addDays(3)->toDateString();
             $sameDayDay3 = Appointment::where('patient_id', $patient->patient_id)
-                ->whereIn('status', ['scheduled', 'confirmed'])
+                ->whereIn('status', ['pending', 'scheduled', 'confirmed'])
                 ->where(function ($q) use ($day3Target) {
                     $q->whereDate('scheduled_date', $day3Target)
                       ->orWhereDate('appointment_date', $day3Target);
@@ -266,10 +266,10 @@ class MobileAppointmentService
                     ? trim(($validated['notes'] ?? '') . ' [BOOSTER RE-EXPOSURE: Day 0]')
                     : ($validated['notes'] ?? null),
                 'booked_by_account_id' => $account->id,
-                'status'               => 'scheduled',
+                'status'               => 'pending',
             ]);
 
-            AppointmentStatusChanged::dispatch(AppointmentStatusChanged::fromModel($appointment, 'created', (int) $account->id));
+            AppointmentStatusChanged::dispatch(AppointmentStatusChanged::fromModel($appointment, 'pending', (int) $account->id));
 
             if ($isBooster) {
                 $day3Date = Carbon::parse($validated['scheduled_date'])->addDays(3)->format('Y-m-d');
@@ -284,9 +284,9 @@ class MobileAppointmentService
                     'time_slot'            => $validated['time_slot'] ?? 'morning',
                     'notes'                => trim(($validated['notes'] ?? '') . ' [BOOSTER RE-EXPOSURE: Day 3 follow-up]'),
                     'booked_by_account_id' => $account->id,
-                    'status'               => 'scheduled',
+                    'status'               => 'pending',
                 ]);
-                AppointmentStatusChanged::dispatch(AppointmentStatusChanged::fromModel($day3Appt, 'created', (int) $account->id));
+                AppointmentStatusChanged::dispatch(AppointmentStatusChanged::fromModel($day3Appt, 'pending', (int) $account->id));
             }
 
             if ($appointment->appointment_type === 'consultation') {
@@ -314,8 +314,9 @@ class MobileAppointmentService
                 'patient_id'         => $patient->patient_id,
                 'patient_account_id' => $account->id,
                 'appointment_id'     => $appointment->appointment_id,
-                'type'               => 'booking_confirmation',
-                'message'            => "{$patient->name}'s {$readableType} appointment is scheduled starting on {$appointment->scheduled_date->format('F j, Y')}.",
+                'type'               => 'booking_pending',
+                'title'              => 'Booking Pending',
+                'message'            => "{$patient->name}'s {$readableType} booking for {$appointment->scheduled_date->format('F j, Y')} is pending confirmation from Registration.",
                 'status'             => 'pending',
                 'send_time'          => now(),
             ]);
@@ -344,7 +345,11 @@ class MobileAppointmentService
             ->with('patient')
             ->firstOrFail();
 
-        abort_unless($appointment->status === 'scheduled', 422, 'Only scheduled appointments can be cancelled.');
+        abort_unless(
+            in_array($appointment->status, ['pending', 'scheduled', 'confirmed'], true),
+            422,
+            'Only pending or confirmed appointments can be cancelled.'
+        );
 
         // Follow-up vaccination appointments (Day 3 to booster) cannot be cancelled online
         $isFollowUpOrBooster = ($appointment->dose_number !== null && $appointment->dose_number > 0)

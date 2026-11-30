@@ -161,14 +161,15 @@ class MobilePatientWorkflowTest extends TestCase
         $appointmentId = $response->json('appointment_id');
 
         $this->assertDatabaseHas('appointments', [
-            'patient_id'          => $patient->patient_id,
+            'patient_id'           => $patient->patient_id,
             'booked_by_account_id' => $account->id,
-            'appointment_type'    => 'vaccination',
+            'appointment_type'     => 'vaccination',
+            'status'               => 'pending',
         ]);
         $this->assertDatabaseHas('notifications', [
             'patient_id'         => $patient->patient_id,
             'patient_account_id' => $account->id,
-            'type'               => 'booking_confirmation',
+            'type'               => 'booking_pending',
         ]);
 
         $this->getJson('/api/mobile/notifications')
@@ -373,7 +374,13 @@ class MobilePatientWorkflowTest extends TestCase
 
         $this->assertDatabaseHas('appointments', [
             'appointment_id' => $appointmentId,
-            'status' => 'confirmed',
+            'status' => 'checked_in',
+        ]);
+        $this->assertDatabaseHas('notifications', [
+            'patient_id'         => $patient->patient_id,
+            'patient_account_id' => $account->id,
+            'appointment_id'     => $appointmentId,
+            'type'               => 'appointment_checked_in',
         ]);
         $this->assertDatabaseHas('bite_incident_intakes', [
             'intake_id' => $intakeId,
@@ -1003,6 +1010,63 @@ class MobilePatientWorkflowTest extends TestCase
             'patient_id'     => $p2->patient_id,
             'patient_number' => $p2->patient_number,
             'deleted_at'     => null,
+        ]);
+    }
+
+    public function test_registration_can_accept_future_mobile_booking_and_notify_patient(): void
+    {
+        $clinic  = Clinic::create(['name' => 'Accept Clinic']);
+        $account = $this->account();
+        $patient = Patient::create([
+            'clinic_id'            => $clinic->id,
+            'first_name'           => 'Future',
+            'last_name'            => 'Patient',
+            'gender'               => 'female',
+            'birthdate'            => '1995-05-10',
+            'contact_number'       => '09171234567',
+            'province'             => 'Misamis Oriental',
+            'address_municipality' => 'Cagayan de Oro',
+            'address_barangay'     => 'Carmen',
+            'registration_source'  => 'mobile',
+        ]);
+        $this->completeBookingProfile($patient);
+        $account->patients()->attach($patient, ['relationship' => 'self', 'status' => 'verified']);
+
+        $staff = $this->registrationStaff($clinic);
+
+        Sanctum::actingAs($account);
+        $futureDate = now()->addDays(5)->toDateString();
+
+        $bookRes = $this->postJson('/api/mobile/appointments', [
+            'patient_id'       => $patient->patient_id,
+            'appointment_type' => 'consultation',
+            'scheduled_date'   => $futureDate,
+            'intake'           => $this->intakePayload(),
+        ])->assertCreated();
+
+        $appointmentId = (int) $bookRes->json('appointment_id');
+
+        $this->assertDatabaseHas('appointments', [
+            'appointment_id' => $appointmentId,
+            'status'         => 'pending',
+        ]);
+
+        // Registration accepts the future booking
+        Sanctum::actingAs($staff);
+        $this->postJson("/api/appointments/{$appointmentId}/accept")
+            ->assertOk()
+            ->assertJsonPath('success', true)
+            ->assertJsonPath('appointment.status', 'confirmed');
+
+        $this->assertDatabaseHas('appointments', [
+            'appointment_id' => $appointmentId,
+            'status'         => 'confirmed',
+        ]);
+        $this->assertDatabaseHas('notifications', [
+            'patient_id'         => $patient->patient_id,
+            'patient_account_id' => $account->id,
+            'appointment_id'     => $appointmentId,
+            'type'               => 'booking_confirmation',
         ]);
     }
 }

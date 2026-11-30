@@ -65,11 +65,15 @@ class AppointmentSummary {
 
   /// Initial bite consultations (Day 0 before treatment begins) can be cancelled,
   /// but critical follow-up vaccination doses (Day 3 to booster) cannot.
-  bool get canCancel => status == 'scheduled' && !isFollowUpOrBooster;
+  bool get canCancel =>
+      ['pending', 'scheduled', 'confirmed'].contains(status) &&
+      !isFollowUpOrBooster;
 
   /// Returns true when this is an active scheduled follow-up vaccination appointment
   /// that cannot be cancelled by the patient in the mobile app.
-  bool get isNonCancellableFollowUp => status == 'scheduled' && isFollowUpOrBooster;
+  bool get isNonCancellableFollowUp =>
+      ['pending', 'scheduled', 'confirmed'].contains(status) &&
+      isFollowUpOrBooster;
 
   String get typeLabel {
     if (typeLabelOverride != null && typeLabelOverride!.isNotEmpty) {

@@ -22,7 +22,8 @@ import AddIcon from '@mui/icons-material/Add';
 import type { Patient } from '../types';
 
 export interface PatientRowActionsData {
-  primary: 'reassess' | 'checkin' | null;
+  primary: 'reassess' | 'accept' | 'checkin' | null;
+  pending_appointment_id?: number | null;
   check_in_blocked_reason: string | null;
   invite: 'send' | 'resend' | null;
   invite_disabled_reason: string | null;
@@ -37,13 +38,14 @@ export interface PatientRowActionsProps {
   secondaryClinical?: 'nurse_queue' | 'new_exposure' | null;
   canClinical?: boolean;
   canInvite?: boolean;
+  onAccept?: (patient: Patient, appointmentId: number) => void;
   onCheckIn: (patient: Patient) => void;
   onReassess: (patient: Patient) => void;
   onNurseCheckIn?: (patient: Patient) => void;
   onNewExposure?: (patient: Patient) => void;
   onInvite: (patient: Patient, mode: 'send' | 'resend') => void;
   onView: (patient: Patient) => void;
-  loadingAction?: 'checkin' | 'reassess' | 'nurse_queue' | 'invite' | null;
+  loadingAction?: 'accept' | 'checkin' | 'reassess' | 'nurse_queue' | 'invite' | null;
 }
 
 export const PatientRowActions: React.FC<PatientRowActionsProps> = ({
@@ -52,6 +54,7 @@ export const PatientRowActions: React.FC<PatientRowActionsProps> = ({
   secondaryClinical = null,
   canClinical = true,
   canInvite = true,
+  onAccept,
   onCheckIn,
   onReassess,
   onNurseCheckIn,
@@ -86,6 +89,7 @@ export const PatientRowActions: React.FC<PatientRowActionsProps> = ({
     onInvite(patient, mode);
   };
 
+  const isAcceptLoading = loadingAction === 'accept';
   const isCheckInLoading = loadingAction === 'checkin';
   const isReassessLoading = loadingAction === 'reassess';
   const isNurseLoading = loadingAction === 'nurse_queue';
@@ -93,6 +97,55 @@ export const PatientRowActions: React.FC<PatientRowActionsProps> = ({
 
   // ─── Slot 1: Clinical Action (130px) ──────────────────────────
   const renderSlot1 = () => {
+    if (
+      canClinical &&
+      effectiveActions.primary === 'accept' &&
+      effectiveActions.pending_appointment_id &&
+      onAccept
+    ) {
+      const pendingApptId = effectiveActions.pending_appointment_id;
+      return (
+        <Button
+          variant="contained"
+          size="small"
+          disabled={isAcceptLoading}
+          onClick={(e) => {
+            e.stopPropagation();
+            onAccept(patient, pendingApptId);
+          }}
+          startIcon={
+            isAcceptLoading ? (
+              <CircularProgress size={14} color="inherit" />
+            ) : (
+              <CheckIcon sx={{ fontSize: 16 }} />
+            )
+          }
+          sx={{
+            width: '130px',
+            height: '34px',
+            borderRadius: '9px',
+            fontSize: '12px',
+            fontWeight: 600,
+            backgroundColor: '#0284c7',
+            color: '#ffffff',
+            textTransform: 'none',
+            boxShadow: 'none',
+            '&:hover': {
+              backgroundColor: '#0369a1',
+              boxShadow: 'none',
+            },
+            '&.Mui-disabled': {
+              backgroundColor: '#0284c7',
+              opacity: 0.65,
+              color: '#ffffff',
+            },
+          }}
+        >
+          {isAcceptLoading ? 'Accepting…' : 'Accept'}
+        </Button>
+      );
+    }
+
     if (canClinical && effectiveActions.primary === 'checkin') {
       return (
         <Button

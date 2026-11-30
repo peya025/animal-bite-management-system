@@ -379,7 +379,7 @@ export default function PatientList() {
     try {
       const response = await api.post(`/appointments/${appointmentId}/accept`);
       showToast(response.data?.message || 'Appointment confirmed. Patient has been notified.', 'success');
-      fetchPatients(true);
+      fetchPatients();
     } catch (err: any) {
       showToast(err.response?.data?.message || 'Unable to accept this booking.', 'error');
     } finally {

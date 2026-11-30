@@ -134,7 +134,20 @@ class FcmNotificationPolicy
             return ['Security Alert', 'Your account password has been changed. Open the app if this was not you.'];
         }
         return match ($category) {
-            'appointment' => ['Appointment Confirmed', 'Your appointment has been confirmed. Open the app to view your details.'],
+            'appointment' => match ($title) {
+                'Booking Pending' => [
+                    'Booking Pending',
+                    'Your appointment booking is pending confirmation from Registration.',
+                ],
+                'Checked In' => [
+                    'Checked In',
+                    'You have been checked in at Registration. Please wait for your queue number to be called.',
+                ],
+                default => [
+                    'Appointment Confirmed',
+                    'Your appointment has been confirmed by Registration. Please wait for your scheduled date to check in.',
+                ],
+            },
             'appointment_cancelled' => ['Appointment Cancelled', 'Your appointment has been cancelled. Open the app for more information.'],
             'appointment_rescheduled' => ['Appointment Updated', 'Your appointment schedule has changed. Open the app to view your updated schedule.'],
             'digital_card' => ['Vaccination Card Updated', 'Your digital vaccination card has been updated. Open the app to view your record.'],

@@ -19,7 +19,12 @@ class AppointmentCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final isCancelled = appointment.status == 'cancelled';
-    final isScheduled = appointment.status == 'scheduled';
+    final isScheduled = const {
+      'pending',
+      'scheduled',
+      'confirmed',
+      'checked_in',
+    }.contains(appointment.status);
     final leadingBackground = isCancelled
         ? AppColors.errorLight
         : appointment.type == 'vaccination'

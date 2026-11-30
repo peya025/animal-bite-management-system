@@ -414,7 +414,9 @@ class PushNotificationService {
       case 'appointment_cancelled':
       case 'appointment_rescheduled':
       case 'booking':
+      case 'booking_pending':
       case 'booking_confirmation':
+      case 'appointment_checked_in':
       case 'booking_cancelled':
         return AppRoutes.appointments;
 

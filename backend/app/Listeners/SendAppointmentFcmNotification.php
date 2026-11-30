@@ -17,7 +17,7 @@ class SendAppointmentFcmNotification
         $action = $event->action;
 
         // Only process supported appointment notification actions
-        if (!in_array($action, ['confirmed', 'cancelled', 'rescheduled'], true)) {
+        if (!in_array($action, ['pending', 'confirmed', 'checked_in', 'cancelled', 'rescheduled'], true)) {
             return;
         }
 
@@ -50,9 +50,19 @@ class SendAppointmentFcmNotification
 
         // Explicit approved generic templates (zero PHI: no patient names, diagnosis, wound details)
         $notificationConfig = match ($action) {
+            'pending' => [
+                'title'    => 'Booking Pending',
+                'body'     => 'Your appointment booking is pending confirmation from Registration.',
+                'category' => 'appointment',
+            ],
             'confirmed' => [
                 'title'    => 'Appointment Confirmed',
-                'body'     => 'Your appointment has been confirmed. Open the app to view your details.',
+                'body'     => 'Your appointment has been confirmed by Registration. Please wait for your scheduled date to check in.',
+                'category' => 'appointment',
+            ],
+            'checked_in' => [
+                'title'    => 'Checked In',
+                'body'     => 'You have been checked in at Registration. Please wait for your queue number to be called.',
                 'category' => 'appointment',
             ],
             'cancelled' => [

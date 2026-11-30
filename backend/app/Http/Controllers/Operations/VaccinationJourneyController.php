@@ -86,6 +86,55 @@ class VaccinationJourneyController extends Controller
     }
 
     /**
+     * POST /api/appointments/{id}/test-sms-reminder
+     * Queue a safe, targeted SMS test reminder for a single appointment.
+     */
+    public function testSmsReminder(Request $request, int $id): JsonResponse
+    {
+        $request->validate([
+            'channel' => 'sometimes|in:sms',
+        ]);
+
+        $appointment = Appointment::where('clinic_id', $request->user()->clinic_id)->findOrFail($id);
+        $res = $this->reminderService->sendSmsTestReminder($appointment, $request->user()?->id);
+
+        if (isset($res['errors']['test_mode'])) {
+            return response()->json([
+                'message' => $res['errors']['test_mode'],
+                'delivery_state' => 'rejected',
+                'result' => $res,
+            ], 403);
+        }
+
+        $smsResult = $res['channel_results']['sms'] ?? [];
+        $smsStatus = (string) ($smsResult['status'] ?? 'skipped');
+        $reused = (bool) ($smsResult['reused'] ?? false);
+
+        if ($res['success']) {
+            $deliveryState = match ($smsStatus) {
+                'delivered' => 'delivered',
+                'accepted' => 'accepted',
+                'processing' => 'processing',
+                'simulated' => 'simulated',
+                default => 'queued',
+            };
+
+            $message = $reused
+                ? "SMS test reminder was already queued or processed for {$res['patient_name']}; duplicate dispatch was skipped. Delivery is not confirmed."
+                : "SMS test reminder queued for {$res['patient_name']}. The message has been queued for background delivery; delivery to the handset is not yet confirmed.";
+        } else {
+            $deliveryState = 'rejected';
+            $message = 'Failed to queue SMS test reminder: '.implode(', ', $res['errors'] ?? []);
+        }
+
+        return response()->json([
+            'message' => $message,
+            'delivery_state' => $deliveryState,
+            'result' => $res,
+        ], $res['success'] ? 200 : 422);
+    }
+
+    /**
      * POST /api/appointments/bulk-recall
      * Dispatch bulk recall alerts to all selected overdue appointments.
      */

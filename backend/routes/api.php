@@ -512,6 +512,10 @@ Route::middleware(['auth:sanctum', 'active.user'])->group(function () {
         Route::put('/appointments/{id}/messaging', [VaccinationJourneyController::class, 'updateMessagingSettings']);
     });
 
+    Route::post('/appointments/{id}/test-sms-reminder', [VaccinationJourneyController::class, 'testSmsReminder'])
+        ->whereNumber('id')
+        ->middleware(['role:admin', 'throttle:3,1']);
+
     Route::post('/v1/clinical/episodes/{id}/send-reminder', [EpisodeFollowupController::class, 'sendReminder'])
         ->whereNumber('id')
         ->middleware('role:admin,registration,triage,treatment,doctor,nurse,developer');

@@ -68,7 +68,16 @@ function StatusChip({ label, tone }: { label: string; tone: Tone }) {
     <Chip
       label={label}
       size="small"
-      sx={{ bgcolor: t.bg, color: t.fg, border: `1px solid ${t.bd}`, fontWeight: 500, fontSize: 13, height: 25 }}
+      sx={{
+        bgcolor: t.bg,
+        color: t.fg,
+        border: `1px solid ${t.bd}`,
+        fontWeight: 600,
+        fontSize: 12,
+        height: 24,
+        borderRadius: '999px',
+        '& .MuiChip-label': { px: 1.25 },
+      }}
     />
   );
 }
@@ -97,9 +106,44 @@ function Field({ label, value }: { label: string; value: ReactNode }) {
 function Notice({ tone, title, children }: { tone: Tone; title: string; children?: ReactNode }) {
   const t = TONE[tone];
   return (
-    <Box sx={{ p: 1.25, bgcolor: t.bg, border: `1px solid ${t.bd}`, borderRadius: 1.5 }}>
-      <Typography sx={{ fontSize: 12.5, fontWeight: 700, color: t.fg }}>{title}</Typography>
-      {children && <Typography sx={{ fontSize: 12, color: t.fg, mt: 0.25, opacity: 0.9 }}>{children}</Typography>}
+    <Box
+      sx={{
+        px: 2,
+        py: 1.75,
+        bgcolor: tone === 'gray' ? 'var(--bg-secondary, #f8fafc)' : t.bg,
+        border: `1px solid ${t.bd}`,
+        borderRadius: '12px',
+        display: 'flex',
+        alignItems: 'flex-start',
+        gap: 1.5,
+      }}
+    >
+      <Box
+        sx={{
+          width: 30,
+          height: 30,
+          borderRadius: '8px',
+          bgcolor: tone === 'gray' ? '#ffffff' : 'rgba(255,255,255,0.6)',
+          border: `1px solid ${t.bd}`,
+          display: 'flex',
+          alignItems: 'center',
+          justifyContent: 'center',
+          flexShrink: 0,
+          mt: 0.1,
+        }}
+      >
+        <Icon name="info" size={15} color={t.fg} />
+      </Box>
+      <Box sx={{ minWidth: 0 }}>
+        <Typography sx={{ fontSize: 13.5, fontWeight: 700, color: tone === 'gray' ? 'var(--text-h, #1e293b)' : t.fg }}>
+          {title}
+        </Typography>
+        {children && (
+          <Typography sx={{ fontSize: 12.5, color: t.fg, mt: 0.35, lineHeight: 1.5 }}>
+            {children}
+          </Typography>
+        )}
+      </Box>
     </Box>
   );
 }
@@ -207,12 +251,34 @@ export function PatientHistoryInlineView({
 
   return (
     <Box sx={{ p: { xs: 1.5, sm: 2.5 }, display: 'flex', flexDirection: 'column', gap: 2 }}>
-      <Box sx={{ p: { xs: 1.5, sm: 2 }, border: '1px solid var(--border-glow, #e2e8f0)', borderRadius: '20px', display: 'flex', flexDirection: 'column', gap: 2, bgcolor: 'var(--card-bg-solid, #ffffff)' }}>
+      <Box
+        sx={{
+          p: { xs: 1.75, sm: 2.25 },
+          border: '1px solid var(--border-glow, #e2e8f0)',
+          borderRadius: '16px',
+          display: 'flex',
+          flexDirection: 'column',
+          gap: 1.75,
+          bgcolor: 'var(--card-bg-solid, #ffffff)',
+          boxShadow: '0 1px 2px rgba(15, 23, 42, 0.04)',
+        }}
+      >
         <Box sx={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 1 }}>
-          <Typography component="h2" sx={{ fontWeight: 600, fontSize: 19, color: 'var(--text-h, #0f172a)' }}>
+          <Typography component="h2" sx={{ fontWeight: 700, fontSize: 17, letterSpacing: '-0.01em', color: 'var(--text-h, #0f172a)' }}>
             Patient Treatment History
           </Typography>
-          <Chip label={bite ? '1 Bite Case' : 'No Bite Case'} size="small" sx={{ fontWeight: 500, bgcolor: 'var(--card-bg, #f1f5f9)', color: 'var(--text-h, #0f172a)' }} />
+          <Chip
+            label={bite ? '1 Bite Case' : 'No Bite Case'}
+            size="small"
+            sx={{
+              fontWeight: 600,
+              fontSize: 12,
+              height: 24,
+              bgcolor: 'var(--card-bg, #f1f5f9)',
+              color: 'var(--text-h, #334155)',
+              border: '1px solid var(--border-glow, #e2e8f0)',
+            }}
+          />
         </Box>
 
         {/* ── Group 2: Doctor Treatment Assessments (One Record per Assessment) ── */}
@@ -679,22 +745,46 @@ export function PatientHistoryInlineView({
 
       {/* ── Dose Progress Strip (For Category II/III) ── */}
       {!isCategory1 && expectedDoses.length > 0 && (
-        <Box sx={{ display: 'flex', flexWrap: 'wrap', gap: 0.75, alignItems: 'center' }}>
-          <span style={{ fontSize: 11.5, fontWeight: 700, color: '#475569', textTransform: 'uppercase', marginRight: 4 }}>
-            PEP Progress:
-          </span>
-          {expectedDoses.map((n) => {
-            const appt = appointments.find((a) => Number(a.dose_number) === n);
-            const done = givenDoseNumbers.has(n);
-            const missed = !done && String(appt?.status || '').toLowerCase() === 'missed';
-            return (
-              <StatusChip
-                key={n}
-                tone={done ? 'green' : missed ? 'red' : appt ? 'blue' : 'gray'}
-                label={`${doseLabel(n)} · ${done ? 'Given' : missed ? 'Missed' : appt ? fmtDay(toDay(appt.appointment_date)) : 'Pending'}`}
-              />
-            );
-          })}
+        <Box
+          sx={{
+            display: 'flex',
+            flexWrap: 'wrap',
+            gap: 1,
+            alignItems: 'center',
+            justifyContent: 'space-between',
+            px: 2,
+            py: 1.25,
+            bgcolor: 'var(--card-bg-solid, #ffffff)',
+            border: '1px solid var(--border-glow, #e2e8f0)',
+            borderRadius: '14px',
+            boxShadow: '0 1px 2px rgba(15, 23, 42, 0.04)',
+          }}
+        >
+          <Typography
+            sx={{
+              fontSize: 11.5,
+              fontWeight: 700,
+              color: 'var(--text-m, #64748b)',
+              textTransform: 'uppercase',
+              letterSpacing: '0.05em',
+            }}
+          >
+            PEP Progress
+          </Typography>
+          <Box sx={{ display: 'flex', flexWrap: 'wrap', gap: 0.75, alignItems: 'center' }}>
+            {expectedDoses.map((n) => {
+              const appt = appointments.find((a) => Number(a.dose_number) === n);
+              const done = givenDoseNumbers.has(n);
+              const missed = !done && String(appt?.status || '').toLowerCase() === 'missed';
+              return (
+                <StatusChip
+                  key={n}
+                  tone={done ? 'green' : missed ? 'red' : appt ? 'blue' : 'gray'}
+                  label={`${doseLabel(n)} · ${done ? 'Given' : missed ? 'Missed' : appt ? fmtDay(toDay(appt.appointment_date)) : 'Pending'}`}
+                />
+              );
+            })}
+          </Box>
         </Box>
       )}
 
@@ -703,54 +793,55 @@ export function PatientHistoryInlineView({
         sx={{
           bgcolor: 'var(--card-bg-solid, #ffffff)',
           border: '1px solid var(--border-glow, #e2e8f0)',
-          borderLeft: '4px solid #64748b',
-          borderRadius: 2.5,
+          borderRadius: '16px',
           overflow: 'hidden',
+          boxShadow: '0 1px 2px rgba(15, 23, 42, 0.04)',
         }}
       >
         <Box
           {...clickableProps(() => toggle('form1', false))}
           aria-expanded={isOpen('form1', false)}
           sx={{
-            px: 2,
-            py: 1.5,
+            px: 2.25,
+            py: 1.75,
             display: 'flex',
             alignItems: 'center',
             justifyContent: 'space-between',
             gap: 1.5,
             cursor: 'pointer',
             userSelect: 'none',
+            transition: 'background-color 0.15s ease',
             '&:hover': { bgcolor: 'var(--card-bg, #f8fafc)' },
           }}
         >
           <Box sx={{ display: 'flex', alignItems: 'center', gap: 1.5, minWidth: 0 }}>
             <Box
               sx={{
-                width: 32,
-                height: 32,
-                borderRadius: '50%',
-                bgcolor: '#f1f5f9',
+                width: 36,
+                height: 36,
+                borderRadius: '10px',
+                bgcolor: 'var(--bg-secondary, #f8fafc)',
                 color: '#475569',
                 display: 'flex',
                 alignItems: 'center',
                 justifyContent: 'center',
                 flexShrink: 0,
-                border: '1px solid #cbd5e1',
+                border: '1px solid var(--border-glow, #e2e8f0)',
               }}
             >
-              <Icon name="reports" size={16} color="#475569" />
+              <Icon name="reports" size={17} color="#475569" />
             </Box>
             <Box sx={{ minWidth: 0 }}>
-              <Typography sx={{ fontWeight: 700, fontSize: 14, color: 'var(--text-h, #0f172a)' }}>
+              <Typography sx={{ fontWeight: 700, fontSize: 14.5, color: 'var(--text-h, #0f172a)', lineHeight: 1.3 }}>
                 Initial Animal Bite Exposure Baseline
               </Typography>
-              <Typography sx={{ fontSize: 12, color: 'var(--text-m, #64748b)' }}>
+              <Typography sx={{ fontSize: 12.5, color: 'var(--text-m, #64748b)', mt: 0.2 }}>
                 Exposure incident details recorded at intake · Exposure Category: {latestCategory ? `Category ${latestCategory}` : '—'}
               </Typography>
             </Box>
           </Box>
 
-          <Box sx={{ display: 'flex', alignItems: 'center', gap: 1 }}>
+          <Box sx={{ display: 'flex', alignItems: 'center', gap: 1, flexShrink: 0 }}>
             {bite && <StatusChip tone="gray" label={`Bite: ${fmtDay(toDay(bite.bite_date))}`} />}
             {latestCategory && (
               <StatusChip
@@ -845,54 +936,56 @@ export function PatientHistoryInlineView({
           sx={{
             bgcolor: 'var(--card-bg-solid, #ffffff)',
             border: '1px solid var(--border-glow, #e2e8f0)',
-            borderLeft: '4px solid #3b82f6',
-            borderRadius: 2.5,
+            borderRadius: '16px',
             overflow: 'hidden',
+            boxShadow: '0 1px 2px rgba(15, 23, 42, 0.04)',
           }}
         >
           <Box
             {...clickableProps(() => toggle('followups'))}
             aria-expanded={isOpen('followups')}
             sx={{
-              px: 2,
-              py: 1.5,
+              px: 2.25,
+              py: 1.75,
               display: 'flex',
               alignItems: 'center',
               justifyContent: 'space-between',
               gap: 1.5,
               cursor: 'pointer',
               userSelect: 'none',
+              transition: 'background-color 0.15s ease',
               '&:hover': { bgcolor: 'var(--card-bg, #f8fafc)' },
             }}
           >
-            <Box sx={{ display: 'flex', alignItems: 'center', gap: 1.5 }}>
+            <Box sx={{ display: 'flex', alignItems: 'center', gap: 1.5, minWidth: 0 }}>
               <Box
                 sx={{
-                  width: 32,
-                  height: 32,
-                  borderRadius: '50%',
-                  bgcolor: '#3b82f6',
-                  color: '#ffffff',
+                  width: 36,
+                  height: 36,
+                  borderRadius: '10px',
+                  bgcolor: '#ecfdf5',
+                  color: '#059669',
+                  border: '1px solid #a7f3d0',
                   display: 'flex',
                   alignItems: 'center',
                   justifyContent: 'center',
                   flexShrink: 0,
                 }}
               >
-                <Icon name="calendar" size={16} color="#ffffff" />
+                <Icon name="calendar" size={17} color="#059669" />
               </Box>
-              <Box>
-                <Typography sx={{ fontWeight: 700, fontSize: 14, color: 'var(--text-h, #0f172a)' }}>
+              <Box sx={{ minWidth: 0 }}>
+                <Typography sx={{ fontWeight: 700, fontSize: 14.5, color: 'var(--text-h, #0f172a)', lineHeight: 1.3 }}>
                   Follow-up Routine Vaccination Schedule ({upcomingAppointments.length} Remaining)
                 </Typography>
-                <Typography sx={{ fontSize: 12, color: 'var(--text-m, #64748b)' }}>
+                <Typography sx={{ fontSize: 12.5, color: 'var(--text-m, #64748b)', mt: 0.2 }}>
                   Upcoming post-exposure prophylaxis injection dates under approved doctor plan.
                 </Typography>
               </Box>
             </Box>
 
-            <Box sx={{ display: 'flex', alignItems: 'center', gap: 1 }}>
-              <StatusChip tone="blue" label={`${upcomingAppointments.length} Scheduled`} />
+            <Box sx={{ display: 'flex', alignItems: 'center', gap: 1, flexShrink: 0 }}>
+              <StatusChip tone="green" label={`${upcomingAppointments.length} Scheduled`} />
               <ToggleArrow open={isOpen('followups')} />
             </Box>
           </Box>

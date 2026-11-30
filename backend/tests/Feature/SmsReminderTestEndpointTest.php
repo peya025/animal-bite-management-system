@@ -706,4 +706,32 @@ class SmsReminderTestEndpointTest extends TestCase
         $this->assertSame('appointment_changed_or_message_expired', $message->fresh()->error_code);
         Http::assertNothingSent();
     }
+
+    public function test_messaging_test_recipients_normalizes_local_ph_mobile_numbers_for_sms(): void
+    {
+        [, $admin, , $appointment] = $this->createTestContext(dateOffsetDays: 0, contactNumber: '09171234567');
+        $this->actingAs($admin);
+
+        // Local PH format (0917 123 4567) mixed with an email entry in MESSAGING_TEST_RECIPIENTS
+        config([
+            'messaging.test_recipients' => ['staff@example.test', '0917 123 4567'],
+            'messaging.sms_test_recipients' => ['09171234567'],
+        ]);
+
+        $this->postJson("/api/appointments/{$appointment->appointment_id}/test-sms-reminder")
+            ->assertOk()
+            ->assertJsonPath('delivery_state', 'queued')
+            ->assertJsonPath('result.success', true);
+
+        // Non-matching email-only list still blocks SMS
+        [, $admin2, , $appointment2] = $this->createTestContext(dateOffsetDays: 0, contactNumber: '09171234567');
+        $this->actingAs($admin2);
+        config(['messaging.test_recipients' => ['staff@example.test']]);
+
+        $this->postJson("/api/appointments/{$appointment2->appointment_id}/test-sms-reminder")
+            ->assertUnprocessable()
+            ->assertJsonPath('result.errors.sms', 'recipient_not_allowlisted');
+
+        Http::assertNothingSent();
+    }
 }

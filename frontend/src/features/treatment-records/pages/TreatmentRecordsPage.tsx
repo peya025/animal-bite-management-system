@@ -103,114 +103,122 @@ function getActiveClinicInfo() {
   };
 }
 
-// ─── Print handler ────────────────────────────────────────────
+// ─── Print handler (Clinic Copy — Photo 1) ───────────────────
 function printRecord(rec: TreatmentRecord) {
-  const win = window.open('', '_blank', 'width=900,height=850');
+  const win = window.open('', '_blank', 'width=920,height=850');
   if (!win) return;
 
   const clinicInfo = getActiveClinicInfo();
   const userData = localStorage.getItem('userData');
   const printedBy = userData ? (JSON.parse(userData)?.name ?? '') : '';
 
-  const vaxRows = rec.vaccinations.map(v => `
-    <tr>
-      <td style="font-weight:600">${v.period}</td>
-      <td style="text-align:center">${v.period.startsWith('ERIG') || v.period === 'TT' || v.period === 'ATS' ? '' : `( ) ID &nbsp; ( ) ${v.period === 'Day 0' ? 'iM' : 'IM'}`}</td>
-      <td>${v.date}</td>
-      <td>${v.givenBy}</td>
-      <td>${v.signature}</td>
-    </tr>`).join('');
+  const vaxRows = rec.vaccinations.map(v => {
+    const isProph = v.period.startsWith('ERIG') || v.period === 'TT' || v.period === 'ATS';
+    const routeCell = isProph
+      ? ''
+      : `${v.route === 'ID' ? '(X)' : '( )'} ID &nbsp;&nbsp; ${v.route === 'IM' ? '(X)' : '( )'} IM`;
+    const periodLabel = v.period === 'ERIG'
+      ? `ERIG <span style="border-bottom:1px solid #000;display:inline-block;width:54px">&nbsp;</span> ml`
+      : v.period;
+    return `
+      <tr>
+        <td style="font-weight:600;text-align:left">${periodLabel}</td>
+        <td style="text-align:center;white-space:nowrap">${routeCell}</td>
+        <td>${v.date || ''}</td>
+        <td>${v.givenBy || ''}</td>
+        <td>${v.signature || ''}</td>
+      </tr>`;
+  }).join('');
 
   win.document.write(`<!DOCTYPE html><html><head>
-    <title>${clinicInfo.name} — Treatment Record</title>
+    <title>${clinicInfo.name} — Clinic Copy</title>
     <style>
-      *{box-sizing:border-box;margin:0;padding:0}
-      body{font-family:Arial,sans-serif;font-size:10pt;padding:20px 28px;color:#000;line-height:1.4}
-      .letterhead{display:flex;align-items:center;justify-content:space-between;gap:16px;margin-bottom:12px}
-      .letterhead .republic{font-size:8pt;letter-spacing:1px;text-transform:uppercase;color:#333;text-align:center}
-      .letterhead .clinic-title{font-size:12pt;text-transform:uppercase;font-weight:bold;letter-spacing:0.5px;text-align:center;margin:2px 0}
-      .letterhead .geo{font-size:8.5pt;color:#444;text-align:center}
-      .top{display:grid;grid-template-columns:1fr 1fr;gap:6px;margin-bottom:4px}
-      .fl{display:flex;align-items:baseline;gap:4px;margin-bottom:3px;font-size:9.5pt}
-      .fl .lbl{white-space:nowrap;font-weight:bold}
-      .fl .ln{flex:1;border-bottom:1px solid #000;min-width:60px}
-      .two{display:grid;grid-template-columns:1fr 1fr;gap:0 16px}
-      .sec{font-weight:bold;font-size:9.5pt;margin:10px 0 4px}
-      .cb{font-size:9pt;margin-left:8px;margin-bottom:2px}
-      .il{display:flex;gap:16px;flex-wrap:wrap;align-items:center;font-size:9.5pt;margin-bottom:3px}
-      table{width:100%;border-collapse:collapse;margin-top:10px;font-size:9pt}
-      th,td{border:1px solid #000;padding:3px 6px;text-align:center}
-      th{font-weight:bold;background:#f0f0f0}
-      .tbl-title{text-align:center;font-weight:bold;font-size:9pt;margin-bottom:2px}
-      .icd{font-size:8.5pt;text-align:right;margin-top:4px}
-      @media print{body{padding:12px 16px}@page{margin:1cm}}
+      *{box-sizing:border-box;margin:0;padding:0;-webkit-print-color-adjust:exact;print-color-adjust:exact}
+      @page{size:auto;margin:10mm 12mm}
+      body{font-family:Arial,Helvetica,sans-serif;font-size:9pt;padding:18px 24px;color:#000;background:#fff;line-height:1.35;width:100%;max-width:190mm;margin:0 auto}
+      .clinic-title{text-align:center;font-size:12pt;font-weight:800;text-transform:uppercase;letter-spacing:0.4px;margin-bottom:12px}
+      .top{display:grid;grid-template-columns:1.15fr 0.85fr;gap:4px 16px;margin-bottom:3px}
+      .fl{display:flex;align-items:baseline;gap:4px;margin-bottom:3px;font-size:9pt}
+      .fl .lbl{white-space:nowrap;font-weight:700}
+      .fl .ln{flex:1;border-bottom:1px solid #000;min-width:45px;padding:0 4px}
+      .two{display:grid;grid-template-columns:1.15fr 1fr;gap:0 16px;margin-top:8px}
+      .sec{font-weight:700;font-size:9pt;margin-bottom:2px}
+      .cb{font-size:8.8pt;margin-bottom:2px}
+      .il{display:flex;gap:12px;flex-wrap:wrap;align-items:baseline;font-size:9pt;margin-bottom:3px}
+      .bottom-wrap{display:flex;align-items:center;gap:14px;margin-top:10px}
+      table{width:100%;border-collapse:collapse;border:1.5px solid #000;font-size:8.5pt}
+      th,td{border:1px solid #000;padding:3px 5px;text-align:center}
+      th{font-weight:700;background:#fff}
+      tr{break-inside:avoid;page-break-inside:avoid}
+      .icd-box{width:110px;text-align:center;flex-shrink:0}
+      .icd-box .icd-lbl{font-weight:700;font-size:9pt;margin-bottom:8px}
+      .icd-box .icd-val{border-bottom:1.5px solid #000;min-height:18px;font-size:9pt}
+      @media print{body{padding:0}}
     </style>
   </head><body>
-    <div class="letterhead">
-      ${clinicInfo.leftLogoUrl ? `<img src="${clinicInfo.leftLogoUrl}" alt="Left Seal" style="width:60px;height:60px;object-fit:contain;flex-shrink:0;" />` : `<div style="width:60px;height:60px;flex-shrink:0;"></div>`}
-      <div style="flex:1;text-align:center;padding:0 8px;">
-        <div class="republic">Republic of the Philippines • Department of Health</div>
-        <div class="clinic-title">${clinicInfo.name}</div>
-        <div class="geo">${[clinicInfo.municipality, clinicInfo.province].filter(Boolean).join(', ')}${clinicInfo.contactNumber ? ` • Tel: ${clinicInfo.contactNumber}` : ''}</div>
-      </div>
-      ${clinicInfo.rightLogoUrl ? `<img src="${clinicInfo.rightLogoUrl}" alt="Right Seal" style="width:60px;height:60px;object-fit:contain;flex-shrink:0;" />` : `<div style="width:60px;height:60px;flex-shrink:0;"></div>`}
-    </div>
+    <div class="clinic-title">${clinicInfo.name}</div>
     <div class="top">
       <div>
-        <div class="fl"><span class="lbl">Date:</span><span class="ln">${rec.date}</span></div>
-        <div class="fl"><span class="lbl">DOH Accreditation No:</span><span class="ln" style="font-weight:bold">${clinicInfo.dohAccreditation}</span></div>
-        <div class="fl"><span class="lbl">PhilHealth Accreditation Number:</span><span class="ln" style="font-weight:bold">${clinicInfo.philhealthAccreditation}</span></div>
-        <div class="fl"><span class="lbl">PhilHealth Identification Number (PIN):</span><span class="ln">${rec.philhealthPin}</span></div>
+        <div class="fl"><span class="lbl">Date:</span><span class="ln">${rec.date || ''}</span></div>
+        <div class="fl"><span class="lbl">DOH Accreditation No:</span><span class="ln" style="font-weight:700">${clinicInfo.dohAccreditation}</span></div>
+        <div class="fl"><span class="lbl">Philhealth Accreditation Number:</span><span class="ln" style="font-weight:700">${clinicInfo.philhealthAccreditation}</span></div>
+        <div class="fl"><span class="lbl">Philhealth Identification Number (PIN):</span><span class="ln">${rec.philhealthPin || ''}</span></div>
       </div>
       <div>
-        <div class="fl"><span class="lbl">Registry No:</span><span class="ln">${rec.registryNo}</span></div>
-        <div class="fl"><span class="lbl">Hospital No:</span><span class="ln">${rec.hospitalNo}</span></div>
-        <div class="fl"><span class="lbl">Referred by:</span><span class="ln">${rec.referredBy}</span></div>
-        <div class="il">
-          <span>${rec.philhealthType === 'member' ? '[X]' : '( )'} Member</span>
-          <span>${rec.philhealthType === 'dependent' ? '[X]' : '( )'} Dependent</span>
+        <div class="fl"><span class="lbl">Registry No:</span><span class="ln">${rec.registryNo || ''}</span></div>
+        <div class="fl"><span class="lbl">Hospital No:</span><span class="ln">${rec.hospitalNo || ''}</span></div>
+        <div class="fl"><span class="lbl">Referred by:</span><span class="ln">${rec.referredBy || ''}</span></div>
+        <div class="il" style="margin-top:2px">
+          <span>${rec.philhealthType === 'member' ? '(X)' : '( )'} Member</span>
+          <span>${rec.philhealthType === 'dependent' ? '(X)' : '( )'} Dependent</span>
         </div>
       </div>
     </div>
-    <div class="fl"><span class="lbl">Patient Name:</span><span class="ln">${rec.patientName}</span><span class="lbl" style="margin-left:12px">Age:</span><span class="ln" style="max-width:50px">${rec.age}</span><span class="lbl" style="margin-left:8px">Date of Birth:</span><span class="ln">${rec.dateOfBirth}</span></div>
-    <div class="fl"><span class="lbl">Address:</span><span class="ln">${rec.address}</span><span style="margin-left:12px">Sex: ${rec.sex === 'male' ? '[X]' : '( )'} Male &nbsp; ${rec.sex === 'female' ? '[X]' : '( )'} Female</span></div>
+    <div class="fl"><span class="lbl">Patient Name:</span><span class="ln">${rec.patientName || ''}</span><span class="lbl" style="margin-left:10px">Age:</span><span class="ln" style="max-width:48px;text-align:center">${rec.age || ''}</span><span class="lbl" style="margin-left:8px">Date of Birth:</span><span class="ln" style="max-width:110px">${rec.dateOfBirth || ''}</span></div>
+    <div class="fl"><span class="lbl">Address:</span><span class="ln">${rec.address || ''}</span><span style="margin-left:10px;white-space:nowrap"><strong>Sex:</strong> ${rec.sex === 'male' ? '(X)' : '( )'} Male &nbsp; ${rec.sex === 'female' ? '(X)' : '( )'} Female</span></div>
     <div class="il">
-      <span class="lbl">Exposure:</span>
-      <span>${rec.exposure === 'I' ? '[X]' : '( )'} I</span>
-      <span>${rec.exposure === 'II' ? '[X]' : '( )'} II</span>
-      <span>${rec.exposure === 'III' ? '[X]' : '( )'} III</span>
-      <span class="lbl" style="margin-left:8px">Date of Exposure:</span><span class="ln" style="min-width:80px">${rec.dateOfExposure}</span>
-      <span class="lbl" style="margin-left:8px">Date Treatment Started:</span><span class="ln" style="min-width:80px">${rec.dateTreatmentStarted}</span>
+      <span><strong>Exposure:</strong> &nbsp;${rec.exposure === 'I' ? '(X)' : '( )'} I &nbsp;&nbsp;${rec.exposure === 'II' ? '(X)' : '( )'} II &nbsp;&nbsp;${rec.exposure === 'III' ? '(X)' : '( )'} III</span>
+      <span class="lbl" style="margin-left:6px">Date of Exposure:</span><span class="ln" style="min-width:80px">${rec.dateOfExposure || ''}</span>
+      <span class="lbl" style="margin-left:6px">Date Treatment Started:</span><span class="ln" style="min-width:80px">${rec.dateTreatmentStarted || ''}</span>
     </div>
-    <div class="fl"><span class="lbl">Place of Exposure:</span><span class="ln">${rec.placeOfExposure}</span></div>
-    <div class="two" style="margin-top:10px">
+    <div class="fl"><span class="lbl">Place of Exposure:</span><span class="ln">${rec.placeOfExposure || ''}</span></div>
+    <div class="two">
       <div>
         <div class="sec">1. Mode of Animal Exposure</div>
-        <div class="cb">${rec.modeNibbling ? '[X]' : '( )'} Nibbling/Licking of uncovered skin</div>
-        <div class="cb">${rec.modeNibblingWounded ? '[X]' : '( )'} Nibbling/Licking of wounded/broken skin</div>
-        <div class="cb">${rec.modeScratch ? '[X]' : '( )'} Scratch / Abrasion</div>
-        <div class="cb">${rec.modeTransdermal ? '[X]' : '( )'} Transdermal Bite</div>
-        <div class="cb">${rec.modeIngestion ? '[X]' : '( )'} Handling / Ingestion of raw infected meat</div>
-        <div class="il" style="margin-top:4px"><span class="lbl">4. Past History of animal bite:</span><span>${rec.pastHistoryYes ? '[X]' : '( )'} Yes</span><span>${!rec.pastHistoryYes ? '[X]' : '( )'} No</span></div>
+        <div class="cb">${rec.modeNibbling ? '(X)' : '( )'} Nibbling/Licking of uncovered skin</div>
+        <div class="cb">${rec.modeNibblingWounded ? '(X)' : '( )'} Nibbling/Licking of wounded/broken skin</div>
+        <div class="cb">${rec.modeScratch ? '(X)' : '( )'} Scratch / Abrasion</div>
+        <div class="cb">${rec.modeTransdermal ? '(X)' : '( )'} Transdermal Bite</div>
+        <div class="cb">${rec.modeIngestion ? '(X)' : '( )'} Handling / Ingestion of raw infected meat</div>
+        <div class="il" style="margin-top:4px"><span class="lbl">4. Past History of animal bite:</span><span>${rec.pastHistoryYes ? '(X)' : '( )'} Yes</span><span>${!rec.pastHistoryYes ? '(X)' : '( )'} No</span></div>
       </div>
       <div>
         <div class="sec">2. Body Part Affected Exposed</div>
-        <div class="cb">${rec.bodyHeadNeck ? '[X]' : '( )'} Head and/or neck</div>
-        <div class="cb">${rec.bodyOther ? '[X]' : '( )'} other parts of the body</div>
-        <div class="cb">${rec.bodyNA ? '[X]' : '( )'} N / A if Ingestion mode</div>
-        <div class="il" style="margin-top:6px"><span class="lbl">3. Type of Animal</span><span>${rec.animalDog ? '[X]' : '( )'} Dog</span><span>( ) Others: ${rec.animalOther}</span></div>
-        <div class="fl" style="margin-top:3px"><span>If yes, specify dates:</span><span class="ln">${rec.pastHistorySpecify}</span></div>
-        <div class="il"><span>Was PEP Immunization completed:</span><span>${rec.pepCompleted === 'yes' ? '[X]' : '( )'} Yes ${rec.pepCompleted === 'no' ? '[X]' : '( )'} No</span></div>
+        <div class="cb">${rec.bodyHeadNeck ? '(X)' : '( )'} Head and/or neck</div>
+        <div class="cb">${rec.bodyOther ? '(X)' : '( )'} other parts of the body</div>
+        <div class="cb">${rec.bodyNA ? '(X)' : '( )'} N / A if Ingestion mode</div>
+        <div class="il" style="margin-top:6px"><span class="lbl">3. Type of Animal</span><span>${rec.animalDog ? '(X)' : '( )'} Dog</span><span>${rec.animalOther ? '(X)' : '( )'} Others: <span style="border-bottom:1px solid #000;display:inline-block;min-width:65px">${rec.animalOther || '&nbsp;'}</span></span></div>
+        <div class="fl" style="margin-top:3px"><span>If yes, specify dates:</span><span class="ln">${rec.pastHistorySpecify || ''}</span></div>
+        <div class="il"><span>Was PEP Immunization completed:</span><span>${rec.pepCompleted === 'yes' ? '(X)' : '( )'} Yes &nbsp; ${rec.pepCompleted === 'no' ? '(X)' : '( )'} No</span></div>
       </div>
     </div>
-    <div class="tbl-title" style="margin-top:14px">Period Exposure Vaccination Record</div>
-    <table>
-      <thead><tr><th style="width:15%">Period</th><th style="width:22%">Adm Route</th><th style="width:22%">Date</th><th style="width:22%">Given by</th><th style="width:19%">Signature</th></tr></thead>
-      <tbody>${vaxRows}</tbody>
-    </table>
-    <div class="icd">ICD 10 Code: ${rec.icd10 || '_______________'}</div>
-    <div style="margin-top:24px;padding-top:8px;border-top:1px solid #000;display:flex;justify-content:space-between;font-size:8pt;color:#555">
-      <span>${clinicInfo.name}</span>
+    <div class="bottom-wrap">
+      <div style="flex:1">
+        <table>
+          <thead>
+            <tr><th colspan="5" style="text-align:center">Period Exposure Vaccination Record</th></tr>
+            <tr><th style="width:20%;text-align:left">Period</th><th style="width:24%">Adm Route</th><th style="width:19%">Date</th><th style="width:19%">Given by</th><th style="width:18%">Signature</th></tr>
+          </thead>
+          <tbody>${vaxRows}</tbody>
+        </table>
+      </div>
+      <div class="icd-box">
+        <div class="icd-lbl">ICD 10 Code</div>
+        <div class="icd-val">${rec.icd10 || '&nbsp;'}</div>
+      </div>
+    </div>
+    <div style="margin-top:16px;padding-top:6px;border-top:1px solid #000;display:flex;justify-content:space-between;font-size:7.5pt;color:#444">
+      <span>Clinic Copy — ${clinicInfo.name}</span>
       <span>Printed by: ${printedBy} | ${new Date().toLocaleString()}</span>
     </div>
   </body></html>`);
@@ -218,94 +226,96 @@ function printRecord(rec: TreatmentRecord) {
   void printWhenReady(win, true);
 }
 
-// ─── Patient Copy Print handler ───────────────────────────────
+// ─── Patient Copy Print handler (Photo 2) ─────────────────────
 function printPatientCopy(rec: TreatmentRecord) {
   const win = window.open('', '_blank', 'width=700,height=900');
   if (!win) return;
 
   const clinicInfo = getActiveClinicInfo();
+  const primaryDoses = rec.vaccinations.filter(v => ['Day 0', 'Day 3', 'Day 7', 'Day 28'].includes(v.period));
+  const firstRoute = primaryDoses.find(v => v.route)?.route || '';
+  const erigRow = rec.vaccinations.find(v => v.period === 'ERIG');
+  const ttRow = rec.vaccinations.find(v => v.period === 'TT');
+  const atsRow = rec.vaccinations.find(v => v.period === 'ATS');
+  const givenCount = primaryDoses.filter(v => Boolean(v.date)).length;
+  const isBite = Boolean(rec.modeTransdermal || rec.modeScratch);
+  const isNoneBite = Boolean(!isBite && (rec.modeNibbling || rec.modeNibblingWounded || rec.modeIngestion));
+  const biteSite = rec.bodyHeadNeck ? 'Head and/or neck' : rec.bodyOther ? 'Other parts of the body' : '';
+  const medGiven = [
+    erigRow?.date ? 'ERIG' : '',
+    ttRow?.date ? 'TT' : '',
+    atsRow?.date ? 'ATS' : '',
+  ].filter(Boolean).join(', ');
 
-  // Only Day 0-28 for the patient copy table
-  const doseRows = rec.vaccinations
-    .filter(v => ['Day 0','Day 3','Day 7','Day 28'].includes(v.period))
-    .map(v => `
-      <tr>
-        <td style="font-weight:600;text-align:center">${v.period}</td>
-        <td>${v.signature}</td>
+  const doseRows = primaryDoses.map(v => `
+      <tr style="height:20px">
+        <td style="font-weight:700;text-align:center;white-space:nowrap">${v.period}</td>
+        <td style="text-align:center">${v.signature || v.givenBy || ''}</td>
         <td></td>
-        <td>${v.date}</td>
+        <td>${v.date || ''}</td>
       </tr>`).join('');
 
   win.document.write(`<!DOCTYPE html><html><head>
     <title>Patient Copy — Treatment Record</title>
     <style>
-      *{box-sizing:border-box;margin:0;padding:0}
-      body{font-family:Arial,Helvetica,sans-serif;font-size:10pt;padding:24px 28px;color:#000;line-height:1.45}
-      .header-box{border:2px solid #000;padding:10px 14px;text-align:center;margin-bottom:16px;display:flex;align-items:center;justify-content:space-between;gap:12px}
-      .header-box h2{font-size:12.5pt;font-weight:900;text-transform:uppercase;letter-spacing:0.5px;margin-bottom:3px}
-      .header-box p{font-size:9pt;font-weight:700;text-transform:uppercase;font-style:italic}
-      h3{text-align:center;font-size:12pt;font-weight:700;text-decoration:underline;text-transform:uppercase;margin-bottom:14px;letter-spacing:0.5px}
-      .fl{display:flex;align-items:baseline;gap:4px;margin-bottom:4px;font-size:10pt}
-      .fl .lbl{font-weight:600;white-space:nowrap}
-      .fl .ln{flex:1;border-bottom:1px solid #000;min-width:50px}
-      .sec{font-weight:700;font-size:10pt;text-transform:uppercase;margin:12px 0 5px}
-      .row{margin-bottom:4px;font-size:10pt}
-      table{width:100%;border-collapse:collapse;margin:10px 0;font-size:10pt}
-      th,td{border:1px solid #000;padding:4px 8px;text-align:left}
-      th{font-weight:700;background:#f0f0f0;text-align:center}
-      .line-field{border-bottom:1px solid #000;display:inline-block;min-width:80px}
-      @media print{body{padding:14px 16px}@page{margin:0.8cm}}
+      *{box-sizing:border-box;margin:0;padding:0;-webkit-print-color-adjust:exact;print-color-adjust:exact}
+      @page{size:auto;margin:7mm 8mm}
+      body{font-family:Arial,Helvetica,sans-serif;font-size:8.8pt;padding:12px 16px;color:#000;background:#fff;line-height:1.32;width:100%;max-width:160mm;margin:0 auto}
+      .header-box{border:1.5px solid #000;padding:6px 10px;text-align:center;margin-bottom:8px}
+      .header-box h2{font-size:11.5pt;font-weight:800;text-transform:uppercase;letter-spacing:0.4px;margin-bottom:1px}
+      .header-box p{font-size:9.5pt;font-weight:700;text-transform:uppercase;font-style:italic}
+      h3{text-align:center;font-size:11pt;font-weight:800;font-style:italic;text-transform:uppercase;margin-bottom:8px;letter-spacing:0.4px}
+      .fl{display:flex;align-items:baseline;gap:4px;margin-bottom:3px}
+      .fl .lbl{white-space:nowrap}
+      .fl .ln{flex:1;border-bottom:1px solid #000;min-width:0;padding:0 4px;font-weight:600}
+      .sec{font-weight:700;font-size:9.5pt;text-transform:uppercase;margin:8px 0 3px;break-after:avoid;page-break-after:avoid}
+      .row{margin-bottom:3px}
+      table{width:100%;border-collapse:collapse;border:1.5px solid #000;margin:4px 0 8px;font-size:8.5pt;table-layout:fixed}
+      th,td{border:1px solid #000;padding:2.5px 4px;text-align:left}
+      th{font-weight:700;background:#fff;text-align:center}
+      tr{break-inside:avoid;page-break-inside:avoid}
+      @media print{body{padding:0;font-size:clamp(7.5pt,1.85vw,9.2pt);line-height:1.28}}
     </style>
   </head><body>
     <div class="header-box">
-      ${clinicInfo.leftLogoUrl ? `<img src="${clinicInfo.leftLogoUrl}" alt="Left Seal" style="width:52px;height:52px;object-fit:contain;flex-shrink:0;" />` : `<div style="width:52px;height:52px;flex-shrink:0;"></div>`}
-      <div style="flex:1;text-align:center;">
-        <h2>${clinicInfo.name}</h2>
-        <p>${[clinicInfo.municipality, clinicInfo.province].filter(Boolean).join(' ')}</p>
-      </div>
-      ${clinicInfo.rightLogoUrl ? `<img src="${clinicInfo.rightLogoUrl}" alt="Right Seal" style="width:52px;height:52px;object-fit:contain;flex-shrink:0;" />` : `<div style="width:52px;height:52px;flex-shrink:0;"></div>`}
+      <h2>${clinicInfo.name}</h2>
+      <p>${[clinicInfo.municipality, clinicInfo.province].filter(Boolean).join(' ')}</p>
     </div>
-    <h3>Treatment Record</h3>
+    <h3>TREATMENT RECORD</h3>
 
+    <div class="fl"><span class="lbl">Registration No.</span><span class="ln" style="white-space:nowrap">${rec.registryNo || ''}</span><span class="lbl" style="margin-left:4px">Date Registered</span><span class="ln" style="white-space:nowrap">${rec.date || ''}</span></div>
+    <div class="fl"><span class="lbl">Name:</span><span class="ln">${rec.patientName || ''}</span><span class="lbl" style="margin-left:4px">Age:</span><span class="ln" style="flex:0 0 36px;text-align:center">${rec.age || ''}</span></div>
+    <div class="fl"><span class="lbl">Address:</span><span class="ln">${rec.address || ''}</span><span style="margin-left:4px;white-space:nowrap">Sex: ${rec.sex === 'male' ? '(X)' : '( )'} M ${rec.sex === 'female' ? '(X)' : '( )'} F</span></div>
+    <div class="fl"><span class="lbl">Contact Number:</span><span class="ln" style="max-width:60%"></span></div>
 
-    <div class="fl"><span class="lbl">Registration No.</span><span class="ln">${rec.registryNo}</span><span class="lbl" style="margin-left:12px">Date Registered</span><span class="ln">${rec.date}</span></div>
-    <div class="fl"><span class="lbl">Name:</span><span class="ln">${rec.patientName}</span><span class="lbl" style="margin-left:12px">Age:</span><span class="ln" style="max-width:50px">${rec.age}</span></div>
-    <div class="fl"><span class="lbl">Address:</span><span class="ln">${rec.address}</span><span style="margin-left:12px;white-space:nowrap">Sex: ${rec.sex === 'male' ? '[X]' : '( )'} M ${rec.sex === 'female' ? '[X]' : '( )'} F</span></div>
-    <div class="fl"><span class="lbl">Contact Number:</span><span class="ln"></span></div>
+    <div class="sec">HISTORY OF EXPOSURE</div>
+    <div class="fl"><span class="lbl">Date:</span><span class="ln" style="flex:0 1 32%;white-space:nowrap">${rec.dateOfExposure || ''}</span><span class="lbl" style="margin-left:4px">Place:</span><span class="ln">${rec.placeOfExposure || ''}</span></div>
+    <div class="fl"><span class="lbl">Type: ${isBite ? '(X)' : '( )'} Bite ${isNoneBite ? '(X)' : '( )'} None &nbsp;Bite Site:</span><span class="ln">${biteSite}</span></div>
+    <div class="row">Source of Exposure: &nbsp;${rec.exposure === 'I' ? '(X)' : '( )'} 1 &nbsp;${rec.exposure === 'II' ? '(X)' : '( )'} 2 &nbsp;${rec.exposure === 'III' ? '(X)' : '( )'} 3</div>
+    <div class="row">Washing of Site: &nbsp;( ) Yes &nbsp;( ) No</div>
+    <div class="fl"><span class="lbl">RIG date given:</span><span class="ln" style="flex:0 1 30%;white-space:nowrap">${erigRow?.date || ''}</span><span class="lbl">at</span><span class="ln">${erigRow?.date ? clinicInfo.name : ''}</span></div>
 
-    <div class="sec">History of Exposure</div>
-    <div class="row"><span style="font-weight:600">Date:</span> <span class="line-field">${rec.dateOfExposure}</span> &nbsp;&nbsp; <span style="font-weight:600">Place:</span> <span class="line-field" style="min-width:140px">${rec.placeOfExposure}</span></div>
-    <div class="row"><span style="font-weight:600">Type:</span> ${rec.modeTransdermal || rec.modeScratch || rec.modeNibbling ? '[X]' : '( )'} Bite &nbsp; ( ) None &nbsp; <span style="font-weight:600">Bite Site:</span> <span class="line-field" style="min-width:120px">${rec.bodyHeadNeck ? 'Head/Neck' : rec.bodyOther ? 'Other parts' : ''}</span></div>
-    <div class="row"><span style="font-weight:600">Source of Exposure:</span> ${rec.exposure === 'I' ? '[X]' : '( )'} 1 &nbsp; ${rec.exposure === 'II' ? '[X]' : '( )'} 2 &nbsp; ${rec.exposure === 'III' ? '[X]' : '( )'} 3</div>
-    <div class="row"><span style="font-weight:600">Washing of Site:</span> ( ) Yes &nbsp; ( ) No</div>
-    <div class="fl" style="margin-top:4px"><span class="lbl">RIG date given:</span><span class="ln" style="max-width:100px"></span><span style="margin:0 8px">at</span><span class="ln"></span></div>
-
-    <div class="sec">Post Exposure Immunization</div>
+    <div class="sec">POST EXPOSURE IMMUNIZATION</div>
     <table>
       <thead>
         <tr>
-          <th style="width:15%">DOSE</th>
-          <th style="width:25%">SIGNATURE</th>
-          <th style="width:30%">COST RECOVERY</th>
+          <th style="width:18%;white-space:nowrap">DOSE</th>
+          <th style="width:24%">SIGNATURE</th>
+          <th style="width:28%">COST RECOVERY</th>
           <th style="width:30%">REMARKS</th>
         </tr>
       </thead>
       <tbody>${doseRows}</tbody>
     </table>
 
-    <div class="row"><span style="font-weight:600">Route:</span> ( ) ID &nbsp; ( ) IM</div>
-    <div class="row"><span style="font-weight:600">Vaccine: Brand Name:</span> ( ) Verorab &nbsp; ( ) Speeda &nbsp; ( ) Vaxirab</div>
-    <div class="row" style="margin-left:16px"><span style="font-weight:600">Generic Name</span> ( ) PVRV &nbsp; ( ) PCEC</div>
-    <div class="fl" style="margin-top:4px"><span class="lbl">Batch / Lot No.</span><span class="ln"></span><span class="lbl" style="margin-left:12px">Expiration Date:</span><span class="ln"></span></div>
-    <div class="row"><span style="font-weight:600">Outcome of vaccination:</span> ( ) Complete &nbsp; ( ) Incomplete</div>
-    <div class="fl"><span class="lbl">TT Vaccination Status:</span><span class="ln"></span></div>
-    <div class="fl"><span class="lbl">Medication Given:</span><span class="ln"></span></div>
+    <div class="row">Route : &nbsp;${firstRoute === 'ID' ? '(X)' : '( )'} ID &nbsp;${firstRoute === 'IM' ? '(X)' : '( )'} IM</div>
+    <div class="row">Vaccine: Brand Name: &nbsp;( ) Verorab &nbsp;( ) Speeda &nbsp;( ) Vaxirab</div>
+    <div class="row" style="padding-left:44px">Generic Name &nbsp;( ) PVRV &nbsp;( ) PCEC</div>
+    <div class="fl"><span class="lbl">Batch/ Lot No.</span><span class="ln"></span><span class="lbl" style="margin-left:4px">Expiration Date:</span><span class="ln"></span></div>
+    <div class="row">Outcome of vaccination: &nbsp;${rec.pepCompleted === 'yes' || givenCount >= 3 ? '(X)' : '( )'} Complete &nbsp;${rec.pepCompleted === 'no' || (givenCount > 0 && givenCount < 3) ? '(X)' : '( )'} Incomplete</div>
+    <div class="fl"><span class="lbl">TT Vaccination Status:</span><span class="ln">${ttRow?.date ? `Given (${ttRow.date})` : ''}</span></div>
+    <div class="fl"><span class="lbl">Medication Given:</span><span class="ln">${medGiven}</span></div>
     <div class="fl"><span class="lbl">Remarks:</span><span class="ln"></span></div>
-
-    <div style="margin-top:24px;padding-top:8px;border-top:1px solid #000;font-size:8pt;color:#555;text-align:center">
-      Patient Copy — ${clinicInfo.name} | Generated: ${new Date().toLocaleDateString()}
-    </div>
-
   </body></html>`);
   win.document.close(); win.focus();
   void printWhenReady(win, true);

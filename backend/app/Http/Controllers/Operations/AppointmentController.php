@@ -509,8 +509,8 @@ class AppointmentController extends Controller
                 break;
         }
 
-        if ($request->has('search')) {
-            $search = $request->search;
+        if ($request->filled('search')) {
+            $search = trim((string) $request->search);
             $query->where(fn($q) =>
                 $q->where('first_name', 'like', "%{$search}%")
                   ->orWhere('last_name',  'like', "%{$search}%")
@@ -519,7 +519,13 @@ class AppointmentController extends Controller
             );
         }
 
-        return response()->json($query->orderBy('last_name')->paginate($request->get('per_page', 15)));
+        if ($request->get('sort') === 'first_name') {
+            $query->orderByRaw('LOWER(first_name) ASC, LOWER(last_name) ASC');
+        } else {
+            $query->orderByRaw('LOWER(last_name) ASC, LOWER(first_name) ASC');
+        }
+
+        return response()->json($query->paginate((int) $request->get('per_page', 15)));
     }
 
     // ────────────────────────────────────────────────────────────────────────

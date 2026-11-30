@@ -3,6 +3,7 @@ import FormModal from '../../../components/forms/FormModal';
 import api from '../../../shared/services/api';
 import { useAuth } from '../../../shared/contexts/AuthContext';
 import { useClinicModuleConfig } from '../../../hooks/useClinicModuleConfig';
+import ProviderCombobox from '../../../shared/components/ProviderCombobox';
 import type { Patient, DuplicatePatientMatch, PsgcItem } from '../types';
 import { checkDuplicatePatients } from '../services';
 import {
@@ -182,7 +183,7 @@ export default function OnlineIntakeCheckInModal({
   onSuccess,
 }: OnlineIntakeCheckInModalProps) {
   const { user } = useAuth();
-  const { isFieldVisible, isFieldRequired } = useClinicModuleConfig();
+  const { isFieldVisible, isFieldRequired, attendingProviderOptions } = useClinicModuleConfig();
   const bpVisible = isFieldVisible('blood_pressure');
   const bpRequired = isFieldRequired('blood_pressure');
   const tempVisible = isFieldVisible('temperature');
@@ -1357,17 +1358,16 @@ export default function OnlineIntakeCheckInModal({
               <label className="fm-label">
                 <span>Attending Provider / Officer</span>
               </label>
-              <input
-                className="fm-input"
-                type="text"
-                placeholder="e.g. Dr. Juan Dela Cruz / Registration Officer"
+              <ProviderCombobox
+                name="attending_provider"
                 value={attendingProvider}
-                onChange={(e) => setAttendingProvider(e.target.value)}
+                options={attendingProviderOptions}
                 disabled={submitting}
-                style={{ width: '100%', boxSizing: 'border-box' }}
+                placeholder="Search or enter attending provider..."
+                onChange={(nextValue) => setAttendingProvider(nextValue)}
               />
               <span style={{ fontSize: 11, color: '#64748b' }}>
-                From patient's referral paper form or registration staff on duty
+                From patient's referral paper form or clinic doctor/nurse on duty
               </span>
             </div>
           </div>

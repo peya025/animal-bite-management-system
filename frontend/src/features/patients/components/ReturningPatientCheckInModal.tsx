@@ -1163,21 +1163,18 @@ export default function ReturningPatientCheckInModal({
               </select>
             </div>
 
-            <div className="fm-field">
-              <label className="fm-label">Referred By / Referring Facility</label>
-              <EditableFacilityCombobox
-                value={referredBy}
-                options={REFERRAL_FACILITY_OPTIONS}
-                placeholder="Search or type facility..."
-                disabled={submitting}
-                onChange={(val) => {
-                  setReferredBy(val);
-                  if (val.trim() && modeOfTransaction === 'walk-in') {
-                    setModeOfTransaction('referral');
-                  }
-                }}
-              />
-            </div>
+            {modeOfTransaction === 'referral' && (
+              <div className="fm-field">
+                <label className="fm-label">Referred By / Referring Facility</label>
+                <EditableFacilityCombobox
+                  value={referredBy}
+                  options={REFERRAL_FACILITY_OPTIONS}
+                  placeholder="Search or type facility..."
+                  disabled={submitting}
+                  onChange={(val) => setReferredBy(val)}
+                />
+              </div>
+            )}
           </div>
         </div>
 

@@ -367,6 +367,10 @@ class TagoloanTreatmentCardService
                 'date_of_birth' => $patient->date_of_birth ? Carbon::parse($patient->date_of_birth)->format('Y-m-d') : null,
                 'gender' => $patient->gender,
                 'address' => $patient->address,
+                'contact_number' => $patient->contact_number,
+                'registration_date' => $patient->registration_date
+                    ? Carbon::parse($patient->registration_date)->format('Y-m-d')
+                    : ($patient->created_at ? Carbon::parse($patient->created_at)->format('Y-m-d') : null),
                 'philhealth_no' => $patient->details->philhealth_no ?? null,
                 'philhealth_status' => $patient->details->philhealth_status ?? 'member',
                 'hospital_no' => $patient->details->hospital_no ?? null,

@@ -5,6 +5,7 @@ namespace App\Services\Clinic;
 use App\Exceptions\ClinicModuleConfigConflictException;
 use App\Models\AuditLog;
 use App\Models\ClinicModuleConfig;
+use App\Models\User;
 use App\Support\BiteIntakeContract;
 use Closure;
 use Illuminate\Support\Facades\DB;
@@ -248,8 +249,10 @@ class ClinicModuleConfigService
         }
 
         return [
-            'exposure_modes'   => $exposureModes,
-            'body_part_groups' => $bodyPartGroups,
+            'exposure_modes'       => $exposureModes,
+            'body_part_groups'     => $bodyPartGroups,
+            'healthcare_providers' => [],
+            'attending_providers'  => [],
         ];
     }
 
@@ -260,7 +263,9 @@ class ClinicModuleConfigService
      * @param array<string, mixed>|null $fallback
      * @return array{
      *   exposure_modes: list<array{key: string, label: string, enabled: bool, is_custom: bool}>,
-     *   body_part_groups: list<array{key: string, label: string, enabled: bool, is_custom: bool}>
+     *   body_part_groups: list<array{key: string, label: string, enabled: bool, is_custom: bool}>,
+     *   healthcare_providers: list<array{key: string, label: string, enabled: bool, is_custom: bool}>,
+     *   attending_providers: list<array{key: string, label: string, enabled: bool, is_custom: bool}>
      * }
      */
     public function normalizeClinicalOptions(?array $options, ?array $fallback = null): array
@@ -270,7 +275,13 @@ class ClinicModuleConfigService
         $source = $hasSubmitted ? $options : (is_array($fallback) ? $fallback : []);
         $fallbackSource = is_array($fallback) ? $fallback : [];
 
-        $normalizeGroup = static function (array $defaultItems, mixed $submittedItems, mixed $fallbackItems, bool $replaceCustomFromSubmitted): array {
+        $normalizeGroup = static function (
+            array $defaultItems,
+            mixed $submittedItems,
+            mixed $fallbackItems,
+            bool $replaceCustomFromSubmitted,
+            bool $requireAtLeastOne = true
+        ): array {
             $defaultKeySet = array_flip(array_column($defaultItems, 'key'));
 
             $byKey = [];
@@ -340,16 +351,18 @@ class ClinicModuleConfigService
                 ];
             }
 
-            // Guarantee at least one enabled option per list
-            $hasEnabled = false;
-            foreach ($result as $item) {
-                if ($item['enabled']) {
-                    $hasEnabled = true;
-                    break;
+            // Guarantee at least one enabled option per list when required
+            if ($requireAtLeastOne) {
+                $hasEnabled = false;
+                foreach ($result as $item) {
+                    if ($item['enabled']) {
+                        $hasEnabled = true;
+                        break;
+                    }
                 }
-            }
-            if (! $hasEnabled && ! empty($result)) {
-                $result[0]['enabled'] = true;
+                if (! $hasEnabled && ! empty($result)) {
+                    $result[0]['enabled'] = true;
+                }
             }
 
             return $result;
@@ -360,13 +373,29 @@ class ClinicModuleConfigService
                 $defaults['exposure_modes'],
                 $source['exposure_modes'] ?? null,
                 $fallbackSource['exposure_modes'] ?? null,
-                $hasSubmitted && array_key_exists('exposure_modes', $source)
+                $hasSubmitted && array_key_exists('exposure_modes', $source),
+                true
             ),
             'body_part_groups' => $normalizeGroup(
                 $defaults['body_part_groups'],
                 $source['body_part_groups'] ?? null,
                 $fallbackSource['body_part_groups'] ?? null,
-                $hasSubmitted && array_key_exists('body_part_groups', $source)
+                $hasSubmitted && array_key_exists('body_part_groups', $source),
+                true
+            ),
+            'healthcare_providers' => $normalizeGroup(
+                $defaults['healthcare_providers'],
+                $source['healthcare_providers'] ?? null,
+                $fallbackSource['healthcare_providers'] ?? null,
+                $hasSubmitted && array_key_exists('healthcare_providers', $source),
+                false
+            ),
+            'attending_providers' => $normalizeGroup(
+                $defaults['attending_providers'],
+                $source['attending_providers'] ?? null,
+                $fallbackSource['attending_providers'] ?? null,
+                $hasSubmitted && array_key_exists('attending_providers', $source),
+                false
             ),
         ];
     }
@@ -696,6 +725,59 @@ class ClinicModuleConfigService
     }
 
     /**
+     * Return active doctor & nurse staff account names for a clinic to populate provider suggestions.
+     *
+     * @return list<array{id: int, name: string, role: string|null}>
+     */
+    public function getClinicStaffProviderAccounts(int $clinicId): array
+    {
+        if ($clinicId <= 0) {
+            return [];
+        }
+
+        $doctorRoles = ['doctor', 'triage'];
+        $nurseRoles  = ['nurse', 'treatment', 'intake_nurse', 'follow_up_nurse', 'triage_nurse', 'vaccination_nurse'];
+
+        return User::query()
+            ->with('roles:id,slug')
+            ->where('clinic_id', $clinicId)
+            ->where('is_active', true)
+            ->whereNotNull('name')
+            ->orderBy('name')
+            ->get(['id', 'name', 'role'])
+            ->map(static function (User $user) use ($doctorRoles, $nurseRoles): ?array {
+                $name = trim((string) $user->name);
+                if ($name === '') {
+                    return null;
+                }
+
+                $legacyRole = strtolower(trim((string) ($user->role ?? '')));
+                $slugs = $user->roles
+                    ->pluck('slug')
+                    ->map(static fn ($s) => strtolower(trim((string) $s)))
+                    ->all();
+
+                $isDoctor = in_array($legacyRole, $doctorRoles, true)
+                    || count(array_intersect($slugs, $doctorRoles)) > 0;
+                $isNurse = in_array($legacyRole, $nurseRoles, true)
+                    || count(array_intersect($slugs, $nurseRoles)) > 0;
+
+                if (! $isDoctor && ! $isNurse) {
+                    return null;
+                }
+
+                return [
+                    'id'   => (int) $user->id,
+                    'name' => $name,
+                    'role' => $isDoctor ? 'doctor' : 'nurse',
+                ];
+            })
+            ->filter()
+            ->values()
+            ->all();
+    }
+
+    /**
      * Format a ClinicModuleConfig instance for standard API response representation.
      */
     public function formatConfigResponse(ClinicModuleConfig $config, bool $canEdit = false): array
@@ -717,6 +799,7 @@ class ClinicModuleConfigService
             'treatment_section_enabled'     => (bool) ($config->treatment_section_enabled ?? true),
             'field_rules'                   => $config->field_rules ?: $this->getDefaultFieldRules(),
             'clinical_options'              => $this->normalizeClinicalOptions($config->clinical_options),
+            'healthcare_provider_accounts'  => $this->getClinicStaffProviderAccounts((int) $config->clinic_id),
             'created_at'                    => $config->created_at?->toISOString(),
             'updated_at'                    => $config->updated_at?->toISOString(),
         ];

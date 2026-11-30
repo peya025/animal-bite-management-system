@@ -92,6 +92,16 @@ class UpdateClinicModuleConfigRequest extends FormRequest
             'clinical_options.body_part_groups.*.label'  => 'required_with:clinical_options.body_part_groups|string|min:1|max:120',
             'clinical_options.body_part_groups.*.enabled'=> 'required_with:clinical_options.body_part_groups|boolean',
             'clinical_options.body_part_groups.*.is_custom' => 'sometimes|boolean',
+            'clinical_options.healthcare_providers'           => 'sometimes|array',
+            'clinical_options.healthcare_providers.*.key'     => 'required_with:clinical_options.healthcare_providers|string|max:64',
+            'clinical_options.healthcare_providers.*.label'   => 'required_with:clinical_options.healthcare_providers|string|min:1|max:120',
+            'clinical_options.healthcare_providers.*.enabled' => 'required_with:clinical_options.healthcare_providers|boolean',
+            'clinical_options.healthcare_providers.*.is_custom' => 'sometimes|boolean',
+            'clinical_options.attending_providers'            => 'sometimes|array',
+            'clinical_options.attending_providers.*.key'      => 'required_with:clinical_options.attending_providers|string|max:64',
+            'clinical_options.attending_providers.*.label'    => 'required_with:clinical_options.attending_providers|string|min:1|max:120',
+            'clinical_options.attending_providers.*.enabled'  => 'required_with:clinical_options.attending_providers|boolean',
+            'clinical_options.attending_providers.*.is_custom' => 'sometimes|boolean',
         ];
 
         $optionalNewKeys = ['rig_fee', 'anti_rabies_fee', 'additional_fees', 'blood_pressure', 'temperature', 'weight', 'height'];
@@ -192,7 +202,7 @@ class UpdateClinicModuleConfigRequest extends FormRequest
             if (is_array($this->input('clinical_options'))) {
                 $clinicalOptions = $this->input('clinical_options');
 
-                foreach (['exposure_modes', 'body_part_groups'] as $groupKey) {
+                foreach (['exposure_modes', 'body_part_groups', 'healthcare_providers', 'attending_providers'] as $groupKey) {
                     if (isset($clinicalOptions[$groupKey]) && is_array($clinicalOptions[$groupKey])) {
                         $enabledCount = 0;
                         $seenKeys = [];
@@ -224,7 +234,7 @@ class UpdateClinicModuleConfigRequest extends FormRequest
                                 $enabledCount++;
                             }
                         }
-                        if ($enabledCount === 0) {
+                        if (! in_array($groupKey, ['healthcare_providers', 'attending_providers'], true) && $enabledCount === 0) {
                             $validator->errors()->add(
                                 "clinical_options.{$groupKey}",
                                 "At least one option must remain enabled for {$groupKey}."

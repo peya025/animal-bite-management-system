@@ -103,14 +103,41 @@ class NotificationService
         $patient = $queue->patient;
         $patientName = $patient ? trim("{$patient->first_name} {$patient->last_name}") : 'Patient';
         
+        $isFollowUp = $queue->visit_type === 'follow_up';
         $isTreatment = in_array($queue->visit_type, ['vaccination', 'follow_up', 'observation', 'booster'], true);
-        $stationName = $isTreatment ? 'Treatment' : 'Triage';
+        $stationName = $isFollowUp ? 'Treatment (Follow-Up)' : ($isTreatment ? 'Treatment' : 'Triage');
         $targetRole = $isTreatment ? 'treatment' : 'triage';
         $stationParam = $isTreatment ? 'treatment' : 'triage';
         $queueDate = $queue->queue_date ? Carbon::parse($queue->queue_date)->toDateString() : now()->toDateString();
 
-        $title = $eventType === 'registered' ? "Queue Registration: {$stationName}" : "Queue Check-In: {$stationName}";
-        $message = "Patient checked in: {$patientName} (Queue #{$queue->queue_number}, {$stationName}).";
+        $title = $isFollowUp
+            ? 'Follow-Up Check-In: Treatment'
+            : ($eventType === 'registered' ? "Queue Registration: {$stationName}" : "Queue Check-In: {$stationName}");
+        $message = $isFollowUp
+            ? "Follow-up patient checked in: {$patientName} (Queue #{$queue->queue_number}, Station 2)."
+            : "Patient checked in: {$patientName} (Queue #{$queue->queue_number}, {$stationName}).";
+
+        // Deduplicate repeated check-in alerts for the same queue ticket on the same day
+        $existing = Notification::where('clinic_id', $queue->clinic_id)
+            ->where('type', 'queue_event')
+            ->where('patient_id', $queue->patient_id)
+            ->where('role', $targetRole)
+            ->whereDate('created_at', now()->toDateString())
+            ->where('data->queue_id', $queue->queue_id)
+            ->where('data->event_type', $eventType)
+            ->latest('notification_id')
+            ->first();
+
+        if ($existing) {
+            $existing->update([
+                'title'      => $title,
+                'message'    => $message,
+                'action_url' => "/queue?station={$stationParam}&queueId={$queue->queue_id}&date={$queueDate}",
+                'send_time'  => now(),
+            ]);
+
+            return $existing;
+        }
 
         $notification = Notification::create([
             'clinic_id'   => $queue->clinic_id,
@@ -192,6 +219,7 @@ class NotificationService
         $this->syncInventoryAlerts($clinicId);
         $this->syncExpiryAlerts($clinicId);
         $this->syncOverdueVaccinationAlerts($clinicId);
+        $this->syncFollowupDueTodayAlerts($clinicId);
         $this->syncHighRiskAreaAlerts($clinicId);
         $this->syncClinicalSafetyAlerts($clinicId);
         $this->syncFollowupVialReadinessAlerts($clinicId);
@@ -633,6 +661,99 @@ class NotificationService
     }
 
     /**
+     * Sync active follow-up vaccination alerts due today for Treatment / Nurse staff.
+     */
+    public function syncFollowupDueTodayAlerts(int $clinicId): void
+    {
+        $today = Carbon::today();
+        $todayStr = $today->toDateString();
+
+        $dueTodayAppointments = Appointment::where('clinic_id', $clinicId)
+            ->where(function ($q) use ($today) {
+                $q->whereDate('appointment_date', $today)
+                  ->orWhere(function ($sub) use ($today) {
+                      $sub->whereNull('appointment_date')
+                          ->whereDate('scheduled_date', $today);
+                  });
+            })
+            ->where('status', 'scheduled')
+            ->where(function ($q) {
+                $q->whereNull('dose_number')->orWhere('dose_number', '>', 0);
+            })
+            ->with(['patient'])
+            ->get();
+
+        $activeKeys = [];
+
+        foreach ($dueTodayAppointments as $appt) {
+            $alreadyAdministered = TreatmentRecord::where('clinic_id', $clinicId)
+                ->where('patient_id', $appt->patient_id)
+                ->where('bite_id', $appt->bite_id)
+                ->whereNotNull('dose_number')
+                ->where('dose_number', '>=', $appt->dose_number ?? 1)
+                ->whereIn('status', ['administered', 'completed'])
+                ->exists();
+
+            if ($alreadyAdministered) {
+                continue;
+            }
+
+            $alertKey = "followup_due_today:{$appt->appointment_id}:{$todayStr}";
+            $activeKeys[] = $alertKey;
+
+            $existing = Notification::where('clinic_id', $clinicId)
+                ->where('alert_key', $alertKey)
+                ->where('is_active', true)
+                ->first();
+
+            if ($existing) {
+                continue;
+            }
+
+            $patientName = $appt->patient ? trim("{$appt->patient->first_name} {$appt->patient->last_name}") : 'Patient';
+            $doseLabel = $appt->dose_number ? "Day {$appt->dose_number} follow-up dose" : 'follow-up vaccination';
+
+            $notif = Notification::create([
+                'clinic_id'      => $clinicId,
+                'patient_id'     => $appt->patient_id,
+                'appointment_id' => $appt->appointment_id,
+                'user_id'        => null,
+                'role'           => 'treatment',
+                'category'       => 'followup',
+                'type'           => 'followup_due_today',
+                'title'          => 'Follow-Up Dose Due Today',
+                'message'        => "Follow-up due today: {$patientName} is scheduled for {$doseLabel}.",
+                'action_url'     => "/vaccinations?tab=today&patient_id={$appt->patient_id}&appointment_id={$appt->appointment_id}&dose={$appt->dose_number}",
+                'alert_key'      => $alertKey,
+                'is_active'      => true,
+                'status'         => 'sent',
+                'send_time'      => now(),
+                'data'           => [
+                    'appointment_id' => $appt->appointment_id,
+                    'patient_id'     => $appt->patient_id,
+                    'patient_name'   => $patientName,
+                    'dose_number'    => $appt->dose_number,
+                    'scheduled_date' => $todayStr,
+                    'station'        => 'treatment',
+                    'visit_type'     => 'follow_up',
+                ],
+            ]);
+
+            $this->broadcastNotification($notif);
+        }
+
+        // Resolve stale follow-up-due-today alerts once administered or date passes
+        Notification::where('clinic_id', $clinicId)
+            ->where('type', 'followup_due_today')
+            ->where('is_active', true)
+            ->when(!empty($activeKeys), fn ($q) => $q->whereNotIn('alert_key', $activeKeys))
+            ->update([
+                'is_active'   => false,
+                'resolved_at' => now(),
+            ]);
+    }
+
+    /**
      * Sync overdue vaccination active alerts.
      */
     public function syncOverdueVaccinationAlerts(int $clinicId): void
@@ -884,12 +1005,107 @@ class NotificationService
     }
 
     /**
-     * Get paginated or listed notifications for a user, with is_read status computed per user.
+     * Resolve urgency/priority tier for a notification: critical | action_needed | info.
      */
-    public function getNotificationsForUser(User $user, int $limit = 50)
+    public function resolvePriority(string $type, string $category): string
+    {
+        $criticalTypes = [
+            'rig_pending',
+            'animal_risk',
+            'high_risk_area',
+            'vaccination_overdue',
+            'overdue_vaccination',
+            'out_of_stock',
+            'stock_expired',
+            'vial_shortfall_7d',
+        ];
+        if (in_array($type, $criticalTypes, true) || in_array($category, ['clinical_safety', 'overdue', 'high_risk'], true)) {
+            return 'critical';
+        }
+
+        $actionTypes = [
+            'queue_event',
+            'queue_registered',
+            'queue_called',
+            'followup_due_today',
+            'low_stock',
+            'near_expiry',
+            'open_vial_expiring',
+            'online_intake_pending',
+            'reassessment_requested',
+        ];
+        if (in_array($type, $actionTypes, true) || in_array($category, ['queue', 'expiry', 'followup'], true)) {
+            return 'action_needed';
+        }
+
+        return 'info';
+    }
+
+    /**
+     * Shared role-aware visibility query so list, unread count, and total count stay 100% consistent.
+     */
+    protected function buildVisibleQueryForUser(User $user)
     {
         $clinicId = $user->clinic_id;
         $userRole = $user->role;
+
+        return Notification::where('clinic_id', $clinicId)
+            ->where(function ($q) use ($user) {
+                $q->whereNull('user_id')->orWhere('user_id', $user->id);
+            })
+            ->where(function ($q) use ($userRole) {
+                // Admin & developer have full route access and clinic-wide oversight
+                if (in_array($userRole, ['admin', 'developer'], true)) {
+                    return;
+                }
+
+                if ($userRole === 'registration') {
+                    // Registration has access to queue, patients, bite-cases, bite-map, AND is explicitly alerted on inventory/expiry
+                    $q->whereNotIn('type', ['vaccine_preset_created']);
+                } elseif (in_array($userRole, ['triage', 'doctor'], true)) {
+                    // Doctor does not have /inventory access -> hide inventory/expiry/vial-shortfall alerts
+                    $q->whereNotIn('category', ['inventory', 'expiry'])
+                      ->whereNotIn('type', [
+                          'vial_shortfall_7d',
+                          'inventory_stock_received',
+                          'stock_received',
+                          'vaccine_preset_created',
+                          'inventory_low_stock',
+                          'inventory_out_of_stock',
+                          'low_stock',
+                          'out_of_stock',
+                          'near_expiry',
+                          'stock_expired',
+                          'batch_near_expiry',
+                          'batch_expired',
+                      ]);
+                } elseif (in_array($userRole, ['treatment', 'nurse'], true)) {
+                    // Nurse has /inventory, /vaccinations, /nurse/patients, /queue, /bite-cases, /bite-map access
+                    $q->whereNotIn('type', ['vaccine_preset_created']);
+                }
+
+                $q->where(function ($sub) use ($userRole) {
+                    $sub->whereNull('role')
+                        ->orWhere('role', $userRole)
+                        ->orWhere('role', 'all');
+                });
+            });
+    }
+
+    /**
+     * Get total count of visible notifications for a user (for drawer pagination).
+     */
+    public function getTotalCountForUser(User $user): int
+    {
+        return $this->buildVisibleQueryForUser($user)->count();
+    }
+
+    /**
+     * Get paginated or listed notifications for a user, with is_read status and priority computed per user.
+     */
+    public function getNotificationsForUser(User $user, int $limit = 50, int $offset = 0)
+    {
+        $clinicId = $user->clinic_id;
 
         // Throttled alert sync on bell fetch (at most once every 5 minutes per clinic outside unit tests;
         // primary daily sync runs via `clinic:sync-alerts` scheduler).
@@ -897,35 +1113,24 @@ class NotificationService
             $this->syncActiveAlerts($clinicId);
         }
 
-        $notifications = Notification::where('clinic_id', $clinicId)
-            ->where(function ($q) use ($user) {
-                $q->whereNull('user_id')->orWhere('user_id', $user->id);
-            })
-            ->where(function ($q) use ($userRole) {
-                if ($userRole === 'registration') {
-                    $q->whereNotIn('category', ['inventory', 'expiry', 'high_risk', 'clinical_safety']);
-                }
-                $q->where(function ($sub) use ($userRole) {
-                    $sub->whereNull('role')
-                        ->orWhere('role', $userRole)
-                        ->orWhere('role', 'all');
-                });
-            })
+        $notifications = $this->buildVisibleQueryForUser($user)
             ->with(['reads' => function ($q) use ($user) {
                 $q->where('user_id', $user->id);
             }])
             ->orderBy('created_at', 'desc')
             ->orderBy('notification_id', 'desc')
-            ->limit($limit)
+            ->skip($offset)
+            ->take($limit)
             ->get();
 
-        return $notifications->map(function ($notif) use ($user) {
+        return $notifications->map(function ($notif) {
             $isRead = $notif->reads->isNotEmpty();
+            $priority = $this->resolvePriority((string) ($notif->type ?? ''), (string) ($notif->category ?? ''));
             $icon = match ($notif->category) {
-                'inventory'   => 'warning',
-                'expiry'      => 'warning',
-                'queue'       => 'patients',
-                'appointment' => 'calendar',
+                'inventory'       => 'warning',
+                'expiry'          => 'warning',
+                'queue'           => 'patients',
+                'appointment'     => 'calendar',
                 'overdue'         => 'calendar',
                 'high_risk'       => 'warning',
                 'clinical_safety' => 'warning',
@@ -934,11 +1139,13 @@ class NotificationService
 
             return [
                 'id'            => $notif->notification_id,
+                'clinic_id'     => $notif->clinic_id,
                 'title'         => $notif->title,
                 'message'       => $notif->message,
                 'text'          => $notif->message,
                 'category'      => $notif->category,
                 'type'          => $notif->type,
+                'priority'      => $priority,
                 'action_url'    => $notif->action_url,
                 'data'          => $notif->data,
                 'is_active'     => (bool) $notif->is_active,
@@ -957,24 +1164,7 @@ class NotificationService
      */
     public function getUnreadCountForUser(User $user): int
     {
-        $clinicId = $user->clinic_id;
-        $userRole = $user->role;
-
-        $visibleQuery = Notification::where('clinic_id', $clinicId)
-            ->where(function ($q) use ($user) {
-                $q->whereNull('user_id')->orWhere('user_id', $user->id);
-            })
-            ->where(function ($q) use ($userRole) {
-                if ($userRole === 'registration') {
-                    $q->whereNotIn('category', ['inventory', 'expiry', 'high_risk', 'clinical_safety']);
-                }
-                $q->where(function ($sub) use ($userRole) {
-                    $sub->whereNull('role')
-                        ->orWhere('role', $userRole)
-                        ->orWhere('role', 'all');
-                });
-            });
-
+        $visibleQuery = $this->buildVisibleQueryForUser($user);
         $readIds = NotificationRead::where('user_id', $user->id)->pluck('notification_id');
 
         return (clone $visibleQuery)

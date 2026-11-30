@@ -1,6 +1,8 @@
 import React from 'react';
 import type { TreatmentFormData } from '../../types/consultation.types';
 import { FormField } from '../FormField';
+import { useClinicModuleConfig } from '../../../../hooks/useClinicModuleConfig';
+import ProviderCombobox from '../../../../shared/components/ProviderCombobox';
 
 interface ProviderFindingsSectionProps {
   formData: TreatmentFormData;
@@ -15,19 +17,29 @@ export default function ProviderFindingsSection({
   isFormDisabled,
   onFieldChange,
 }: ProviderFindingsSectionProps) {
+  const { healthcareProviderOptions } = useClinicModuleConfig();
+
+  const handleProviderChange = (nextValue: string) => {
+    const syntheticEvent = {
+      target: { name: 'name_of_provider', value: nextValue },
+      currentTarget: { name: 'name_of_provider', value: nextValue },
+    } as React.ChangeEvent<HTMLInputElement>;
+    onFieldChange('name_of_provider')(syntheticEvent);
+  };
+
   return (
     <div className="fm-section">
-      <h3 className="fm-section-title">VIII. Laboratory Findings & Diagnostic Impression</h3>
+      <h3 className="fm-section-title">VIII. Laboratory Findings &amp; Diagnostic Impression</h3>
 
       <div className="fm-grid">
         <FormField label="Name of Health Care Provider">
-          <input
-            className="fm-input"
-            type="text"
+          <ProviderCombobox
             name="name_of_provider"
             value={formData.name_of_provider}
-            readOnly
-            disabled
+            options={healthcareProviderOptions}
+            disabled={isFormDisabled}
+            placeholder="Search or enter health care provider..."
+            onChange={handleProviderChange}
           />
         </FormField>
 

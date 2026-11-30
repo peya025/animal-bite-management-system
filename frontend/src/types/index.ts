@@ -262,9 +262,23 @@ export interface ClinicalOptionItem {
   is_custom?: boolean;
 }
 
+export interface HealthcareProviderAccount {
+  id: number;
+  name: string;
+  role?: string | null;
+}
+
+export interface HealthcareProviderOption {
+  name: string;
+  source: 'account' | 'custom';
+  role?: string | null;
+}
+
 export interface ClinicClinicalOptions {
   exposure_modes: ClinicalOptionItem[];
   body_part_groups: ClinicalOptionItem[];
+  healthcare_providers?: ClinicalOptionItem[];
+  attending_providers?: ClinicalOptionItem[];
 }
 
 export const DEFAULT_CLINICAL_OPTIONS: ClinicClinicalOptions = {
@@ -283,6 +297,8 @@ export const DEFAULT_CLINICAL_OPTIONS: ClinicClinicalOptions = {
     { key: 'multiple_sites', label: 'Multiple sites', enabled: true },
     { key: 'na_ingestion', label: 'Not applicable for ingestion or handling', enabled: true },
   ],
+  healthcare_providers: [],
+  attending_providers: [],
 };
 
 export interface ClinicModuleConfig extends ClinicModuleSections, ClinicStationModules {
@@ -296,6 +312,7 @@ export interface ClinicModuleConfig extends ClinicModuleSections, ClinicStationM
   google_sso_domain?: string | null;
   field_rules: FieldRules;
   clinical_options?: ClinicClinicalOptions;
+  healthcare_provider_accounts?: HealthcareProviderAccount[];
   created_at?: string;
   updated_at?: string;
 }

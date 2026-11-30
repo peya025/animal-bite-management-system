@@ -1,14 +1,17 @@
 // @ts-nocheck
 import React, { useState, useEffect, useRef } from 'react';
+import { createPortal } from 'react-dom';
 import { useSavedExposureCategory } from '../hooks/useSavedExposureCategory';
 import { useAuth } from '../../../shared/contexts/AuthContext';
 import { printWhenReady } from '../../../components/print/printReady';
+import { downloadElementAsPdf } from '../../../components/print/downloadElementAsPdf';
 import api from '../../../services/api';
 import { Icon } from '../../../shared/components/ui/Icon';
 import { HugeiconsIcon } from '@hugeicons/react';
-import { PrinterIcon } from '@hugeicons/core-free-icons';
+import { PrinterIcon, Download01Icon } from '@hugeicons/core-free-icons';
 import { getGlobalPrintLogos } from '../../../components/print';
 import PrintableForm, { type PrintableFormRecord } from './PrintableForm';
+import PrintablePatientCopyCard from './PrintablePatientCopyCard';
 
 interface Props {
   open: boolean;
@@ -30,11 +33,14 @@ export default function TagoloanTreatmentCardModal({ open, onClose, patientId, b
   const [loading, setLoading] = useState(false);
   const [cardData, setCardData] = useState<any>(null);
 
-  // Print Mode (Filled vs Blank)
+  // Copy Type (Clinic Copy vs Patient Copy) & Print Mode (Filled vs Blank)
+  const [copyType, setCopyType] = useState<'clinic' | 'patient'>('clinic');
   const [printMode, setPrintMode] = useState<'filled' | 'blank'>('filled');
 
   // Ref to always reset scroll to the top of the A4 form
   const scrollContainerRef = useRef<HTMLDivElement>(null);
+  const paperContainerRef = useRef<HTMLDivElement>(null);
+  const [downloadingPdf, setDownloadingPdf] = useState(false);
 
   // Form Field State
   const [registryNo, setRegistryNo] = useState('');
@@ -63,7 +69,7 @@ export default function TagoloanTreatmentCardModal({ open, onClose, patientId, b
     if (open && scrollContainerRef.current) {
       scrollContainerRef.current.scrollTop = 0;
     }
-  }, [open, cardData, printMode]);
+  }, [open, cardData, printMode, copyType]);
 
   const loadCardData = async () => {
     setLoading(true);
@@ -137,6 +143,37 @@ export default function TagoloanTreatmentCardModal({ open, onClose, patientId, b
     void printWhenReady(window);
   };
 
+  const handleDownloadPdf = async () => {
+    if (downloadingPdf || loading) return;
+    const container = paperContainerRef.current;
+    const targetElement =
+      (container?.querySelector('#tagoloan-printable-form, #tagoloan-patient-copy-form') as HTMLElement | null) ||
+      container;
+    if (!targetElement) return;
+
+    const rawName = (patient?.full_name || '').trim();
+    const safeName = rawName.replace(/[^a-zA-Z0-9_-]+/g, '-').replace(/^-+|-+$/g, '');
+    const basePrefix = copyType === 'patient' ? 'ABTC-Patient-Copy-Card' : 'ABTC-Treatment-Form';
+    const filename =
+      printMode === 'blank'
+        ? `${basePrefix}-Blank.pdf`
+        : `${basePrefix}-${safeName || 'Patient'}.pdf`;
+
+    setDownloadingPdf(true);
+    try {
+      await downloadElementAsPdf({
+        element: targetElement,
+        filename,
+        format: 'a4',
+        marginMm: 10,
+      });
+    } catch (err) {
+      console.error('Failed to generate PDF', err);
+    } finally {
+      setDownloadingPdf(false);
+    }
+  };
+
   if (!open) return null;
 
   const patient = cardData?.patient;
@@ -180,8 +217,9 @@ export default function TagoloanTreatmentCardModal({ open, onClose, patientId, b
     appointments: cardData?.appointments || [],
   };
 
-  return (
+  return createPortal(
     <div
+      id="tagoloan-modal-print-portal"
       className="tagoloan-modal-overlay"
       style={{
         position: 'fixed',
@@ -201,59 +239,65 @@ export default function TagoloanTreatmentCardModal({ open, onClose, patientId, b
     >
       <style>{`
         @page {
-          size: A4;
-          margin: 12mm;
+          size: auto;
+          margin: 10mm;
         }
         @media print {
           html, body {
+            width: 100% !important;
+            height: auto !important;
             margin: 0 !important;
             padding: 0 !important;
             background: #ffffff !important;
+            overflow: visible !important;
           }
-          .no-print, button, .modal-footer {
+          body > *:not(#tagoloan-modal-print-portal) {
             display: none !important;
           }
-          .tagoloan-modal-overlay {
+          #tagoloan-modal-print-portal.tagoloan-modal-overlay {
             position: static !important;
+            inset: auto !important;
+            width: 100% !important;
+            height: auto !important;
             background: transparent !important;
             padding: 0 !important;
             margin: 0 !important;
             display: block !important;
             backdrop-filter: none !important;
           }
-          .tagoloan-modal-card {
+          #tagoloan-modal-print-portal .no-print,
+          #tagoloan-modal-print-portal button,
+          #tagoloan-modal-print-portal .modal-footer {
+            display: none !important;
+          }
+          #tagoloan-modal-print-portal .tagoloan-modal-card {
             border: none !important;
             box-shadow: none !important;
+            width: 100% !important;
             max-width: 100% !important;
+            height: auto !important;
             max-height: none !important;
             overflow: visible !important;
             border-radius: 0 !important;
             background: transparent !important;
+            display: block !important;
           }
-          .tagoloan-preview-scroll-area {
+          #tagoloan-modal-print-portal .tagoloan-preview-scroll-area {
             overflow: visible !important;
             padding: 0 !important;
+            margin: 0 !important;
             background: transparent !important;
             height: auto !important;
+            display: block !important;
           }
-          .tagoloan-paper-container {
+          #tagoloan-modal-print-portal .tagoloan-paper-container {
             box-shadow: none !important;
             border: none !important;
+            border-radius: 0 !important;
             padding: 0 !important;
+            width: 100% !important;
             max-width: 100% !important;
             margin: 0 !important;
-          }
-          table {
-            width: 100% !important;
-            border-collapse: collapse !important;
-          }
-          th, td {
-            border: 1px solid #ccc !important;
-            padding: 6px 8px !important;
-          }
-          tr, section {
-            break-inside: avoid !important;
-            page-break-inside: avoid !important;
           }
         }
       `}</style>
@@ -349,47 +393,93 @@ export default function TagoloanTreatmentCardModal({ open, onClose, patientId, b
               gap: '8px',
             }}
           >
-            <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
-              <span style={{ fontSize: '0.75rem', fontWeight: 600, color: '#475569', textTransform: 'uppercase', letterSpacing: '0.04em' }}>
-                Template:
-              </span>
-              <div style={{ display: 'inline-flex', background: '#e2e8f0', borderRadius: '6px', padding: '2px' }}>
-                <button
-                  type="button"
-                  onClick={() => setPrintMode('filled')}
-                  style={{
-                    padding: '4px 14px',
-                    fontSize: '0.75rem',
-                    fontWeight: printMode === 'filled' ? 700 : 500,
-                    color: printMode === 'filled' ? '#0f172a' : '#64748b',
-                    background: printMode === 'filled' ? '#ffffff' : 'transparent',
-                    border: 'none',
-                    borderRadius: '4px',
-                    cursor: 'pointer',
-                    boxShadow: printMode === 'filled' ? '0 1px 3px rgba(0,0,0,0.1)' : 'none',
-                    transition: 'all 0.15s ease',
-                  }}
-                >
-                  Filled (Default)
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setPrintMode('blank')}
-                  style={{
-                    padding: '4px 14px',
-                    fontSize: '0.75rem',
-                    fontWeight: printMode === 'blank' ? 700 : 500,
-                    color: printMode === 'blank' ? '#0f172a' : '#64748b',
-                    background: printMode === 'blank' ? '#ffffff' : 'transparent',
-                    border: 'none',
-                    borderRadius: '4px',
-                    cursor: 'pointer',
-                    boxShadow: printMode === 'blank' ? '0 1px 3px rgba(0,0,0,0.1)' : 'none',
-                    transition: 'all 0.15s ease',
-                  }}
-                >
-                  Blank Form
-                </button>
+            <div style={{ display: 'flex', alignItems: 'center', gap: '12px', flexWrap: 'wrap' }}>
+              <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+                <span style={{ fontSize: '0.75rem', fontWeight: 600, color: '#475569', textTransform: 'uppercase', letterSpacing: '0.04em' }}>
+                  Card Copy:
+                </span>
+                <div style={{ display: 'inline-flex', background: '#e2e8f0', borderRadius: '6px', padding: '2px' }}>
+                  <button
+                    type="button"
+                    onClick={() => setCopyType('clinic')}
+                    style={{
+                      padding: '4px 12px',
+                      fontSize: '0.75rem',
+                      fontWeight: copyType === 'clinic' ? 700 : 500,
+                      color: copyType === 'clinic' ? '#0f172a' : '#64748b',
+                      background: copyType === 'clinic' ? '#ffffff' : 'transparent',
+                      border: 'none',
+                      borderRadius: '4px',
+                      cursor: 'pointer',
+                      boxShadow: copyType === 'clinic' ? '0 1px 3px rgba(0,0,0,0.1)' : 'none',
+                      transition: 'all 0.15s ease',
+                    }}
+                  >
+                    Clinic Copy
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setCopyType('patient')}
+                    style={{
+                      padding: '4px 12px',
+                      fontSize: '0.75rem',
+                      fontWeight: copyType === 'patient' ? 700 : 500,
+                      color: copyType === 'patient' ? '#0f172a' : '#64748b',
+                      background: copyType === 'patient' ? '#ffffff' : 'transparent',
+                      border: 'none',
+                      borderRadius: '4px',
+                      cursor: 'pointer',
+                      boxShadow: copyType === 'patient' ? '0 1px 3px rgba(0,0,0,0.1)' : 'none',
+                      transition: 'all 0.15s ease',
+                    }}
+                  >
+                    Patient Copy
+                  </button>
+                </div>
+              </div>
+
+              <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+                <span style={{ fontSize: '0.75rem', fontWeight: 600, color: '#475569', textTransform: 'uppercase', letterSpacing: '0.04em' }}>
+                  Template:
+                </span>
+                <div style={{ display: 'inline-flex', background: '#e2e8f0', borderRadius: '6px', padding: '2px' }}>
+                  <button
+                    type="button"
+                    onClick={() => setPrintMode('filled')}
+                    style={{
+                      padding: '4px 14px',
+                      fontSize: '0.75rem',
+                      fontWeight: printMode === 'filled' ? 700 : 500,
+                      color: printMode === 'filled' ? '#0f172a' : '#64748b',
+                      background: printMode === 'filled' ? '#ffffff' : 'transparent',
+                      border: 'none',
+                      borderRadius: '4px',
+                      cursor: 'pointer',
+                      boxShadow: printMode === 'filled' ? '0 1px 3px rgba(0,0,0,0.1)' : 'none',
+                      transition: 'all 0.15s ease',
+                    }}
+                  >
+                    Filled (Default)
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setPrintMode('blank')}
+                    style={{
+                      padding: '4px 14px',
+                      fontSize: '0.75rem',
+                      fontWeight: printMode === 'blank' ? 700 : 500,
+                      color: printMode === 'blank' ? '#0f172a' : '#64748b',
+                      background: printMode === 'blank' ? '#ffffff' : 'transparent',
+                      border: 'none',
+                      borderRadius: '4px',
+                      cursor: 'pointer',
+                      boxShadow: printMode === 'blank' ? '0 1px 3px rgba(0,0,0,0.1)' : 'none',
+                      transition: 'all 0.15s ease',
+                    }}
+                  >
+                    Blank Form
+                  </button>
+                </div>
               </div>
             </div>
 
@@ -451,12 +541,13 @@ export default function TagoloanTreatmentCardModal({ open, onClose, patientId, b
             </div>
           ) : (
             <div
+              ref={paperContainerRef}
               className="tagoloan-paper-container"
               style={{
                 width: '100%',
-                maxWidth: '794px', // Exact 210mm A4 width at 96 DPI
+                maxWidth: copyType === 'patient' ? '620px' : '794px',
                 background: '#ffffff',
-                padding: '36px 40px', // Official 12mm page margin padding
+                padding: copyType === 'patient' ? '28px 32px' : '36px 40px',
                 boxShadow: '0 8px 30px rgba(0, 0, 0, 0.15)',
                 borderRadius: '4px',
                 border: '1px solid #94a3b8',
@@ -464,7 +555,11 @@ export default function TagoloanTreatmentCardModal({ open, onClose, patientId, b
                 margin: '0 auto',
               }}
             >
-              <PrintableForm record={printableRecord} mode={printMode} />
+              {copyType === 'clinic' ? (
+                <PrintableForm record={printableRecord} mode={printMode} />
+              ) : (
+                <PrintablePatientCopyCard record={printableRecord} mode={printMode} />
+              )}
             </div>
           )}
         </div>
@@ -484,7 +579,7 @@ export default function TagoloanTreatmentCardModal({ open, onClose, patientId, b
           }}
         >
           <span style={{ fontSize: '0.75rem', color: '#64748b' }}>
-            Tagoloan RHU Official Animal Bite Treatment Form • {printMode === 'filled' ? 'Filled Mode' : 'Blank Mode'}
+            {copyType === 'clinic' ? 'Clinic Copy (ABTC Form)' : 'Patient Copy (Treatment Record Card)'} • {printMode === 'filled' ? 'Filled Mode' : 'Blank Mode'}
           </span>
           <div style={{ display: 'flex', gap: '0.75rem', alignItems: 'center' }}>
             <button
@@ -505,7 +600,32 @@ export default function TagoloanTreatmentCardModal({ open, onClose, patientId, b
             </button>
             <button
               type="button"
+              onClick={handleDownloadPdf}
+              disabled={loading || downloadingPdf}
+              style={{
+                background: '#0f172a',
+                color: '#ffffff',
+                border: 'none',
+                padding: '0.45rem 1.25rem',
+                borderRadius: '6px',
+                fontWeight: 700,
+                cursor: loading || downloadingPdf ? 'not-allowed' : 'pointer',
+                opacity: loading || downloadingPdf ? 0.65 : 1,
+                boxShadow: '0 2px 8px rgba(15, 23, 42, 0.25)',
+                fontSize: '0.875rem',
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'center',
+                gap: '0.5rem',
+              }}
+            >
+              <HugeiconsIcon icon={Download01Icon} size={18} />
+              {downloadingPdf ? 'Generating PDF...' : 'Download PDF'}
+            </button>
+            <button
+              type="button"
               onClick={handlePrint}
+              disabled={loading}
               style={{
                 background: '#16a34a',
                 color: '#ffffff',
@@ -513,7 +633,8 @@ export default function TagoloanTreatmentCardModal({ open, onClose, patientId, b
                 padding: '0.45rem 1.5rem',
                 borderRadius: '6px',
                 fontWeight: 700,
-                cursor: 'pointer',
+                cursor: loading ? 'not-allowed' : 'pointer',
+                opacity: loading ? 0.65 : 1,
                 boxShadow: '0 2px 8px rgba(22, 163, 74, 0.3)',
                 fontSize: '0.875rem',
                 display: 'flex',
@@ -528,6 +649,7 @@ export default function TagoloanTreatmentCardModal({ open, onClose, patientId, b
           </div>
         </div>
       </div>
-    </div>
+    </div>,
+    document.body,
   );
 }

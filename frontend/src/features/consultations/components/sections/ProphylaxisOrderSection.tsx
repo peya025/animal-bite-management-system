@@ -361,8 +361,17 @@ export default function ProphylaxisOrderSection({
             disabled={disabled}
             onChange={(nextRig) => {
               const nextOrders = { ...orders, rig: nextRig };
-              if (nextRig && nextRig !== 'none' && !nextOrders.rig_weight_kg && Number(recordedWeight) > 0) {
-                nextOrders.rig_weight_kg = String(recordedWeight);
+              if (nextRig && nextRig !== 'none') {
+                if (!nextOrders.rig_weight_kg && Number(recordedWeight) > 0) {
+                  nextOrders.rig_weight_kg = String(recordedWeight);
+                }
+                const weightNum = Number(nextOrders.rig_weight_kg || 0);
+                if (weightNum > 0) {
+                  const isHrig = /(?:^|[^a-z])HRIG(?:$|[^a-z])|human rabies/i.test(nextRig.trim());
+                  nextOrders.rig_dose_iu = String(Math.round(weightNum * (isHrig ? 20 : 40)));
+                }
+              } else {
+                nextOrders.rig_dose_iu = '';
               }
               onChange(nextOrders);
             }}
@@ -388,51 +397,102 @@ export default function ProphylaxisOrderSection({
             </span>
           )}
         </FormField>
-        {Boolean(orders.rig && orders.rig !== 'none') && (
-          <FormField id="field-rig_weight_kg" label="Verified weight for RIG (kg)" required
-            error={!!errors?.rig_weight_kg} errorText={errors?.rig_weight_kg}>
-            <input className="fm-input" type="number" aria-label="Verified weight for RIG (kg)" min="0.01" max="700" step="any"
-              value={orders.rig_weight_kg || ''} disabled={disabled}
-              onChange={e => onChange({ ...orders, rig_weight_kg: e.target.value })} />
-            {Number(recordedWeight) > 0 && Number(recordedWeight) <= 700 && (
-              String(orders.rig_weight_kg || '').trim() === String(recordedWeight).trim() ? (
-                <div
-                  style={{
-                    display: 'inline-flex',
-                    alignItems: 'center',
-                    gap: 6,
-                    marginTop: 6,
-                    padding: '4px 10px',
-                    backgroundColor: '#ecfdf5',
-                    border: '1px solid #a7f3d0',
-                    borderRadius: 6,
-                    color: '#065f46',
-                    fontSize: 12,
-                    fontWeight: 600,
-                  }}
-                >
-                  <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="#059669" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round">
-                    <polyline points="20 6 9 17 4 12" />
-                  </svg>
-                  <span>Registration weight confirmed ({recordedWeight} kg)</span>
-                </div>
-              ) : (
-                <button
-                  type="button"
-                  className="fm-btn fm-btn-secondary"
+        {Boolean(orders.rig && orders.rig !== 'none') && (() => {
+          const isHrig = /(?:^|[^a-z])HRIG(?:$|[^a-z])|human rabies/i.test((orders.rig || '').trim());
+          const iuPerKg = isHrig ? 20 : 40;
+          const weightNum = Number(orders.rig_weight_kg || 0);
+          const maxRigIu = weightNum > 0 ? Math.round(weightNum * iuPerKg) : 0;
+          const currentDoseIu = orders.rig_dose_iu !== undefined && orders.rig_dose_iu !== ''
+            ? orders.rig_dose_iu
+            : (maxRigIu > 0 ? String(maxRigIu) : '');
+          const doseExceedsMax = maxRigIu > 0 && Number(currentDoseIu || 0) > maxRigIu;
+
+          return (
+            <>
+              <FormField id="field-rig_weight_kg" label="Verified weight for RIG (kg)" required
+                error={!!errors?.rig_weight_kg} errorText={errors?.rig_weight_kg}>
+                <input className="fm-input" type="number" aria-label="Verified weight for RIG (kg)" min="0.01" max="700" step="any"
+                  value={orders.rig_weight_kg || ''} disabled={disabled}
+                  onChange={e => {
+                    const nextWeight = e.target.value;
+                    const nextWeightNum = Number(nextWeight || 0);
+                    onChange({
+                      ...orders,
+                      rig_weight_kg: nextWeight,
+                      rig_dose_iu: nextWeightNum > 0 ? String(Math.round(nextWeightNum * iuPerKg)) : '',
+                    });
+                  }} />
+                {Number(recordedWeight) > 0 && Number(recordedWeight) <= 700 && (
+                  String(orders.rig_weight_kg || '').trim() === String(recordedWeight).trim() ? (
+                    <div
+                      style={{
+                        display: 'inline-flex',
+                        alignItems: 'center',
+                        gap: 6,
+                        marginTop: 6,
+                        padding: '4px 10px',
+                        backgroundColor: '#ecfdf5',
+                        border: '1px solid #a7f3d0',
+                        borderRadius: 6,
+                        color: '#065f46',
+                        fontSize: 12,
+                        fontWeight: 600,
+                      }}
+                    >
+                      <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="#059669" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round">
+                        <polyline points="20 6 9 17 4 12" />
+                      </svg>
+                      <span>Registration weight confirmed ({recordedWeight} kg)</span>
+                    </div>
+                  ) : (
+                    <button
+                      type="button"
+                      className="fm-btn fm-btn-secondary"
+                      disabled={disabled}
+                      style={{ marginTop: 6 }}
+                      onClick={() => onChange({
+                        ...orders,
+                        rig_weight_kg: String(recordedWeight),
+                        rig_dose_iu: String(Math.round(Number(recordedWeight) * iuPerKg)),
+                      })}
+                    >
+                      Use recorded weight: {recordedWeight} kg
+                    </button>
+                  )
+                )}
+                <span className="registration-field-hint" style={{ marginTop: 4, display: 'block' }}>
+                  Verify the weight recorded at Registration or on the referral before prescribing RIG.
+                </span>
+              </FormField>
+
+              <FormField
+                id="field-rig_dose_iu"
+                label={`Prescribed RIG Dose (IU)${maxRigIu > 0 ? ` · max ${maxRigIu} (${iuPerKg} IU/kg)` : ''}`}
+                required
+                error={doseExceedsMax}
+                errorText={doseExceedsMax ? `Dose cannot exceed weight-based maximum of ${maxRigIu} IU (${iuPerKg} IU/kg).` : undefined}
+              >
+                <input
+                  className="fm-input"
+                  type="number"
+                  aria-label="Prescribed RIG Dose (IU)"
+                  min="1"
+                  max={maxRigIu > 0 ? maxRigIu : undefined}
+                  step="1"
+                  placeholder="e.g. 2400"
+                  value={currentDoseIu}
                   disabled={disabled}
-                  style={{ marginTop: 6 }}
-                  onClick={() => onChange({ ...orders, rig_weight_kg: String(recordedWeight) })}
-                >
-                  Use recorded weight: {recordedWeight} kg
-                </button>
-              )
-            )}
-            <span className="registration-field-hint" style={{ marginTop: 4, display: 'block' }}>
-              Verify the weight recorded at Registration or on the referral before prescribing RIG.
-            </span>
-          </FormField>
-        )}
+                  onChange={(e) => onChange({ ...orders, rig_dose_iu: e.target.value })}
+                />
+                {maxRigIu > 0 && (
+                  <span className="registration-field-hint" style={{ marginTop: 4, display: 'block', color: '#065f46', fontWeight: 500 }}>
+                    Auto-calculated: {weightNum} kg × {iuPerKg} IU/kg = {maxRigIu} IU ({isHrig ? 'HRIG' : 'ERIG'}). Nurse will administer this prescribed dose.
+                  </span>
+                )}
+              </FormField>
+            </>
+          );
+        })()}
 
         {/* Last Tetanus Dose (If Known) Date Picker */}
         <FormField

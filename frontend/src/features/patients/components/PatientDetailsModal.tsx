@@ -155,28 +155,28 @@ function firstNonEmpty(...values: unknown[]): unknown {
   return undefined;
 }
 function asDisplayValue(value: unknown): string {
-  if (value === null || value === undefined) return '—';
-  if (typeof value === 'string') return value.trim() || '—';
-  if (typeof value === 'number') return Number.isFinite(value) ? String(value) : '—';
+  if (value === null || value === undefined) return 'N/A';
+  if (typeof value === 'string') return value.trim() || 'N/A';
+  if (typeof value === 'number') return Number.isFinite(value) ? String(value) : 'N/A';
   if (typeof value === 'boolean') return value ? 'Yes' : 'No';
   return String(value);
 }
 function asDate(value: unknown): string {
-  if (!value) return '—';
+  if (!value) return 'N/A';
   const text = String(value).trim();
-  if (!text) return '—';
+  if (!text) return 'N/A';
   const date = new Date(text);
   if (Number.isNaN(date.getTime())) return asDisplayValue(value);
   return date.toLocaleDateString('en-US', { year: 'numeric', month: 'long', day: 'numeric' });
 }
 function asOption(value: unknown, labels: Record<string, string>): string {
   const raw = asDisplayValue(value);
-  if (raw === '—') return raw;
+  if (raw === 'N/A') return raw;
   return labels[raw] ?? raw.replace(/_/g, ' ').replace(/\b\w/g, c => c.toUpperCase());
 }
 function asYesNo(value: unknown): string {
   const raw = String(value ?? '').trim().toLowerCase();
-  if (!raw) return '—';
+  if (!raw) return 'N/A';
   if (raw === 'yes') return 'Yes';
   if (raw === 'no') return 'No';
   return asDisplayValue(value);
@@ -199,6 +199,7 @@ function Form1Section({ title, children }: { title: string; children: ReactNode 
 }
 
 function Form1Field({ label, value }: { label: string; value: string }) {
+  const isEmpty = value === 'N/A';
   return (
     <Box>
       <Typography sx={{
@@ -208,7 +209,7 @@ function Form1Field({ label, value }: { label: string; value: string }) {
         {label}
       </Typography>
       <Typography sx={{
-        fontSize: 14, color: 'var(--text-h, #111827)', fontWeight: 500,
+        fontSize: 14, color: isEmpty ? 'var(--text-m, #9ca3af)' : 'var(--text-h, #111827)', fontWeight: isEmpty ? 400 : 500,
         wordBreak: 'break-word',
       }}>
         {value}
@@ -294,7 +295,7 @@ function Form1InlineView({
         <Box sx={{ display: 'grid', gridTemplateColumns: { xs: '1fr', sm: 'repeat(2,1fr)' }, gap: 2.5 }}>
           <Form1Field label="Mother's Maiden Name"    value={asDisplayValue(firstNonEmpty((details as any).mother_maiden_name))} />
           <Form1Field label="Civil Status"            value={asOption(civilStatusRaw, CIVIL_STATUS_LABELS)} />
-          {(String(civilStatusRaw ?? '').toLowerCase() === 'married' || asDisplayValue(spouseRaw) !== '—') && (
+          {(String(civilStatusRaw ?? '').toLowerCase() === 'married' || asDisplayValue(spouseRaw) !== 'N/A') && (
             <Form1Field label="Spouse's Name"         value={asDisplayValue(spouseRaw)} />
           )}
         </Box>
@@ -360,7 +361,7 @@ function Form1InlineView({
         if (!latestConsultation) return null;
 
         const formatTimeVal = (t?: string | null) => {
-          if (!t) return '—';
+          if (!t) return 'N/A';
           if (/(AM|PM)/i.test(t)) return t;
           try {
             const parts = t.split(':');
@@ -384,7 +385,7 @@ function Form1InlineView({
                   ? new Date(latestConsultation.consultation_date + 'T00:00:00').toLocaleDateString('en-PH', {
                       year: 'numeric', month: 'long', day: 'numeric',
                     })
-                  : '—'}
+                  : 'N/A'}
               />
               <Form1Field
                 label="Consultation Time (AM/PM)"
@@ -393,9 +394,9 @@ function Form1InlineView({
             </Box>
             <Box sx={{ display: 'grid', gridTemplateColumns: { xs: '1fr', sm: 'repeat(2,1fr)', lg: 'repeat(4,1fr)' }, gap: 2.5, mb: 2.5 }}>
               <Form1Field label="Blood Pressure (mmHg)" value={asDisplayValue(latestConsultation.blood_pressure)} />
-              <Form1Field label="Temperature (°C)" value={latestConsultation.temperature ? `${latestConsultation.temperature} °C` : '—'} />
-              <Form1Field label="Height (cm)" value={latestConsultation.height ? `${latestConsultation.height} cm` : '—'} />
-              <Form1Field label="Weight (kg)" value={latestConsultation.weight ? `${latestConsultation.weight} kg` : '—'} />
+              <Form1Field label="Temperature (°C)" value={latestConsultation.temperature ? `${latestConsultation.temperature} °C` : 'N/A'} />
+              <Form1Field label="Height (cm)" value={latestConsultation.height ? `${latestConsultation.height} cm` : 'N/A'} />
+              <Form1Field label="Weight (kg)" value={latestConsultation.weight ? `${latestConsultation.weight} kg` : 'N/A'} />
             </Box>
             <Box sx={{ display: 'grid', gridTemplateColumns: { xs: '1fr', sm: 'repeat(2,1fr)' }, gap: 2.5 }}>
               <Form1Field label="Name of Attending Provider" value={asDisplayValue(latestConsultation.attending_provider)} />
@@ -990,7 +991,7 @@ export default function PatientDetailsModal({
               currentBiteId={selectedEpisodeId || episodes[0]?.bite_id}
               initialEpisodes={episodes}
               title="Patient Treatment History"
-              subtitle="Organized by episode folder → doctor consultations (Form 2) → linked treatment history (Form 3). Print a treatment card for any episode."
+              subtitle=""
               onPrintCard={(episode) => {
                 setSelectedEpisodeId(episode.bite_id);
                 setSelectedTreatmentIdForCard(null);

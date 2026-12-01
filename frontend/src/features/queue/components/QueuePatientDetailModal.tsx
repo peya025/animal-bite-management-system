@@ -399,7 +399,7 @@ export function PatientConsultationHistoryTab({ patientId }: { patientId?: numbe
   });
 
   const parseText = (val: unknown): string => {
-    if (!val) return '—';
+    if (!val) return 'N/A';
     if (Array.isArray(val)) return val.join(', ');
     if (typeof val === 'string') {
       try {
@@ -497,7 +497,7 @@ export function PatientConsultationHistoryTab({ patientId }: { patientId?: numbe
                 Chief Complaints
               </Typography>
               <Typography sx={{ fontSize: 12.5, color: '#1f2937', mt: 0.2 }}>
-                {t.chief_complaints || '—'}
+                {t.chief_complaints || 'N/A'}
               </Typography>
             </Box>
 
@@ -1208,20 +1208,20 @@ function firstNonEmpty(...values: unknown[]): unknown {
 }
 
 function asDisplayValue(value: unknown): string {
-  if (value === null || value === undefined) return '—';
+  if (value === null || value === undefined) return 'N/A';
   if (typeof value === 'string') {
     const trimmed = value.trim();
-    return trimmed || '—';
+    return trimmed || 'N/A';
   }
-  if (typeof value === 'number') return Number.isFinite(value) ? String(value) : '—';
+  if (typeof value === 'number') return Number.isFinite(value) ? String(value) : 'N/A';
   if (typeof value === 'boolean') return value ? 'Yes' : 'No';
   return String(value);
 }
 
 function asDate(value: unknown): string {
-  if (!value) return '—';
+  if (!value) return 'N/A';
   const text = String(value).trim();
-  if (!text) return '—';
+  if (!text) return 'N/A';
   const date = new Date(text);
   if (Number.isNaN(date.getTime())) return asDisplayValue(value);
   return date.toLocaleDateString('en-US', { year: 'numeric', month: 'long', day: 'numeric' });
@@ -1229,7 +1229,7 @@ function asDate(value: unknown): string {
 
 function asOption(value: unknown, labels: Record<string, string>): string {
   const raw = asDisplayValue(value);
-  if (raw === '—') return raw;
+  if (raw === 'N/A') return raw;
   const mapped = labels[raw];
   if (mapped) return mapped;
   return raw.replace(/_/g, ' ').replace(/\b\w/g, c => c.toUpperCase());
@@ -1237,7 +1237,7 @@ function asOption(value: unknown, labels: Record<string, string>): string {
 
 function asYesNo(value: unknown): string {
   const raw = String(value ?? '').trim().toLowerCase();
-  if (!raw) return '—';
+  if (!raw) return 'N/A';
   if (raw === 'yes') return 'Yes';
   if (raw === 'no') return 'No';
   return asDisplayValue(value);
@@ -1255,12 +1255,13 @@ function Form1Section({ title, children }: { title: string; children: ReactNode 
 }
 
 function Form1Field({ label, value, capitalize = false }: { label: string; value: string; capitalize?: boolean }) {
+  const isEmpty = value === 'N/A';
   return (
     <Box>
       <Typography sx={{ fontSize: 10, fontWeight: 600, color: 'var(--text-m, #9ca3af)', textTransform: 'uppercase', letterSpacing: '0.45px', mb: 0.5 }}>
         {label}
       </Typography>
-      <Typography sx={{ fontSize: 13, color: 'var(--text-h, #111827)', fontWeight: 500, textTransform: capitalize ? 'capitalize' : 'none', wordBreak: 'break-word' }}>
+      <Typography sx={{ fontSize: 13, color: isEmpty ? 'var(--text-m, #9ca3af)' : 'var(--text-h, #111827)', fontWeight: isEmpty ? 400 : 500, textTransform: capitalize && !isEmpty ? 'capitalize' : 'none', wordBreak: 'break-word' }}>
         {value}
       </Typography>
     </Box>

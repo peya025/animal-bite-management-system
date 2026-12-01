@@ -8,6 +8,7 @@ interface ClinicalNotesSectionProps {
   isFormDisabled: boolean;
   checkedDiagnoses: string[];
   fieldErrors: Record<string, string>;
+  sectionNumber?: string;
   onFieldChange: (
     key: keyof TreatmentFormData
   ) => (ev: React.ChangeEvent<HTMLInputElement | HTMLSelectElement | HTMLTextAreaElement>) => void;
@@ -21,6 +22,7 @@ export default function ClinicalNotesSection({
   isFormDisabled,
   checkedDiagnoses,
   fieldErrors,
+  sectionNumber = 'III',
   onFieldChange,
   onFieldBlur,
   onToggleDiagnosis,
@@ -37,9 +39,67 @@ export default function ClinicalNotesSection({
 
   return (
     <div className="fm-section">
-      <h3 className="fm-section-title">VI. Clinical Notes & Assessment</h3>
+      <h3 className="fm-section-title">{sectionNumber}. Clinical Notes & Assessment</h3>
 
       <div className="fm-grid">
+        {/* Exposure Category (Required — Segmented Pill Selector) */}
+        <FormField
+          id="field-exposure_category"
+          label="Exposure Category"
+          required
+          error={!!fieldErrors.exposure_category}
+          errorText={fieldErrors.exposure_category}
+          className="fm-grid--full"
+        >
+          <div
+            role="radiogroup"
+            aria-label="Exposure Category"
+            aria-required="true"
+            style={{
+              display: 'inline-flex',
+              gap: 4,
+              padding: 4,
+              borderRadius: 12,
+              border: `1px solid ${fieldErrors.exposure_category ? '#dc2626' : 'var(--border-glow, #e5e7eb)'}`,
+              background: 'var(--card-bg-solid, #ffffff)',
+              flexWrap: 'wrap',
+            }}
+          >
+            {(['I', 'II', 'III'] as const).map((category) => {
+              const isSelected = formData.exposure_category === category;
+              return (
+                <label
+                  key={category}
+                  style={{
+                    padding: '7px 18px',
+                    borderRadius: 9,
+                    fontSize: 13.5,
+                    fontWeight: isSelected ? 700 : 500,
+                    color: isSelected ? '#ffffff' : 'var(--text-secondary, #6b7280)',
+                    background: isSelected ? '#047857' : 'transparent',
+                    cursor: isFormDisabled ? 'not-allowed' : 'pointer',
+                    opacity: isFormDisabled && !isSelected ? 0.55 : 1,
+                    userSelect: 'none',
+                    lineHeight: 1.4,
+                    transition: 'background 150ms ease, color 150ms ease',
+                  }}
+                >
+                  <input
+                    type="radio"
+                    name="exposure_category"
+                    value={category}
+                    checked={isSelected}
+                    onChange={onFieldChange('exposure_category')}
+                    disabled={isFormDisabled}
+                    style={{ position: 'absolute', opacity: 0, width: 0, height: 0, pointerEvents: 'none' }}
+                  />
+                  Category {category}
+                </label>
+              );
+            })}
+          </div>
+        </FormField>
+
         {/* Chief Complaints (Required) */}
         <FormField
           id="field-chief_complaints"

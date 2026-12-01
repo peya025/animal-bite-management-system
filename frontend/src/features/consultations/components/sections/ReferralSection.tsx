@@ -5,7 +5,15 @@ interface ReferralSectionProps {
   formData: TreatmentFormData;
 }
 
+const MODE_OPTIONS = [
+  { value: 'walk-in', label: 'Walk-in' },
+  { value: 'referral', label: 'Referral' },
+] as const;
+
 export default function ReferralSection({ formData }: ReferralSectionProps) {
+  // Legacy "visited" records are displayed as Walk-in now that the option is removed.
+  const currentMode = formData.mode_of_transaction === 'referral' ? 'referral' : 'walk-in';
+
   return (
     <div className="fm-section">
       <h3 className="fm-section-title">
@@ -16,34 +24,41 @@ export default function ReferralSection({ formData }: ReferralSectionProps) {
         <FormField
           label="Mode of Transaction"
           className="fm-grid--full"
-          hint="Set by Registration Staff during patient registration (View-only for Doctor)"
         >
-          <div className="fm-radio-group">
-            {(['walk-in', 'visited', 'referral'] as const).map((mode) => {
-              const isSelected = (formData.mode_of_transaction || 'walk-in') === mode;
+          <div
+            role="radiogroup"
+            aria-label="Mode of Transaction"
+            aria-readonly="true"
+            style={{
+              display: 'inline-flex',
+              gap: 4,
+              padding: 4,
+              borderRadius: 12,
+              border: '1px solid var(--border-glow, #e5e7eb)',
+              background: 'var(--card-bg-solid, #ffffff)',
+            }}
+          >
+            {MODE_OPTIONS.map((opt) => {
+              const isSelected = currentMode === opt.value;
               return (
-                <label
-                  key={mode}
-                  className="fm-radio"
+                <span
+                  key={opt.value}
+                  role="radio"
+                  aria-checked={isSelected}
                   style={{
+                    padding: '7px 18px',
+                    borderRadius: 9,
+                    fontSize: 13.5,
+                    fontWeight: isSelected ? 700 : 500,
+                    color: isSelected ? '#ffffff' : 'var(--text-secondary, #6b7280)',
+                    background: isSelected ? '#047857' : 'transparent',
                     cursor: 'default',
-                    opacity: isSelected ? 1 : 0.65,
+                    userSelect: 'none',
+                    lineHeight: 1.4,
                   }}
                 >
-                  <input
-                    type="radio"
-                    name="mode_of_transaction"
-                    value={mode}
-                    checked={isSelected}
-                    onChange={() => {}}
-                    disabled={true}
-                    readOnly={true}
-                    style={{ cursor: 'default' }}
-                  />
-                  <span style={{ textTransform: 'capitalize', fontWeight: isSelected ? 600 : 400 }}>
-                    {mode.replace('-', ' ')}
-                  </span>
-                </label>
+                  {opt.label}
+                </span>
               );
             })}
           </div>
@@ -67,7 +82,7 @@ export default function ReferralSection({ formData }: ReferralSectionProps) {
       {formData.mode_of_transaction === 'referral' && (
         <div style={{ marginTop: 20 }}>
           <div className="fm-grid">
-            <FormField label="Referred To" className="fm-grid--full" hint="📍 Primary Receiving Facility: Tagoloan RHU">
+            <FormField label="Referred To" className="fm-grid--full" hint="Primary receiving facility: Tagoloan RHU">
               <input
                 className="fm-input"
                 type="text"

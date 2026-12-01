@@ -986,9 +986,22 @@ export default function PatientList() {
 
     if (inactiveQueue && !activeQueue) {
       if (inactiveQueue.status === 'completed') {
-        const station = inactiveQueue.visit_type === 'new_case' || inactiveQueue.visit_type === 'consultation'
-          ? 'Triage Completed'
-          : (inactiveQueue.visit_type === 'booster' ? 'Doctor Assessment Done' : 'Treatment Completed');
+        let station: string;
+        if (inactiveQueue.visit_type === 'new_case' || inactiveQueue.visit_type === 'consultation') {
+          station = 'Triage Completed';
+        } else if (inactiveQueue.visit_type === 'booster') {
+          station = 'Doctor Assessment Done';
+        } else {
+          const latestRec = (p as any).latest_treatment_record;
+          const dn = latestRec?.dose_number !== undefined && latestRec?.dose_number !== null
+            ? Number(latestRec.dose_number)
+            : null;
+          if (dn === 0) station = 'Day 0 Done';
+          else if (dn === 90) station = 'Booster 1 Done';
+          else if (dn === 365) station = 'Booster 2 Done';
+          else if (dn !== null && dn > 0 && dn < 200) station = `Day ${dn} Done`;
+          else station = 'Visit Completed';
+        }
         return {
           label: `Queue #${inactiveQueue.queue_number || ''} (${station})`,
           icon: CheckmarkCircle02Icon,

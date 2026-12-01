@@ -390,8 +390,9 @@ export function RegistrationVitalsSection<T extends RegistrationVitalsFields = a
         <div className="fm-grid" style={{ marginBottom: 14 }}>
           <FormField label="Mode of Transaction">
             <div className="fm-segmented-group">
-              {(['walk-in', 'visited', 'referral'] as const).map((mode) => {
-                const isSelected = (data.mode_of_transaction || 'walk-in') === mode;
+              {(['walk-in', 'referral'] as const).map((mode) => {
+                const effectiveMode = data.mode_of_transaction === 'referral' ? 'referral' : 'walk-in';
+                const isSelected = effectiveMode === mode;
                 return (
                   <label
                     key={mode}

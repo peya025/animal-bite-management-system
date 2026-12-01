@@ -140,33 +140,33 @@ function firstNonEmpty(...values: unknown[]): unknown {
 }
 
 function asDisplayValue(value: unknown): string {
-  if (value === null || value === undefined) return '—';
+  if (value === null || value === undefined) return 'N/A';
   if (typeof value === 'boolean') return value ? 'Yes' : 'No';
-  if (typeof value === 'number') return Number.isFinite(value) ? String(value) : '—';
+  if (typeof value === 'number') return Number.isFinite(value) ? String(value) : 'N/A';
   if (typeof value === 'string') {
     const trimmed = value.trim();
-    return trimmed.length > 0 ? trimmed : '—';
+    return trimmed.length > 0 ? trimmed : 'N/A';
   }
   if (Array.isArray(value)) {
-    const items = value.map(asDisplayValue).filter((v) => v !== '—');
-    return items.length > 0 ? items.join(', ') : '—';
+    const items = value.map(asDisplayValue).filter((v) => v !== 'N/A');
+    return items.length > 0 ? items.join(', ') : 'N/A';
   }
   return String(value);
 }
 
 function asDate(value: unknown): string {
-  if (!value) return '—';
+  if (!value) return 'N/A';
   const text = String(value).trim();
-  if (!text) return '—';
+  if (!text) return 'N/A';
   const date = new Date(text.includes('T') ? text : `${text}T00:00:00`);
   if (Number.isNaN(date.getTime())) return asDisplayValue(value);
   return date.toLocaleDateString('en-US', { year: 'numeric', month: 'long', day: 'numeric' });
 }
 
 function asTime(value: unknown): string {
-  if (!value) return '—';
+  if (!value) return 'N/A';
   const text = String(value).trim();
-  if (!text) return '—';
+  if (!text) return 'N/A';
   if (/(AM|PM)/i.test(text)) return text;
   try {
     const parts = text.split(':');
@@ -183,13 +183,13 @@ function asTime(value: unknown): string {
 
 function asOption(value: unknown, labels: Record<string, string>): string {
   const raw = asDisplayValue(value);
-  if (raw === '—') return raw;
+  if (raw === 'N/A') return raw;
   const key = String(value).trim().toLowerCase();
   return labels[key] ?? raw.replace(/_/g, ' ').replace(/\b\w/g, (c) => c.toUpperCase());
 }
 
 function asYesNo(value: unknown): string {
-  if (value === null || value === undefined || value === '') return '—';
+  if (value === null || value === undefined || value === '') return 'N/A';
   if (typeof value === 'boolean') return value ? 'Yes' : 'No';
   const raw = String(value).trim().toLowerCase();
   if (raw === 'yes' || raw === 'true' || raw === '1') return 'Yes';
@@ -207,12 +207,12 @@ function formatPhilhealthNo(value: unknown): string {
 }
 
 function formatModeOfExposure(value: unknown): string {
-  if (!value) return '—';
+  if (!value) return 'N/A';
   if (typeof value === 'object' && !Array.isArray(value)) {
     const active = Object.entries(value as Record<string, unknown>)
       .filter(([, v]) => Boolean(v))
       .map(([k]) => k.replace(/_/g, ' ').replace(/\b\w/g, (c) => c.toUpperCase()));
-    return active.length > 0 ? active.join(', ') : '—';
+    return active.length > 0 ? active.join(', ') : 'N/A';
   }
   if (Array.isArray(value)) {
     return value
@@ -232,12 +232,12 @@ function formatModeOfExposure(value: unknown): string {
 }
 
 function formatBodyPart(value: unknown): string {
-  if (!value) return '—';
+  if (!value) return 'N/A';
   if (typeof value === 'object' && !Array.isArray(value)) {
     const active = Object.entries(value as Record<string, unknown>)
       .filter(([, v]) => Boolean(v))
       .map(([k]) => k.replace(/_/g, ' ').replace(/\b\w/g, (c) => c.toUpperCase()));
-    return active.length > 0 ? active.join(', ') : '—';
+    return active.length > 0 ? active.join(', ') : 'N/A';
   }
   if (Array.isArray(value)) {
     return value
@@ -257,7 +257,7 @@ function formatBodyPart(value: unknown): string {
 }
 
 function formatVaccineType(value: unknown): string {
-  if (!value) return '—';
+  if (!value) return 'N/A';
   const raw = String(value).trim().toLowerCase();
   if (raw.includes('pcecv') || raw.includes('chick')) {
     return 'Purified Chick Embryo Cell Vaccine (PCECV)';
@@ -403,13 +403,13 @@ function ReadOnlyField({
         <Typography
           sx={{
             fontSize: 13.5,
-            fontWeight: 500,
-            color: 'var(--text-h, #0f172a)',
+            fontWeight: !value || value === 'N/A' ? 400 : 500,
+            color: !value || value === 'N/A' ? 'var(--text-m, #9ca3af)' : 'var(--text-h, #0f172a)',
             wordBreak: 'break-word',
             lineHeight: 1.4,
           }}
         >
-          {value || '—'}
+          {value || 'N/A'}
         </Typography>
         {badge && (
           <Chip
@@ -515,13 +515,13 @@ function Form1TabView({
           <ReadOnlyField label="First Name (Pangalan)" value={asDisplayValue(patient.first_name)} />
           <ReadOnlyField label="Middle Name (Gitnang)" value={asDisplayValue(patient.middle_name)} />
           <ReadOnlyField label="Suffix" value={asDisplayValue(patient.suffix)} />
-          <ReadOnlyField label="Age (Edad)" value={patient.age ? `${patient.age} years old` : '—'} />
+          <ReadOnlyField label="Age (Edad)" value={patient.age ? `${patient.age} years old` : 'N/A'} />
           <ReadOnlyField label="Sex (Kasarian)" value={asOption(firstNonEmpty(patient.sex, patient.gender), { male: 'Male', female: 'Female' })} />
           <ReadOnlyField label="Date of Birth" value={asDate(patient.date_of_birth)} />
           <ReadOnlyField label="Blood Type" value={asDisplayValue(firstNonEmpty(details.blood_type, patient.blood_type))} />
           <ReadOnlyField label="Mother's Maiden Name" value={asDisplayValue(details.mother_maiden_name)} />
           <ReadOnlyField label="Civil Status" value={asOption(civilStatusRaw, CIVIL_STATUS_LABELS)} />
-          {(String(civilStatusRaw ?? '').toLowerCase() === 'married' || asDisplayValue(spouseRaw) !== '—') && (
+          {(String(civilStatusRaw ?? '').toLowerCase() === 'married' || asDisplayValue(spouseRaw) !== 'N/A') && (
             <ReadOnlyField label="Spouse's Name" value={asDisplayValue(spouseRaw)} />
           )}
         </Box>
@@ -594,15 +594,15 @@ function Form1TabView({
           />
           <ReadOnlyField
             label="Temperature (°C)"
-            value={consultation?.temperature ? `${consultation.temperature} °C` : incident.reg_temperature ? `${incident.reg_temperature} °C` : '—'}
+            value={consultation?.temperature ? `${consultation.temperature} °C` : incident.reg_temperature ? `${incident.reg_temperature} °C` : 'N/A'}
           />
           <ReadOnlyField
             label="Height (cm)"
-            value={consultation?.height ? `${consultation.height} cm` : incident.reg_height ? `${incident.reg_height} cm` : '—'}
+            value={consultation?.height ? `${consultation.height} cm` : incident.reg_height ? `${incident.reg_height} cm` : 'N/A'}
           />
           <ReadOnlyField
             label="Weight (kg)"
-            value={consultation?.weight ? `${consultation.weight} kg` : incident.reg_weight ? `${incident.reg_weight} kg` : '—'}
+            value={consultation?.weight ? `${consultation.weight} kg` : incident.reg_weight ? `${incident.reg_weight} kg` : 'N/A'}
           />
           <ReadOnlyField
             label="Name of Attending Provider"
@@ -643,7 +643,7 @@ function Form2TabView({
   }
 
   const doc = assessments[0];
-  const exposureCategory = String(firstNonEmpty(doc.exposure_category, incident.exposure_category, '—')).toUpperCase();
+  const exposureCategory = String(firstNonEmpty(doc.exposure_category, incident.exposure_category, 'N/A')).toUpperCase();
   const isCategory1 = exposureCategory === 'I';
   const categoryTone = exposureCategory === 'III' ? 'red' : exposureCategory === 'II' ? 'amber' : 'green';
 
@@ -689,9 +689,9 @@ function Form2TabView({
             value={asDisplayValue(firstNonEmpty(doc.referred_by, doc.referred_from, 'Walk-in / None'))}
           />
           <ReadOnlyField label="Blood Pressure (mmHg)" value={asDisplayValue(doc.blood_pressure)} />
-          <ReadOnlyField label="Temperature (°C)" value={doc.temperature ? `${doc.temperature} °C` : '—'} />
-          <ReadOnlyField label="Height (cm)" value={doc.height ? `${doc.height} cm` : '—'} />
-          <ReadOnlyField label="Weight (kg)" value={doc.weight ? `${doc.weight} kg` : '—'} />
+          <ReadOnlyField label="Temperature (°C)" value={doc.temperature ? `${doc.temperature} °C` : 'N/A'} />
+          <ReadOnlyField label="Height (cm)" value={doc.height ? `${doc.height} cm` : 'N/A'} />
+          <ReadOnlyField label="Weight (kg)" value={doc.weight ? `${doc.weight} kg` : 'N/A'} />
           {Boolean(doc.heart_rate) && (
             <ReadOnlyField label="Heart Rate (bpm)" value={`${doc.heart_rate} bpm`} />
           )}
@@ -742,7 +742,7 @@ function Form2TabView({
           />
           <ReadOnlyField
             label="Wound Washed with Soap and Water"
-            value={incident.site_washed ? 'Yes (Soap & Water)' : incident.site_washed === false ? 'No' : '—'}
+            value={incident.site_washed ? 'Yes (Soap & Water)' : incident.site_washed === false ? 'No' : 'N/A'}
           />
           <ReadOnlyField
             label="Biting Animal"
@@ -765,7 +765,7 @@ function Form2TabView({
           />
           <ReadOnlyField
             label="Doctor’s Diagnosis"
-            value={asDisplayValue(doc.diagnosis || (exposureCategory !== '—' ? `Animal Bite Exposure — Category ${exposureCategory}` : '—'))}
+            value={asDisplayValue(doc.diagnosis || (exposureCategory !== 'N/A' ? `Animal Bite Exposure — Category ${exposureCategory}` : 'N/A'))}
           />
           <ReadOnlyField
             label="Clinical Findings / Doctor's Notes"
@@ -876,7 +876,7 @@ function Form3TabView({
   }
 
   const category = String(
-    firstNonEmpty(treatmentCard?.exposure_category, incident.exposure_category, '—')
+    firstNonEmpty(treatmentCard?.exposure_category, incident.exposure_category, 'N/A')
   ).toUpperCase();
   const isCategory1 = category === 'I';
   const categoryTone = category === 'III' ? 'red' : category === 'II' ? 'amber' : 'green';
@@ -912,7 +912,7 @@ function Form3TabView({
           r.route ? String(r.route).toUpperCase() : 'IM',
           r.injection_site ? String(r.injection_site) : null,
         ].filter(Boolean).join(' · '),
-        dosageMl: r.dosage_ml ? `${r.dosage_ml} mL` : '—',
+        dosageMl: r.dosage_ml ? `${r.dosage_ml} mL` : 'N/A',
         batchNo: asDisplayValue(r.batch_no),
         nurseName: getStaffName(r),
         status: 'Administered',
@@ -930,12 +930,12 @@ function Form3TabView({
           doseNumber: dNum,
           period: doseNumberLabel(dNum),
           scheduledDate: asDate(s.scheduled_date),
-          treatmentDate: '—',
+          treatmentDate: 'N/A',
           vaccineBrand: asDisplayValue(firstNonEmpty(s.vaccine_brand, s.vaccine_generic)),
-          routeSite: '—',
-          dosageMl: s.dosage_ml ? `${s.dosage_ml} mL` : '—',
-          batchNo: '—',
-          nurseName: '—',
+          routeSite: 'N/A',
+          dosageMl: s.dosage_ml ? `${s.dosage_ml} mL` : 'N/A',
+          batchNo: 'N/A',
+          nurseName: 'N/A',
           status: s.status === 'missed' ? 'Missed' : 'Scheduled',
         });
       }
@@ -964,7 +964,7 @@ function Form3TabView({
     if (avail === true || avail === 'yes' || avail === 1) return 'Yes';
     if (avail === false || avail === 'no' || avail === 0) return 'No';
     if (avail === null || avail === undefined) {
-      return (incident.animal_available_answered || treatmentCard?.animal_available_answered) ? 'Unknown' : '—';
+      return (incident.animal_available_answered || treatmentCard?.animal_available_answered) ? 'Unknown' : 'N/A';
     }
     return asDisplayValue(avail);
   })();

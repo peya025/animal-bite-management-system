@@ -1,15 +1,12 @@
-import React from 'react';
+import React, { type ReactNode } from 'react';
 import type { TreatmentFormData } from '../../types/consultation.types';
+import { NATURE_OF_VISIT_OPTIONS } from '../../constants/consultation.constants';
 import { splitBloodPressure } from '../../utils/consultationHelpers';
-import { FormField } from '../FormField';
-import VitalStatusIndicator from '../VitalStatusIndicator';
 import { getTemperatureStatus } from '../../utils/vitalSignStatus';
 
 interface VitalsConsultationSectionProps {
   formData: TreatmentFormData;
-  // isFormDisabled and onFieldChange/onSetReferredBy are kept in the interface
-  // for backward-compatibility with call sites but are no longer used —
-  // Section III is always read-only in Form 2.
+  // Kept for backward-compatibility with call sites — Section II is always read-only in Form 2.
   isFormDisabled: boolean;
   onFieldChange: (
     key: keyof TreatmentFormData
@@ -17,36 +14,59 @@ interface VitalsConsultationSectionProps {
   onSetReferredBy: (val: string) => void;
 }
 
-const POPPINS = "'Poppins', sans-serif";
-
-/** Style for every read-only value cell */
-const RO: React.CSSProperties = {
-  display: 'block',
-  minHeight: 46,
-  padding: '10px 18px',
-  fontSize: 14,
+const LABEL_STYLE: React.CSSProperties = {
+  fontSize: 11,
   fontWeight: 600,
-  fontFamily: POPPINS,
-  color: 'var(--input-text, #111827)',
-  background: 'var(--bg-secondary, #f8fafc)',
-  border: '1px solid var(--input-border, #d7e3da)',
-  borderRadius: 9999,
-  lineHeight: '1.5',
-  boxSizing: 'border-box',
+  letterSpacing: '0.04em',
+  textTransform: 'uppercase',
+  color: 'var(--text-secondary, #94a3b8)',
+  marginBottom: 4,
 };
 
-const EMPTY = (
-  <span style={{ fontStyle: 'italic', fontWeight: 400, fontFamily: POPPINS, color: 'var(--text-muted, #9ca3af)' }}>
-    —
-  </span>
-);
+const UNIT_STYLE: React.CSSProperties = {
+  fontSize: 12,
+  fontWeight: 400,
+  color: 'var(--text-secondary, #94a3b8)',
+  marginLeft: 3,
+};
+
+function VitalField({
+  label,
+  value,
+  full,
+}: {
+  label: string;
+  value: ReactNode | null;
+  full?: boolean;
+}) {
+  const empty = value === null || value === undefined || value === '';
+  return (
+    <div style={full ? { gridColumn: '1 / -1' } : undefined}>
+      <div style={LABEL_STYLE}>{label}</div>
+      <div
+        style={{
+          fontSize: 13.5,
+          lineHeight: 1.45,
+          fontWeight: 400,
+          color: empty ? 'var(--text-secondary, #94a3b8)' : 'var(--text-primary, #0f172a)',
+          display: 'flex',
+          alignItems: 'center',
+          gap: 8,
+          flexWrap: 'wrap',
+        }}
+      >
+        {empty ? '—' : value}
+      </div>
+    </div>
+  );
+}
 
 /**
- * III. Consultation Details & Vitals — Form 2 (Doctor view)
+ * II. Consultation Details & Vitals — Form 2 (Doctor view)
  *
- * Always read-only. Values were entered by Registration Staff during patient
- * registration and stored in treatment_records. The Doctor can VIEW but never
- * EDIT these fields from Form 2.
+ * Always read-only. Consolidates Registration-recorded Mode of Transaction,
+ * Nature of Visit, Referral details, Consultation date/time, Vitals, and
+ * Attending Provider into one clean summary card.
  */
 export default function VitalsConsultationSection({
   formData,
@@ -70,125 +90,144 @@ export default function VitalsConsultationSection({
     }
   };
 
+  const formattedDate = formData.date_of_consultation
+    ? new Date(`${formData.date_of_consultation}T00:00:00`).toLocaleDateString('en-PH', {
+        year: 'numeric',
+        month: 'long',
+        day: 'numeric',
+      })
+    : null;
+
+  const isReferral = formData.mode_of_transaction === 'referral';
+  const modeLabel = isReferral ? 'Referral' : 'Walk-in';
+  const natureLabel =
+    NATURE_OF_VISIT_OPTIONS.find((opt) => opt.value === formData.nature_of_visit)?.label || null;
+
   return (
     <div className="fm-section">
-      <h3 className="fm-section-title">III. Consultation Details &amp; Vitals</h3>
+      <h3 className="fm-section-title">II. Consultation Details &amp; Vitals</h3>
 
-      {/* Banner — tells the Doctor these values came from Registration Staff */}
       <div
         style={{
-          display: 'flex',
-          alignItems: 'flex-start',
-          gap: 10,
-          background: 'var(--info-bg, #eff6ff)',
-          border: '1px solid var(--info-border, #bfdbfe)',
-          borderRadius: 8,
-          padding: '10px 14px',
-          marginBottom: 16,
-          fontSize: 13,
-          color: 'var(--info-text, #1d4ed8)',
+          padding: '16px 18px',
+          border: '1px solid var(--border-glow, #e5e7eb)',
+          borderRadius: 12,
+          background: 'var(--card-bg-solid, #ffffff)',
         }}
       >
-        <span style={{ fontSize: 16, flexShrink: 0, marginTop: 1 }}>ℹ️</span>
-        <span>
-          <strong>Entered by Registration Staff during patient registration.</strong>{' '}
-          These values are read-only. Only Registration Staff can update them through Patient Registration.
-        </span>
-      </div>
+        <p
+          style={{
+            margin: '0 0 16px',
+            paddingBottom: 12,
+            borderBottom: '1px solid var(--border-glow, #f1f5f9)',
+            color: 'var(--text-secondary, #64748b)',
+            fontSize: 12,
+            lineHeight: 1.5,
+          }}
+        >
+          Recorded by Registration Staff during registration (read-only for Doctor).
+        </p>
 
-      <div className="fm-grid">
-        {/* Date of Consultation */}
-        <FormField label="Date of Consultation">
-          <span style={RO}>
-            {formData.date_of_consultation
-              ? new Date(formData.date_of_consultation + 'T00:00:00').toLocaleDateString('en-PH', {
-                  year: 'numeric', month: 'long', day: 'numeric',
-                })
-              : EMPTY}
-          </span>
-        </FormField>
+        <div
+          style={{
+            display: 'grid',
+            gridTemplateColumns: 'repeat(auto-fit, minmax(170px, 1fr))',
+            gap: '16px 24px',
+          }}
+        >
+          <VitalField label="Mode of transaction" value={modeLabel} />
 
-        {/* Consultation Time */}
-        <FormField label="Consultation Time (AM/PM)">
-          <span style={RO}>
-            {formatTime(formData.consultation_time) || EMPTY}
-          </span>
-        </FormField>
+          <VitalField label="Nature of visit" value={natureLabel} />
 
-        {/* Blood Pressure */}
-        <FormField label="Blood Pressure (mmHg)" hint="Systolic / Diastolic">
-          <span style={RO}>
-            {formData.blood_pressure
-              ? (
+          <VitalField label="Date of consultation" value={formattedDate} />
+
+          <VitalField label="Consultation time" value={formatTime(formData.consultation_time)} />
+
+          <VitalField
+            label="Blood pressure"
+            value={
+              formData.blood_pressure ? (
+                <span>
+                  {systolic} / {diastolic}
+                  <span style={UNIT_STYLE}>mmHg</span>
+                </span>
+              ) : null
+            }
+          />
+
+          <VitalField
+            label="Temperature"
+            value={
+              formData.temperature ? (
                 <>
-                  {systolic}
-                  <span style={{ margin: '0 4px', color: 'var(--text-secondary, #6b7280)' }}>/</span>
-                  {diastolic}{' '}
-                  <span style={{ fontSize: 12, fontWeight: 400, color: 'var(--text-secondary, #6b7280)' }}>mmHg</span>
+                  <span>
+                    {formData.temperature}
+                    <span style={UNIT_STYLE}>°C</span>
+                  </span>
+                  {temperatureStatus && (
+                    <span
+                      style={{
+                        display: 'inline-flex',
+                        alignItems: 'center',
+                        padding: '1px 8px',
+                        borderRadius: 999,
+                        fontSize: 11,
+                        fontWeight: 600,
+                        lineHeight: 1.5,
+                        color: temperatureStatus.color,
+                        background: temperatureStatus.backgroundColor,
+                        border: `1px solid ${temperatureStatus.borderColor}`,
+                      }}
+                    >
+                      {temperatureStatus.label}
+                    </span>
+                  )}
                 </>
-              )
-              : EMPTY}
-          </span>
-        </FormField>
+              ) : null
+            }
+          />
 
-        {/* Temperature */}
-        <FormField label="Temperature (°C)">
-          <span
-            style={{
-              ...RO,
-              borderColor: (temperatureStatus && formData.temperature) ? temperatureStatus.borderColor : RO.borderColor,
-              background: (temperatureStatus && formData.temperature) ? temperatureStatus.backgroundColor : RO.background,
-            }}
-          >
-            {formData.temperature
-              ? (
-                <>
-                  {formData.temperature}{' '}
-                  <span style={{ fontSize: 12, fontWeight: 400, color: 'var(--text-secondary, #6b7280)' }}>°C</span>
-                </>
-              )
-              : EMPTY}
-          </span>
-          {temperatureStatus && formData.temperature && (
-            <VitalStatusIndicator status={temperatureStatus} />
+          <VitalField
+            label="Height"
+            value={
+              formData.height ? (
+                <span>
+                  {formData.height}
+                  <span style={UNIT_STYLE}>cm</span>
+                </span>
+              ) : null
+            }
+          />
+
+          <VitalField
+            label="Weight"
+            value={
+              formData.weight ? (
+                <span>
+                  {formData.weight}
+                  <span style={UNIT_STYLE}>kg</span>
+                </span>
+              ) : null
+            }
+          />
+
+          <VitalField
+            label="Attending provider"
+            value={formData.name_of_attending_provider || null}
+          />
+
+          {(isReferral || Boolean(formData.referred_by)) && (
+            <VitalField label="Referred by" value={formData.referred_by || null} />
           )}
-        </FormField>
 
-        {/* Height */}
-        <FormField label="Height (cm)">
-          <span style={RO}>
-            {formData.height
-              ? (
-                <>
-                  {formData.height}{' '}
-                  <span style={{ fontSize: 12, fontWeight: 400, color: 'var(--text-secondary, #6b7280)' }}>cm</span>
-                </>
-              )
-              : EMPTY}
-          </span>
-        </FormField>
-
-        {/* Weight */}
-        <FormField label="Weight (kg)">
-          <span style={RO}>
-            {formData.weight
-              ? (
-                <>
-                  {formData.weight}{' '}
-                  <span style={{ fontSize: 12, fontWeight: 400, color: 'var(--text-secondary, #6b7280)' }}>kg</span>
-                </>
-              )
-              : EMPTY}
-          </span>
-        </FormField>
-
-        {/* Name of Attending Provider */}
-        <FormField label="Name of Attending Provider" className="fm-grid--full" hint="From patient's referral paper form">
-          <span style={RO}>
-            {formData.name_of_attending_provider || EMPTY}
-          </span>
-        </FormField>
-
+          {isReferral && (
+            <VitalField
+              label="Referred to"
+              value="Tagoloan Rural Health Unit (RHU) / ABTC"
+              full
+            />
+          )}
+        </div>
       </div>
     </div>
   );

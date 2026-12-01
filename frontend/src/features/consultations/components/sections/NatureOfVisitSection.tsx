@@ -26,7 +26,6 @@ export default function NatureOfVisitSection({
           id="field-nature_of_visit"
           label="Nature of Visit"
           className="fm-grid--full"
-          hint="Set by Registration Staff during patient registration (View-only for Doctor)"
         >
           <div className="fm-radio-group" role="radiogroup" aria-label="Nature of Visit">
             {NATURE_OF_VISIT_OPTIONS.map((option) => {

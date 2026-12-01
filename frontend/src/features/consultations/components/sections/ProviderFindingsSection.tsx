@@ -29,7 +29,7 @@ export default function ProviderFindingsSection({
 
   return (
     <div className="fm-section">
-      <h3 className="fm-section-title">VIII. Laboratory Findings &amp; Diagnostic Impression</h3>
+      <h3 className="fm-section-title">Laboratory Findings &amp; Diagnostic Impression</h3>
 
       <div className="fm-grid">
         <FormField label="Name of Health Care Provider">

@@ -42,7 +42,7 @@ export default function PrescribedVaccineSection({
 
   return (
     <div className="fm-section">
-      <h3 className="fm-section-title">VII. Prescribed PEP Vaccine & Treatment Order</h3>
+      <h3 className="fm-section-title">Prescribed PEP Vaccine & Treatment Order</h3>
 
       <div className="fm-grid">
         <div className="fm-field fm-grid--full">
@@ -102,11 +102,11 @@ export default function PrescribedVaccineSection({
               </span>
             ) : null}
           </div>
-          <span className="registration-field-hint" style={{ marginBottom: 8, display: 'block', color: isCategory1 ? '#b45309' : undefined, fontWeight: isCategory1 ? 600 : undefined }}>
-            {isCategory1
-              ? 'Anti-rabies PEP is not indicated for Category I exposures. If rabies vaccination is clinically warranted upon review, update the Exposure Category above (or document pre-exposure vaccination separately).'
-              : 'Select the vaccine to prescribe for PEP. This will pre-fill and lock the nurse\'s Form 3 vaccine selection.'}
-          </span>
+          {isCategory1 && (
+            <span className="registration-field-hint" style={{ marginBottom: 8, display: 'block', color: '#b45309', fontWeight: 600 }}>
+              Anti-rabies PEP is not indicated for Category I exposures. If rabies vaccination is clinically warranted upon review, update the Exposure Category above (or document pre-exposure vaccination separately).
+            </span>
+          )}
 
           <div style={{ display: 'flex', alignItems: 'flex-start', gap: 12, flexWrap: 'wrap' }}>
             <div style={{ flex: 1, minWidth: 260 }}>
@@ -193,7 +193,7 @@ export default function PrescribedVaccineSection({
           </div>
         </div>
 
-        <FormField label="Medication / Treatment" className="fm-grid--full" hint="Automatically populated from the Prescribed PEP Vaccine above.">
+        <FormField label="Medication / Treatment" className="fm-grid--full">
           <input
             className="fm-input"
             type="text"

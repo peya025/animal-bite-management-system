@@ -15,9 +15,7 @@ import DraftStatusBadge from '../../../shared/components/DraftStatusBadge';
 
 import ConsultationBanners from './sections/ConsultationBanners';
 import PatientInfoSection from './sections/PatientInfoSection';
-import ReferralSection from './sections/ReferralSection';
 import VitalsConsultationSection from './sections/VitalsConsultationSection';
-import NatureOfVisitSection from './sections/NatureOfVisitSection';
 import ConsultationTypesSection from './sections/ConsultationTypesSection';
 import ClinicalNotesSection from './sections/ClinicalNotesSection';
 import TransferReferralSection from './sections/TransferReferralSection';
@@ -157,10 +155,6 @@ export default function GeneralTreatmentForm(props: GeneralTreatmentFormProps) {
         onSubmit={(event) => event.preventDefault()}
         onKeyDown={(event) => advanceOnEnter(event, handleFormSubmit)}
       >
-        <p className="registration-intro">
-          <strong>Required fields are marked with *.</strong> Press Enter in a text field to move to the next field, or use Tab.
-        </p>
-
         {error && (
           <p ref={summaryRef} tabIndex={-1} role="alert" className="registration-error">
             {error}
@@ -296,12 +290,7 @@ export default function GeneralTreatmentForm(props: GeneralTreatmentFormProps) {
           patientReportedIntake={patientReportedIntake}
         />
 
-        {/* SECTION 2: CHU / RHU Personnel Only */}
-        <ReferralSection
-          formData={formData}
-        />
-
-        {/* SECTION 3: Consultation Details & Vitals */}
+        {/* SECTION 2: Consultation Details & Vitals (Read-only Registration Summary) */}
         {isSectionEnabled('triage_section_enabled') && (
         <VitalsConsultationSection
           formData={formData}
@@ -311,16 +300,7 @@ export default function GeneralTreatmentForm(props: GeneralTreatmentFormProps) {
         />
         )}
 
-        {/* SECTION 4: Nature of Visit (Read-only from Form 1) & Exposure Category */}
-        <NatureOfVisitSection
-          natureOfVisit={formData.nature_of_visit}
-          exposureCategory={formData.exposure_category}
-          isFormDisabled={isFormDisabled}
-          exposureCategoryError={fieldErrors.exposure_category}
-          onExposureCategoryChange={handleFieldChange('exposure_category')}
-        />
-
-        {/* SECTION 5: Type of Consultation (Hidden in Doctor/Triage role view) */}
+        {/* Optional Type of Consultation (Hidden in Doctor/Triage role view) */}
         {!shouldHideConsultationType && (
           <ConsultationTypesSection
             consultationTypes={formData.consultation_types}
@@ -330,12 +310,13 @@ export default function GeneralTreatmentForm(props: GeneralTreatmentFormProps) {
           />
         )}
 
-        {/* SECTION 6: Clinical Notes (Chief Complaints + Diagnosis checklist) */}
+        {/* Clinical Assessment (Exposure Category + Chief Complaints + Diagnosis) */}
         <ClinicalNotesSection
           formData={formData}
           isFormDisabled={isFormDisabled}
           checkedDiagnoses={checkedDiagnoses}
           fieldErrors={fieldErrors}
+          sectionNumber={shouldHideConsultationType ? 'III' : 'IV'}
           onFieldChange={handleFieldChange}
           onFieldBlur={handleFieldBlur}
           onToggleDiagnosis={toggleDiagnosis}

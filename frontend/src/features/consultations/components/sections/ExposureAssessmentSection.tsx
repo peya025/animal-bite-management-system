@@ -1,3 +1,4 @@
+import type { ReactNode } from 'react';
 import {
   ANIMAL_SPECIES_OPTIONS,
   BODY_PART_GROUP_OPTIONS,
@@ -20,18 +21,52 @@ const animalLabels: Record<string, string> = Object.fromEntries(
   ANIMAL_SPECIES_OPTIONS.map((option) => [option.value, option.label]),
 );
 
-const display = (value: unknown) => {
+const isEmpty = (value: unknown) => value === null || value === undefined || value === '';
+
+const display = (value: unknown): string | null => {
   if (value === true) return 'Yes';
   if (value === false) return 'No';
-  if (value === null || value === undefined || value === '') return 'Not reported';
+  if (isEmpty(value)) return null;
   return String(value).replaceAll('_', ' ');
 };
 
-export default function ExposureAssessmentSection({
-  patientReportedIntake,
-}: Props) {
+const joinParts = (parts: Array<string | null | undefined>, sep = ' · ') =>
+  parts.filter((p) => p && String(p).trim() !== '').join(sep) || null;
+
+const LABEL_STYLE = {
+  fontSize: 11,
+  fontWeight: 600,
+  letterSpacing: '0.04em',
+  textTransform: 'uppercase' as const,
+  color: 'var(--text-secondary, #94a3b8)',
+  marginBottom: 3,
+};
+
+function Field({ label, value, full }: { label: string; value: ReactNode | null; full?: boolean }) {
+  const empty = value === null || value === undefined || value === '';
+  return (
+    <div style={full ? { gridColumn: '1 / -1' } : undefined}>
+      <div style={LABEL_STYLE}>{label}</div>
+      <div
+        style={{
+          fontSize: 13,
+          lineHeight: 1.45,
+          color: empty ? 'var(--text-secondary, #94a3b8)' : 'var(--text-primary, #0f172a)',
+          fontWeight: empty ? 400 : 500,
+          textTransform: empty ? 'none' : undefined,
+        }}
+      >
+        {empty ? 'Not reported' : value}
+      </div>
+    </div>
+  );
+}
+
+export default function ExposureAssessmentSection({ patientReportedIntake }: Props) {
   const { clinicalOptions } = useClinicModuleConfig();
   if (!patientReportedIntake) return null;
+
+  const intake = patientReportedIntake as PatientReportedIntake & Record<string, any>;
 
   const resolvedExposureLabels: Record<string, string> = {
     ...exposureLabels,
@@ -42,116 +77,131 @@ export default function ExposureAssessmentSection({
     ...Object.fromEntries(clinicalOptions.body_part_groups.map((o) => [o.key, o.label])),
   };
 
-  const reportedMode =
-    patientReportedIntake?.reported_mode_of_exposure ||
-    patientReportedIntake?.exposure_type ||
-    '';
-  const reportedBodyGroup =
-    patientReportedIntake?.body_part_group ||
-    patientReportedIntake?.body_part_exposed ||
-    '';
-  const reportedSpecies =
-    patientReportedIntake?.animal_species ||
-    patientReportedIntake?.animal_type ||
-    '';
+  const reportedMode = intake.reported_mode_of_exposure || intake.exposure_type || '';
+  const reportedBodyGroup = intake.body_part_group || intake.body_part_exposed || '';
+  const reportedSpecies = intake.animal_species || intake.animal_type || '';
+
+  const incidentDate = display(intake.date_of_exposure || intake.bite_date);
+  const incidentTime = display(intake.time_of_exposure || intake.incident_time);
+
+  const bodySite = joinParts([
+    resolvedBodyPartLabels[reportedBodyGroup] || display(reportedBodyGroup),
+    display(intake.body_part_detail || intake.wound_location),
+    display(intake.laterality),
+  ]);
+
+  const animal = joinParts([
+    animalLabels[reportedSpecies] || display(reportedSpecies),
+    display(intake.animal_species_other),
+    display(intake.animal_ownership || intake.animal_status),
+  ]);
+
+  const woundWashed = isEmpty(intake.site_washed)
+    ? null
+    : joinParts([
+        display(intake.site_washed),
+        display(intake.wash_method),
+        intake.wash_duration_minutes != null ? `${intake.wash_duration_minutes} mins` : null,
+      ]);
+
+  const pastBite = isEmpty(intake.past_bite_history)
+    ? null
+    : joinParts([display(intake.past_bite_history), display(intake.past_bite_dates)]);
+
+  const hasReferralVitals = Boolean(
+    intake.referral_facility ||
+      intake.referral_blood_pressure ||
+      intake.referral_temperature ||
+      intake.referral_provider_name,
+  );
 
   return (
     <div className="fm-section">
       <h3 className="fm-section-title">Patient-Reported Mobile Intake</h3>
 
-      <div style={{ padding: 16, border: '1px solid #bfdbfe', borderRadius: 10, background: '#eff6ff' }}>
-          <div style={{ fontSize: 13, fontWeight: 700, color: '#1e40af', marginBottom: 4 }}>
-            Patient-Reported Mobile Intake
-          </div>
-          <p style={{ margin: '0 0 12px', color: '#475569', fontSize: 12 }}>
-            Patient-reported information only. The doctor assesses Exposure Category in Form 2; the nurse verifies the other exposure details in Form 3.
-          </p>
-          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(180px, 1fr))', gap: '10px 18px', fontSize: 12.5 }}>
-            <div>
-              <strong>Incident:</strong>{' '}
-              {display(patientReportedIntake.date_of_exposure || patientReportedIntake.bite_date)}{' '}
-              {display(patientReportedIntake.time_of_exposure || patientReportedIntake.incident_time) !== 'Not reported'
-                ? `at ${display(patientReportedIntake.time_of_exposure || patientReportedIntake.incident_time)}`
-                : ''}
-            </div>
-            <div><strong>Place:</strong> {display(patientReportedIntake.place_of_exposure || patientReportedIntake.bite_place)}</div>
-            <div><strong>Reported exposure:</strong> {resolvedExposureLabels[reportedMode] || display(reportedMode)}</div>
-            <div>
-              <strong>Body site:</strong>{' '}
-              {resolvedBodyPartLabels[reportedBodyGroup] || display(reportedBodyGroup)}
-              {' - '}
-              {display(patientReportedIntake.body_part_detail || patientReportedIntake.wound_location)}
-              {' '}({display(patientReportedIntake.laterality)})
-            </div>
-            <div>
-              <strong>Animal:</strong>{' '}
-              {animalLabels[reportedSpecies] || display(reportedSpecies)}
-              {patientReportedIntake.animal_species_other ? ` - ${patientReportedIntake.animal_species_other}` : ''}
-              {' - '}
-              {display(patientReportedIntake.animal_ownership || patientReportedIntake.animal_status)}
-            </div>
-            <div><strong>Available for observation:</strong> {display(patientReportedIntake.animal_available)}</div>
-            <div><strong>Reported animal condition:</strong> {display(patientReportedIntake.animal_condition_reported)}</div>
-            <div>
-              <strong>Wound washed:</strong> {display(patientReportedIntake.site_washed)}
-              {patientReportedIntake.wash_method ? ` - ${display(patientReportedIntake.wash_method)}` : ''}
-              {patientReportedIntake.wash_duration_minutes != null
-                ? ` (${patientReportedIntake.wash_duration_minutes} mins)`
-                : ''}
-            </div>
-            <div><strong>Past bite history:</strong> {display(patientReportedIntake.past_bite_history)} {patientReportedIntake.past_bite_dates ? `(${patientReportedIntake.past_bite_dates})` : ''}</div>
-            <div><strong>Prior PEP:</strong> {display(patientReportedIntake.prior_pep_status || patientReportedIntake.prior_rabies_vaccination)}</div>
-            <div><strong>First aid / medicine:</strong> {display(patientReportedIntake.care_received)}</div>
-            <div><strong>Referring facility:</strong> {display(patientReportedIntake.referral_source || (patientReportedIntake as any).referral_facility)}</div>
-            <div style={{ gridColumn: '1 / -1' }}><strong>Patient narrative / description:</strong> {display(patientReportedIntake.incident_narrative || patientReportedIntake.patient_description)}</div>
-          </div>
+      <div
+        style={{
+          padding: '16px 18px',
+          border: '1px solid var(--border-glow, #e5e7eb)',
+          borderRadius: 12,
+          background: 'var(--card-bg-solid, #ffffff)',
+        }}
+      >
+        <p
+          style={{
+            margin: '0 0 16px',
+            paddingBottom: 12,
+            borderBottom: '1px solid var(--border-glow, #f1f5f9)',
+            color: 'var(--text-secondary, #64748b)',
+            fontSize: 12,
+            lineHeight: 1.5,
+          }}
+        >
+          Reported by the patient via the mobile app. The doctor assesses the exposure category in Form 2; the nurse
+          verifies the remaining details in Form 3.
+        </p>
 
-          {Boolean(
-            patientReportedIntake.referral_facility ||
-            patientReportedIntake.referral_blood_pressure ||
-            patientReportedIntake.referral_temperature ||
-            patientReportedIntake.referral_provider_name
-          ) && (
+        <div
+          style={{
+            display: 'grid',
+            gridTemplateColumns: 'repeat(auto-fit, minmax(170px, 1fr))',
+            gap: '16px 24px',
+          }}
+        >
+          <Field label="Incident" value={incidentDate ? joinParts([incidentDate, incidentTime], ' at ') : null} />
+          <Field label="Place" value={display(intake.place_of_exposure || intake.bite_place)} />
+          <Field label="Reported exposure" value={resolvedExposureLabels[reportedMode] || display(reportedMode)} />
+          <Field label="Body site" value={bodySite} />
+
+          <Field label="Animal" value={animal} />
+          <Field label="Available for observation" value={display(intake.animal_available)} />
+          <Field label="Animal condition" value={display(intake.animal_condition_reported)} />
+          <Field label="Wound washed" value={woundWashed} />
+
+          <Field label="Past bite history" value={pastBite} />
+          <Field label="Prior PEP" value={display(intake.prior_pep_status || intake.prior_rabies_vaccination)} />
+          <Field label="First aid / medicine" value={display(intake.care_received)} />
+          <Field label="Referring facility" value={display(intake.referral_source || intake.referral_facility)} />
+
+          <Field
+            label="Patient narrative"
+            value={display(intake.incident_narrative || intake.patient_description)}
+            full
+          />
+        </div>
+
+        {hasReferralVitals && (
+          <div
+            style={{
+              marginTop: 18,
+              paddingTop: 14,
+              borderTop: '1px solid var(--border-glow, #f1f5f9)',
+            }}
+          >
+            <div style={{ ...LABEL_STYLE, marginBottom: 10 }}>Referral & pre-arrival vitals</div>
             <div
               style={{
-                marginTop: 14,
-                padding: '10px 14px',
-                borderRadius: 8,
-                background: '#f8fafc',
-                border: '1px solid #cbd5e1',
-                fontSize: 12,
+                display: 'grid',
+                gridTemplateColumns: 'repeat(auto-fit, minmax(150px, 1fr))',
+                gap: '12px 24px',
               }}
             >
-              <div style={{ fontWeight: 700, color: '#334155', marginBottom: 6, display: 'flex', alignItems: 'center', gap: 6 }}>
-                <span>📋</span> Referral & Pre-Arrival Vitals (from Patient Referral Slip)
-              </div>
-              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(160px, 1fr))', gap: '6px 12px' }}>
-                {patientReportedIntake.referral_facility && (
-                  <div style={{ gridColumn: '1 / -1' }}>
-                    <strong>Referring Facility:</strong> {patientReportedIntake.referral_facility}
-                  </div>
-                )}
-                {patientReportedIntake.referral_provider_name && (
-                  <div><strong>Attending Provider:</strong> {patientReportedIntake.referral_provider_name}</div>
-                )}
-                {patientReportedIntake.referral_blood_pressure && (
-                  <div><strong>Blood Pressure:</strong> {patientReportedIntake.referral_blood_pressure} mmHg</div>
-                )}
-                {patientReportedIntake.referral_temperature && (
-                  <div><strong>Temperature:</strong> {patientReportedIntake.referral_temperature} °C</div>
-                )}
-                {patientReportedIntake.referral_height && (
-                  <div><strong>Height:</strong> {patientReportedIntake.referral_height} cm</div>
-                )}
-                {patientReportedIntake.referral_weight && (
-                  <div><strong>Weight:</strong> {patientReportedIntake.referral_weight} kg</div>
-                )}
-              </div>
-              <p style={{ margin: '6px 0 0', color: '#64748b', fontSize: 11, fontStyle: 'italic' }}>
-                Note: Doctor will confirm or update these vitals in Form 2 Consultation Details below.
-              </p>
+              {intake.referral_facility && <Field label="Referring facility" value={intake.referral_facility} />}
+              {intake.referral_provider_name && (
+                <Field label="Attending provider" value={intake.referral_provider_name} />
+              )}
+              {intake.referral_blood_pressure && (
+                <Field label="Blood pressure" value={`${intake.referral_blood_pressure} mmHg`} />
+              )}
+              {intake.referral_temperature && <Field label="Temperature" value={`${intake.referral_temperature} °C`} />}
+              {intake.referral_height && <Field label="Height" value={`${intake.referral_height} cm`} />}
+              {intake.referral_weight && <Field label="Weight" value={`${intake.referral_weight} kg`} />}
             </div>
-          )}
+            <p style={{ margin: '10px 0 0', color: 'var(--text-secondary, #94a3b8)', fontSize: 11.5 }}>
+              The doctor confirms or updates these vitals in Consultation Details below.
+            </p>
+          </div>
+        )}
       </div>
     </div>
   );

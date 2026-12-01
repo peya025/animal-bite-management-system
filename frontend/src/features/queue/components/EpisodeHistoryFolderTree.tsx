@@ -2,29 +2,15 @@ import { useEffect, useMemo, useState } from 'react';
 import {
   Box,
   Button,
-  Chip,
   CircularProgress,
   Collapse,
-  Paper,
   Stack,
   Typography,
   useTheme,
 } from '@mui/material';
-import {
-  ExpandMore as ExpandMoreIcon,
-  FolderOutlined as FolderIcon,
-  FolderOpenOutlined as FolderOpenIcon,
-  DescriptionOutlined as FileDocIcon,
-  VaccinesOutlined as SyringeIcon,
-  EventNoteOutlined as ScheduleIcon,
-  CheckCircleOutlined as CompletedIcon,
-  BlockOutlined as ClosedIcon,
-  LocalHospitalOutlined as ReferralIcon,
-  UnfoldMore as ExpandAllIcon,
-  UnfoldLess as CollapseAllIcon,
-} from '@mui/icons-material';
+import { ExpandMore as ExpandMoreIcon } from '@mui/icons-material';
 import { HugeiconsIcon } from '@hugeicons/react';
-import { Clock01Icon, PrinterIcon } from '@hugeicons/core-free-icons';
+import { Clock01Icon } from '@hugeicons/core-free-icons';
 import api from '../../../shared/services/api';
 import DohTransferSlipModal from '../../vaccinations/components/DohTransferSlipModal';
 
@@ -75,6 +61,25 @@ interface EpisodeHistoryFolderTreeProps {
   subtitle?: string;
 }
 
+type TreatmentLineItem = {
+  key: string;
+  name: string;
+  batch: string | null;
+  site: string | null;
+  nurse: string | null;
+  isProphylaxis?: boolean;
+};
+
+type VisitDayGroup = {
+  key: string;
+  doseNumber: number;
+  dayLabel: string;
+  date: string | null;
+  timestamp: number;
+  status: 'completed' | 'scheduled' | 'missed' | 'pending';
+  items: TreatmentLineItem[];
+};
+
 type DoseItem = {
   key: string;
   doseNumber: number;
@@ -83,10 +88,12 @@ type DoseItem = {
   date: string | null;
   timestamp: number;
   vaccineBrand?: string | null;
+  medicationGiven?: string | null;
   batchNo?: string | null;
   injectionSite?: string | null;
   nurseName?: string | null;
   isAppointmentOnly?: boolean;
+  isProphylaxis?: boolean;
 };
 
 type ConsultationGroup = {
@@ -104,7 +111,22 @@ type ConsultationGroup = {
   isNoInjection: boolean;
   isTransferred: boolean;
   doses: DoseItem[];
+  visitGroups: VisitDayGroup[];
 };
+
+const PROPHYLAXIS_DOSE_NUMBERS: Record<number, string> = {
+  200: 'ERIG',
+  201: 'HRIG',
+  300: 'TT',
+  400: 'ATS',
+  401: 'TIG',
+};
+
+function isProphylaxisRecord(r: any): boolean {
+  if (r.medication_given && String(r.medication_given).trim() !== '') return true;
+  const dn = r.dose_number !== null && r.dose_number !== undefined ? Number(r.dose_number) : null;
+  return dn !== null && Object.prototype.hasOwnProperty.call(PROPHYLAXIS_DOSE_NUMBERS, dn);
+}
 
 function parseProphylaxisOrders(raw: any): Record<string, any> {
   if (!raw) return {};
@@ -125,7 +147,7 @@ function formatShortDate(raw?: string | null): string {
   const datePart = String(raw).split('T')[0].split(' ')[0];
   const parsed = new Date(`${datePart}T00:00:00`);
   if (Number.isNaN(parsed.getTime())) return datePart;
-  return parsed.toLocaleDateString('en-US', { month: 'short', day: '2-digit', year: 'numeric' });
+  return parsed.toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' });
 }
 
 function toTimestamp(raw?: string | null): number {
@@ -136,24 +158,43 @@ function toTimestamp(raw?: string | null): number {
   return Number.isNaN(ms) ? 0 : ms;
 }
 
+function toDateKey(raw?: string | null): string {
+  if (!raw) return '';
+  return String(raw).split('T')[0].split(' ')[0];
+}
+
+function formatTitleCase(text: string): string {
+  const trimmed = text.trim();
+  if (!trimmed) return '';
+  // Preserve known short clinical acronyms
+  if (/^(TT|ATS|TIG|ERIG|HRIG|RIG|PVRV|PCECV|ID|IM)$/i.test(trimmed)) {
+    return trimmed.toUpperCase();
+  }
+  if (trimmed === trimmed.toUpperCase() && trimmed.length > 4) {
+    return trimmed
+      .toLowerCase()
+      .replace(/\b\w/g, (c) => c.toUpperCase());
+  }
+  return trimmed.charAt(0).toUpperCase() + trimmed.slice(1);
+}
+
 function formatPlanLabel(planType?: string | null): string | null {
   if (!planType) return null;
   const map: Record<string, string> = {
     full_pep: 'Full PEP',
     single_booster: '1-Dose Booster',
     two_dose_booster: '2-Dose Booster',
-    continue_existing_schedule: 'Continue Schedule',
-    no_vaccine: 'No Vaccine',
+    continue_existing_schedule: 'Continue schedule',
+    no_vaccine: 'No vaccine',
   };
   return map[planType] || planType.replaceAll('_', ' ');
 }
 
-function resolveCategoryBadge(episode: EpisodeSummary): string | null {
+function resolveCategoryBadge(episode: EpisodeSummary): { label: string; tier: 'I' | 'II' | 'III' } | null {
   const cat = episode.exposure_category;
-  if (cat && ['I', 'II', 'III'].includes(cat)) return `Cat ${cat}`;
-  if (episode.severity === 'minor') return 'Cat I';
-  if (episode.severity === 'moderate') return 'Cat II';
-  if (episode.severity === 'severe') return 'Cat III';
+  if (cat === 'III' || episode.severity === 'severe') return { label: 'Category III', tier: 'III' };
+  if (cat === 'II' || episode.severity === 'moderate') return { label: 'Category II', tier: 'II' };
+  if (cat === 'I' || episode.severity === 'minor') return { label: 'Category I', tier: 'I' };
   return null;
 }
 
@@ -164,33 +205,123 @@ function episodeTypeLabel(episode: EpisodeSummary): string {
 }
 
 function formatDoseDayLabel(doseNumber: number): string {
+  if (doseNumber === 90) return 'Booster 1';
+  if (doseNumber === 365) return 'Booster 2';
   return `Day ${doseNumber}`;
+}
+
+function formatProphylaxisLineName(dose: DoseItem): string {
+  const med = (dose.medicationGiven || dose.dayLabel || '').trim();
+  const brand = (dose.vaccineBrand || '').trim();
+  const isRig = /rig|erig|hrig|immuno/i.test(med) || /rig|erig|hrig|immuno/i.test(brand);
+
+  if (brand && med && brand.toLowerCase() !== med.toLowerCase()) {
+    const cleanBrand = formatTitleCase(brand);
+    const tag = isRig ? 'RIG' : med.toUpperCase();
+    return `${cleanBrand} (${tag})`;
+  }
+  if (brand) {
+    const cleanBrand = formatTitleCase(brand);
+    return isRig && !/rig/i.test(cleanBrand) ? `${cleanBrand} (RIG)` : cleanBrand;
+  }
+  return formatTitleCase(med || 'Prophylaxis');
 }
 
 function buildRxSummary(record: any, orders: Record<string, any>): string[] {
   const parts: string[] = [];
   const vaccine = record.prescribed_vaccine_type;
   if (vaccine && String(vaccine).trim() && !/no pep/i.test(String(vaccine))) {
-    parts.push(String(vaccine).trim());
+    parts.push(formatTitleCase(String(vaccine)));
   }
   const rig = orders.rig;
   if (rig && rig !== 'none') {
-    parts.push(String(rig).toUpperCase());
+    parts.push(formatTitleCase(String(rig)));
   }
   const tt = orders.tetanus_vaccine;
   if (tt && tt !== 'none') {
-    parts.push(String(tt).toUpperCase());
+    parts.push(formatTitleCase(String(tt)));
   }
   const passive = orders.tetanus_passive;
   if (passive && passive !== 'none') {
-    parts.push(String(passive).toUpperCase());
+    parts.push(formatTitleCase(String(passive)));
   }
   return parts;
 }
 
+function groupDosesIntoVisitDays(doses: DoseItem[]): VisitDayGroup[] {
+  const pepDoses = doses.filter((d) => !d.isProphylaxis);
+  const prophDoses = doses.filter((d) => d.isProphylaxis);
+
+  const groups: VisitDayGroup[] = pepDoses.map((d) => {
+    const items: TreatmentLineItem[] = [];
+    if (d.status === 'completed') {
+      items.push({
+        key: d.key,
+        name: d.vaccineBrand ? formatTitleCase(d.vaccineBrand) : 'Rabies vaccine',
+        batch: d.batchNo ? `Batch ${d.batchNo}` : null,
+        site: d.injectionSite || null,
+        nurse: d.nurseName || null,
+      });
+    }
+    return {
+      key: d.key,
+      doseNumber: d.doseNumber,
+      dayLabel: d.dayLabel,
+      date: d.date,
+      timestamp: d.timestamp,
+      status: d.status === 'voided' ? 'pending' : d.status,
+      items,
+    };
+  });
+
+  // Attach prophylaxis injections (RIG / TT / ATS) to the matching visit day (same date or Day 0),
+  // or create a standalone Prophylaxis day group if no PEP doses exist (e.g., Cat I TT/ATS only).
+  prophDoses.forEach((p) => {
+    const lineItem: TreatmentLineItem = {
+      key: p.key,
+      name: formatProphylaxisLineName(p),
+      batch: p.batchNo ? `Batch ${p.batchNo}` : null,
+      site: p.injectionSite || null,
+      nurse: p.nurseName || null,
+      isProphylaxis: true,
+    };
+
+    const pDateKey = toDateKey(p.date);
+    let targetGroup =
+      groups.find((g) => pDateKey && toDateKey(g.date) === pDateKey) ||
+      groups.find((g) => g.doseNumber === 0) ||
+      groups[0];
+
+    if (targetGroup) {
+      targetGroup.items.push(lineItem);
+      if (p.status === 'completed' && targetGroup.status !== 'completed' && !targetGroup.date && p.date) {
+        targetGroup.date = p.date;
+      }
+    } else {
+      let prophGroup = groups.find((g) => g.doseNumber === -1);
+      if (!prophGroup) {
+        prophGroup = {
+          key: 'prophylaxis-visit',
+          doseNumber: -1,
+          dayLabel: 'Prophylaxis',
+          date: p.date,
+          timestamp: p.timestamp,
+          status: p.status === 'completed' ? 'completed' : 'pending',
+          items: [],
+        };
+        groups.push(prophGroup);
+      }
+      prophGroup.items.push(lineItem);
+    }
+  });
+
+  groups.sort((a, b) => a.doseNumber - b.doseNumber);
+  return groups;
+}
+
 function normalizeEpisodeTree(episode: EpisodeSummary): {
   consultations: ConsultationGroup[];
-  orphanDoses: DoseItem[];
+  orphanVisitGroups: VisitDayGroup[];
   completedDoseCount: number;
   expectedDoseCount: number;
 } {
@@ -199,12 +330,12 @@ function normalizeEpisodeTree(episode: EpisodeSummary): {
   const plan = episode.treatment_plan || episode.treatmentPlan;
   const isEpisodeTransferred = episode.status === 'transferred_out' || Boolean(episode.transferred_to_facility);
 
-  // 1. Separate completed/meaningful consultations (dose_number == null)
+  // 1. Doctor consultations only (dose_number == null AND medication_given == null)
   const rawConsultations = allRecords
     .filter((r: any) => {
       if (r.dose_number !== null && r.dose_number !== undefined) return false;
+      if (isProphylaxisRecord(r)) return false;
       if (r.status === 'voided' || r.voided_at) return false;
-      // Ignore empty registration-prefilled shells with no doctor clinical entries yet
       const isEmptyRegShell =
         r.status === 'scheduled' &&
         !r.chief_complaints &&
@@ -219,16 +350,21 @@ function normalizeEpisodeTree(episode: EpisodeSummary): {
       return Number(a.treatment_id || 0) - Number(b.treatment_id || 0);
     });
 
-  // 2. Collect vaccination records (dose_number != null) and merge upcoming appointments
+  // 2. Vaccination doses + prophylaxis records + scheduled appointments
   const doseByNumber = new Map<number, DoseItem>();
   const allDoses: DoseItem[] = [];
 
   const rawDoseRecords = allRecords
-    .filter((r: any) => r.dose_number !== null && r.dose_number !== undefined && r.status !== 'voided' && !r.voided_at)
-    .sort((a: any, b: any) => Number(a.dose_number) - Number(b.dose_number));
+    .filter((r: any) => {
+      if (r.status === 'voided' || r.voided_at) return false;
+      if (isProphylaxisRecord(r)) return true;
+      return r.dose_number !== null && r.dose_number !== undefined;
+    })
+    .sort((a: any, b: any) => Number(a.dose_number ?? 999) - Number(b.dose_number ?? 999));
 
   rawDoseRecords.forEach((r: any) => {
-    const doseNum = Number(r.dose_number);
+    const isProph = isProphylaxisRecord(r);
+    const doseNum = isProph ? 999 : Number(r.dose_number);
     const statusRaw = String(r.status || 'scheduled').toLowerCase();
     const status: DoseItem['status'] =
       statusRaw === 'completed'
@@ -247,19 +383,31 @@ function normalizeEpisodeTree(episode: EpisodeSummary): {
       (status === 'completed' ? r.provider_name : null) ||
       null;
 
+    const medLabel = isProph
+      ? String(
+          r.medication_given ||
+            PROPHYLAXIS_DOSE_NUMBERS[Number(r.dose_number)] ||
+            'Prophylaxis',
+        )
+      : null;
+
     const item: DoseItem = {
-      key: `tr-${r.treatment_id || doseNum}`,
+      key: `tr-${r.treatment_id || `${medLabel || doseNum}`}`,
       doseNumber: doseNum,
-      dayLabel: formatDoseDayLabel(doseNum),
+      dayLabel: medLabel ? medLabel.toUpperCase() : formatDoseDayLabel(doseNum),
       status,
       date: dateVal,
       timestamp: toTimestamp(dateVal || r.created_at),
       vaccineBrand: r.vaccine_brand || r.vaccine_type || r.prescribed_vaccine_type || null,
+      medicationGiven: medLabel,
       batchNo: r.batch_no || r.vaccine_batch_number || null,
       injectionSite: r.injection_site || null,
       nurseName,
+      isProphylaxis: isProph,
     };
-    doseByNumber.set(doseNum, item);
+    if (!isProph) {
+      doseByNumber.set(doseNum, item);
+    }
     allDoses.push(item);
   });
 
@@ -284,8 +432,6 @@ function normalizeEpisodeTree(episode: EpisodeSummary): {
       allDoses.push(item);
     });
 
-  allDoses.sort((a, b) => a.doseNumber - b.doseNumber);
-
   // 3. Build consultation groups & pair doses chronologically
   const consultations: ConsultationGroup[] = rawConsultations.map((rec: any, idx: number) => {
     const orders = parseProphylaxisOrders(rec.prophylaxis_orders);
@@ -306,7 +452,7 @@ function normalizeEpisodeTree(episode: EpisodeSummary): {
     return {
       record: rec,
       index: idx,
-      label: idx === 0 ? 'Consultation #1 · Initial Assessment' : `Consultation #${idx + 1} · Reassessment`,
+      label: idx === 0 ? 'Consultation 1 · Initial assessment' : `Consultation ${idx + 1} · Reassessment`,
       dateStr,
       timestamp: toTimestamp(rec.created_at || dateStr),
       provider: rec.provider_name || rec.attending_provider || 'Attending Doctor',
@@ -318,6 +464,7 @@ function normalizeEpisodeTree(episode: EpisodeSummary): {
       isNoInjection,
       isTransferred,
       doses: [],
+      visitGroups: [],
     };
   });
 
@@ -329,11 +476,9 @@ function normalizeEpisodeTree(episode: EpisodeSummary): {
     const latestIdx = consultations.length - 1;
     allDoses.forEach((dose) => {
       if (dose.status !== 'completed') {
-        // Pending / scheduled / missed doses attach to the latest governing consultation
         consultations[latestIdx].doses.push(dose);
         return;
       }
-      // Completed dose: match latest consultation at or before administration time
       let targetIdx = 0;
       for (let i = 0; i < consultations.length; i += 1) {
         if (consultations[i].timestamp <= dose.timestamp || dose.timestamp === 0) {
@@ -343,40 +488,30 @@ function normalizeEpisodeTree(episode: EpisodeSummary): {
       consultations[targetIdx].doses.push(dose);
     });
 
-    // Flag earlier consultations that had no completed doses administered before a newer consultation replaced them
     for (let i = 0; i < consultations.length - 1; i += 1) {
       const hasCompletedDose = consultations[i].doses.some((d) => d.status === 'completed');
       if (!hasCompletedDose && !consultations[i].isNoInjection && !consultations[i].isTransferred) {
         consultations[i].isSuperseded = true;
       }
     }
+
+    consultations.forEach((c) => {
+      c.visitGroups = groupDosesIntoVisitDays(c.doses);
+    });
   }
 
-  const completedDoseCount = allDoses.filter((d) => d.status === 'completed').length;
+  const pepDoses = allDoses.filter((d) => !d.isProphylaxis);
+  const completedDoseCount = pepDoses.filter((d) => d.status === 'completed').length;
   const orderedDays = Array.isArray(plan?.ordered_dose_days) ? plan.ordered_dose_days : [];
   const expectedDoseCount =
-    orderedDays.length > 0 ? orderedDays.length : Math.max(allDoses.length, completedDoseCount);
+    orderedDays.length > 0 ? orderedDays.length : Math.max(pepDoses.length, completedDoseCount);
 
   return {
     consultations,
-    orphanDoses,
+    orphanVisitGroups: groupDosesIntoVisitDays(orphanDoses),
     completedDoseCount,
     expectedDoseCount,
   };
-}
-
-function decisionChipProps(decision: string | null): { label: string; bg: string; fg: string } | null {
-  switch (decision) {
-    case 'continue':
-      return { label: 'Continued', bg: '#ecfdf5', fg: '#047857' };
-    case 'modify':
-      return { label: 'Modified', bg: '#fef3c7', fg: '#b45309' };
-    case 'discontinue':
-    case 'no_injection_required':
-      return { label: 'Discontinued', bg: '#f1f5f9', fg: '#475569' };
-    default:
-      return null;
-  }
 }
 
 export default function EpisodeHistoryFolderTree({
@@ -385,8 +520,6 @@ export default function EpisodeHistoryFolderTree({
   initialEpisodes,
   onOpenEpisode,
   onPrintCard,
-  title = 'Episode History',
-  subtitle = 'Organized by episode folder → doctor consultations (Form 2) → linked treatment history (Form 3). Historical files are read-only.',
 }: EpisodeHistoryFolderTreeProps) {
   const theme = useTheme();
   const isDark = theme.palette.mode === 'dark';
@@ -394,24 +527,34 @@ export default function EpisodeHistoryFolderTree({
   const [loading, setLoading] = useState(false);
   const [episodes, setEpisodes] = useState<EpisodeSummary[]>(initialEpisodes ?? []);
   const [expandedEpisodes, setExpandedEpisodes] = useState<Record<number, boolean>>({});
-  const [collapsedConsultations, setCollapsedConsultations] = useState<Record<string, boolean>>({});
+  const [expandedConsultations, setExpandedConsultations] = useState<Record<string, boolean>>({});
   const [reprintEpisode, setReprintEpisode] = useState<EpisodeSummary | null>(null);
 
   useEffect(() => {
     const applyEpisodes = (list: EpisodeSummary[]) => {
       setEpisodes(list);
-      // Auto-expand current episode (or first episode if none matches)
-      const initialExpanded: Record<number, boolean> = {};
+      const nextExpandedEps: Record<number, boolean> = {};
+      const nextExpandedConsults: Record<string, boolean> = {};
       let matched = false;
+
       list.forEach((ep) => {
         const isCur = currentBiteId != null && Number(ep.bite_id) === Number(currentBiteId);
-        initialExpanded[ep.bite_id] = isCur;
+        nextExpandedEps[ep.bite_id] = isCur;
         if (isCur) matched = true;
+
+        // Default: expand only the latest/active consultation per episode; keep replaced ones collapsed
+        const { consultations } = normalizeEpisodeTree(ep);
+        consultations.forEach((c, idx) => {
+          const cKey = `${ep.bite_id}-${c.record.treatment_id || idx}`;
+          nextExpandedConsults[cKey] = idx === consultations.length - 1;
+        });
       });
+
       if (!matched && list.length > 0) {
-        initialExpanded[list[0].bite_id] = true;
+        nextExpandedEps[list[0].bite_id] = true;
       }
-      setExpandedEpisodes(initialExpanded);
+      setExpandedEpisodes(nextExpandedEps);
+      setExpandedConsultations(nextExpandedConsults);
     };
 
     if (initialEpisodes !== undefined) {
@@ -449,13 +592,13 @@ export default function EpisodeHistoryFolderTree({
   };
 
   const toggleConsultation = (key: string) => {
-    setCollapsedConsultations((prev) => ({ ...prev, [key]: !prev[key] }));
+    setExpandedConsultations((prev) => ({ ...prev, [key]: !prev[key] }));
   };
 
   if (loading) {
     return (
       <Box sx={{ textAlign: 'center', py: 6 }}>
-        <CircularProgress size={28} />
+        <CircularProgress size={26} />
         <Typography sx={{ mt: 1, fontSize: 13, color: 'text.secondary' }}>
           Loading episode history…
         </Typography>
@@ -466,7 +609,7 @@ export default function EpisodeHistoryFolderTree({
   if (!episodes.length) {
     return (
       <Box sx={{ textAlign: 'center', py: 6, color: 'text.secondary' }}>
-        <HugeiconsIcon icon={Clock01Icon} size={36} strokeWidth={1.5} />
+        <HugeiconsIcon icon={Clock01Icon} size={34} strokeWidth={1.5} />
         <Typography sx={{ mt: 1, fontSize: 13, fontWeight: 500 }}>
           No previous episodes are on file.
         </Typography>
@@ -474,136 +617,204 @@ export default function EpisodeHistoryFolderTree({
     );
   }
 
-  const treeLineColor = isDark ? 'rgba(148, 163, 184, 0.25)' : '#cbd5e1';
-  const subtleBg = isDark ? 'rgba(255, 255, 255, 0.03)' : '#f8fafc';
-  const cardBg = isDark ? '#09160f' : '#ffffff';
-  const borderDefault = isDark ? 'rgba(148, 163, 184, 0.2)' : '#e2e8f0';
+  const dividerColor = isDark ? 'rgba(148, 163, 184, 0.16)' : '#f1f5f9';
+  const railColor = isDark ? 'rgba(148, 163, 184, 0.24)' : '#e2e8f0';
+  const surfaceBg = isDark ? 'rgba(255, 255, 255, 0.035)' : '#f8fafc';
+  const textStrong = isDark ? '#f8fafc' : '#0f172a';
+  const textBody = isDark ? '#cbd5e1' : '#334155';
+  const textMuted = isDark ? '#94a3b8' : '#64748b';
+  const textSubtle = isDark ? '#64748b' : '#94a3b8';
+  const accentGreen = isDark ? '#34d399' : '#059669';
 
-  const renderDoseRow = (episode: EpisodeSummary, dose: DoseItem, isLast: boolean) => {
-    const statusChip =
-      dose.status === 'completed'
-        ? { label: 'Completed', bg: '#dcfce7', fg: '#15803d' }
-        : dose.status === 'missed'
-          ? { label: 'Missed', bg: '#fee2e2', fg: '#b91c1c' }
-          : { label: 'Scheduled', bg: '#eff6ff', fg: '#1d4ed8' };
-
-    const details = [
-      dose.date ? formatShortDate(dose.date) : null,
-      dose.vaccineBrand || null,
-      dose.batchNo ? `Batch ${dose.batchNo}` : null,
-      dose.injectionSite || null,
-      dose.nurseName ? `by ${dose.nurseName}` : null,
-    ].filter(Boolean);
-
-    return (
-      <Box
-        key={dose.key}
-        sx={{
-          position: 'relative',
-          pl: 2.25,
-          py: 0.65,
-          display: 'flex',
-          alignItems: 'center',
-          justifyContent: 'space-between',
-          gap: 1,
-          flexWrap: 'wrap',
-          '&::before': {
-            content: '""',
-            position: 'absolute',
-            left: 0,
-            top: 0,
-            bottom: isLast ? '50%' : 0,
-            width: '1.5px',
-            bgcolor: treeLineColor,
-          },
-          '&::after': {
-            content: '""',
-            position: 'absolute',
-            left: 0,
-            top: '50%',
-            width: '12px',
-            height: '1.5px',
-            bgcolor: treeLineColor,
-          },
-        }}
-      >
-        <Box sx={{ display: 'flex', alignItems: 'center', gap: 0.9, flexWrap: 'wrap', minWidth: 0 }}>
-          {dose.status === 'completed' ? (
-            <CompletedIcon sx={{ fontSize: 15, color: '#10b981', flexShrink: 0 }} />
-          ) : (
-            <ScheduleIcon sx={{ fontSize: 15, color: dose.status === 'missed' ? '#ef4444' : '#3b82f6', flexShrink: 0 }} />
-          )}
-          <Typography sx={{ fontSize: 12, fontWeight: 700, color: 'text.primary' }}>
-            {dose.dayLabel}
-          </Typography>
-          <Chip
-            label={statusChip.label}
-            size="small"
-            sx={{
-              height: 18,
-              fontSize: 10,
-              fontWeight: 700,
-              bgcolor: statusChip.bg,
-              color: statusChip.fg,
-              '& .MuiChip-label': { px: 0.85 },
-            }}
-          />
-          {details.length > 0 && (
-            <Typography sx={{ fontSize: 11.5, color: 'text.secondary' }}>
-              {details.join(' · ')}
-            </Typography>
-          )}
-        </Box>
-        {dose.status === 'completed' && (
-          <Button
-            size="small"
-            variant="text"
-            onClick={() => onOpenEpisode(episode, 'form3')}
-            sx={{
-              minHeight: 24,
-              py: 0.2,
-              px: 1,
-              fontSize: 11,
-              fontWeight: 600,
-              color: isDark ? '#6ee7b7' : '#047857',
-              textTransform: 'none',
-            }}
-          >
-            View Form 3
-          </Button>
-        )}
-      </Box>
-    );
+  const actionLinkSx = {
+    minHeight: 'unset',
+    minWidth: 'unset',
+    p: 0,
+    fontSize: 13,
+    fontWeight: 600,
+    color: accentGreen,
+    textTransform: 'none' as const,
+    bgcolor: 'transparent',
+    '&:hover': {
+      bgcolor: 'transparent',
+      textDecoration: 'underline',
+    },
   };
+
+  const strokeButtonSx = {
+    minHeight: 28,
+    minWidth: 'unset',
+    py: 0.35,
+    px: 1.35,
+    fontSize: 12,
+    fontWeight: 600,
+    color: accentGreen,
+    textTransform: 'none' as const,
+    bgcolor: 'transparent',
+    background: 'transparent',
+    border: `1px solid ${isDark ? 'rgba(52, 211, 153, 0.38)' : 'rgba(5, 150, 105, 0.35)'}`,
+    borderRadius: 1.75,
+    lineHeight: 1.3,
+    '&:hover': {
+      bgcolor: 'transparent',
+      background: 'transparent',
+      borderColor: accentGreen,
+    },
+  };
+
+  const renderVisitGroupsPanel = (episode: EpisodeSummary, visitGroups: VisitDayGroup[]) => (
+    <Box
+      sx={{
+        mt: 1.75,
+        px: 2.25,
+        py: 1.75,
+        borderRadius: 2.5,
+        bgcolor: surfaceBg,
+      }}
+    >
+      {/* Treatment panel header */}
+      <Box sx={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', mb: 1.5 }}>
+        <Typography
+          sx={{
+            fontSize: 10.5,
+            fontWeight: 700,
+            letterSpacing: '0.07em',
+            textTransform: 'uppercase',
+            color: textSubtle,
+          }}
+        >
+          TREATMENT
+        </Typography>
+        <Button
+          size="small"
+          variant="outlined"
+          onClick={() => onOpenEpisode(episode, 'form3')}
+          sx={strokeButtonSx}
+        >
+          View Form 3
+        </Button>
+      </Box>
+
+      {/* Visit days (Day 0, Day 3, Day 7...) */}
+      <Stack spacing={0}>
+        {visitGroups.map((group, gIdx) => {
+          const isCompleted = group.status === 'completed';
+          const isMissed = group.status === 'missed';
+
+          return (
+            <Box
+              key={group.key}
+              sx={{
+                pt: gIdx === 0 ? 0 : 1.5,
+                pb: gIdx === visitGroups.length - 1 ? 0 : 1.5,
+                borderBottom: gIdx === visitGroups.length - 1 ? 'none' : `1px solid ${dividerColor}`,
+              }}
+            >
+              {/* Day Header Row */}
+              <Box sx={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 1 }}>
+                <Box sx={{ display: 'flex', alignItems: 'baseline', gap: 1 }}>
+                  <Typography
+                    sx={{
+                      fontSize: 13,
+                      fontWeight: 700,
+                      color: isCompleted ? textStrong : textMuted,
+                    }}
+                  >
+                    {group.dayLabel}
+                  </Typography>
+                  {group.date && (
+                    <Typography sx={{ fontSize: 12.5, color: textSubtle }}>
+                      {formatShortDate(group.date)}
+                    </Typography>
+                  )}
+                </Box>
+
+                {/* Status Indicator */}
+                <Box sx={{ display: 'flex', alignItems: 'center', gap: 0.75 }}>
+                  {isCompleted ? (
+                    <Box sx={{ width: 6, height: 6, borderRadius: '50%', bgcolor: '#10b981' }} />
+                  ) : isMissed ? (
+                    <Box sx={{ width: 6, height: 6, borderRadius: '50%', bgcolor: '#ef4444' }} />
+                  ) : (
+                    <Box
+                      sx={{
+                        width: 6,
+                        height: 6,
+                        borderRadius: '50%',
+                        border: `1.5px solid ${textSubtle}`,
+                      }}
+                    />
+                  )}
+                  <Typography
+                    sx={{
+                      fontSize: 12.5,
+                      fontWeight: isCompleted ? 600 : 500,
+                      color: isCompleted ? accentGreen : isMissed ? '#ef4444' : textSubtle,
+                    }}
+                  >
+                    {isCompleted ? 'Completed' : isMissed ? 'Missed' : 'Scheduled'}
+                  </Typography>
+                </Box>
+              </Box>
+
+              {/* Line items administered on this visit day (4-column aligned rows) */}
+              {group.items.length > 0 && (
+                <Stack spacing={0.85} sx={{ mt: 1.1 }}>
+                  {group.items.map((item) => (
+                    <Box
+                      key={item.key}
+                      sx={{
+                        display: 'grid',
+                        gridTemplateColumns: {
+                          xs: '1fr 1fr',
+                          sm: 'minmax(130px, 1.35fr) minmax(115px, 1.15fr) minmax(120px, 1.2fr) minmax(105px, 1fr)',
+                        },
+                        gap: { xs: 0.5, sm: 1.5 },
+                        alignItems: 'center',
+                      }}
+                    >
+                      <Typography sx={{ fontSize: 13, fontWeight: 600, color: textStrong }}>
+                        {item.name}
+                      </Typography>
+                      <Typography sx={{ fontSize: 12.5, color: textMuted }}>
+                        {item.batch || '—'}
+                      </Typography>
+                      <Typography sx={{ fontSize: 12.5, color: textMuted }}>
+                        {item.site || '—'}
+                      </Typography>
+                      <Typography
+                        sx={{
+                          fontSize: 12.5,
+                          color: textMuted,
+                          textAlign: { xs: 'left', sm: 'right' },
+                        }}
+                      >
+                        {item.nurse || '—'}
+                      </Typography>
+                    </Box>
+                  ))}
+                </Stack>
+              )}
+            </Box>
+          );
+        })}
+      </Stack>
+    </Box>
+  );
 
   return (
     <Box>
-      {/* Top Header */}
-      <Box sx={{ display: 'flex', alignItems: 'flex-start', justifyContent: 'space-between', gap: 2, mb: 2, flexWrap: 'wrap' }}>
-        <Box>
-          <Typography sx={{ fontSize: 15, fontWeight: 700, color: 'text.primary' }}>
-            {title}
-          </Typography>
-          <Typography sx={{ mt: 0.25, fontSize: 12, color: 'text.secondary' }}>
-            {subtitle}
-          </Typography>
-        </Box>
-        {episodes.length > 1 && (
-          <Button
-            size="small"
-            variant="outlined"
-            startIcon={allExpanded ? <CollapseAllIcon sx={{ fontSize: 16 }} /> : <ExpandAllIcon sx={{ fontSize: 16 }} />}
-            onClick={handleToggleAll}
-            sx={{ minHeight: 30, py: 0.4, px: 1.25, fontSize: 11.5, fontWeight: 600, textTransform: 'none' }}
-          >
-            {allExpanded ? 'Collapse all' : 'Expand all'}
+      {/* Multi-episode collapse/expand utility bar */}
+      {episodes.length > 1 && (
+        <Box sx={{ display: 'flex', justifyContent: 'flex-end', mb: 1 }}>
+          <Button size="small" variant="text" onClick={handleToggleAll} sx={{ ...actionLinkSx, fontSize: 12 }}>
+            {allExpanded ? 'Collapse all episodes' : 'Expand all episodes'}
           </Button>
-        )}
-      </Box>
+        </Box>
+      )}
 
-      {/* Episode Folders */}
-      <Stack spacing={1.5}>
-        {episodes.map((episode) => {
+      <Stack spacing={3}>
+        {episodes.map((episode, epIdx) => {
           const isCurrent = currentBiteId != null && Number(episode.bite_id) === Number(currentBiteId);
           const isOpen = Boolean(expandedEpisodes[episode.bite_id]);
           const plan = episode.treatment_plan || episode.treatmentPlan;
@@ -611,24 +822,22 @@ export default function EpisodeHistoryFolderTree({
           const catBadge = resolveCategoryBadge(episode);
           const isTransferred = episode.status === 'transferred_out' || Boolean(episode.transferred_to_facility);
 
-          const { consultations, orphanDoses, completedDoseCount, expectedDoseCount } = normalizeEpisodeTree(episode);
+          const { consultations, orphanVisitGroups, completedDoseCount, expectedDoseCount } =
+            normalizeEpisodeTree(episode);
           const doseSummary =
             expectedDoseCount > 0
-              ? `${completedDoseCount}/${expectedDoseCount} dose${expectedDoseCount === 1 ? '' : 's'}`
-              : `${completedDoseCount} completed dose${completedDoseCount === 1 ? '' : 's'}`;
+              ? `${completedDoseCount} of ${expectedDoseCount} dose${expectedDoseCount === 1 ? '' : 's'}`
+              : `${completedDoseCount} dose${completedDoseCount === 1 ? '' : 's'}`;
 
           return (
-            <Paper
+            <Box
               key={episode.bite_id}
-              elevation={0}
               sx={{
-                border: isCurrent ? '1.5px solid #6ee7b7' : `1px solid ${borderDefault}`,
-                borderRadius: 2.5,
-                bgcolor: cardBg,
-                overflow: 'hidden',
+                pt: epIdx === 0 ? 0 : 2.5,
+                borderTop: epIdx === 0 ? 'none' : `1px solid ${dividerColor}`,
               }}
             >
-              {/* Level 1: Episode Folder Header */}
+              {/* Episode Header (always collapsible) */}
               <Box
                 onClick={() => toggleEpisode(episode.bite_id)}
                 role="button"
@@ -640,143 +849,159 @@ export default function EpisodeHistoryFolderTree({
                   }
                 }}
                 sx={{
-                  px: 2,
-                  py: 1.5,
-                  bgcolor: isCurrent ? (isDark ? 'rgba(16, 185, 129, 0.1)' : '#f0fdf4') : subtleBg,
-                  borderBottom: isOpen ? `1px solid ${isCurrent ? (isDark ? 'rgba(110, 231, 183, 0.25)' : '#d1fae5') : borderDefault}` : 'none',
                   display: 'flex',
-                  alignItems: 'center',
+                  alignItems: 'flex-start',
                   justifyContent: 'space-between',
-                  gap: 1.5,
+                  gap: 2,
                   flexWrap: 'wrap',
+                  pb: isOpen ? 2 : 0,
+                  borderBottom: isOpen ? `1px solid ${dividerColor}` : 'none',
                   cursor: 'pointer',
                   userSelect: 'none',
-                  '&:hover': {
-                    bgcolor: isCurrent
-                      ? isDark
-                        ? 'rgba(16, 185, 129, 0.14)'
-                        : '#e6faee'
-                      : isDark
-                        ? 'rgba(255, 255, 255, 0.05)'
-                        : '#f1f5f9',
-                  },
                 }}
               >
-                <Box sx={{ display: 'flex', alignItems: 'center', gap: 1.15, minWidth: 0, flex: 1 }}>
-                  <ExpandMoreIcon
-                    sx={{
-                      fontSize: 20,
-                      color: isCurrent ? '#059669' : 'text.secondary',
-                      transform: isOpen ? 'rotate(0deg)' : 'rotate(-90deg)',
-                      transition: 'transform 160ms ease',
-                      flexShrink: 0,
-                    }}
-                  />
-                  {isOpen ? (
-                    <FolderOpenIcon sx={{ fontSize: 20, color: isCurrent ? '#10b981' : '#64748b', flexShrink: 0 }} />
-                  ) : (
-                    <FolderIcon sx={{ fontSize: 20, color: isCurrent ? '#10b981' : '#64748b', flexShrink: 0 }} />
-                  )}
-                  <Box sx={{ minWidth: 0 }}>
-                    <Box sx={{ display: 'flex', alignItems: 'center', gap: 0.75, flexWrap: 'wrap' }}>
-                      <Typography sx={{ fontWeight: 700, fontSize: 13.5, color: 'text.primary' }}>
-                        Episode #{episode.episode_number || '—'}
-                      </Typography>
-                      <Chip
-                        label={isCurrent ? 'Current episode' : (episode.status || 'recorded').replaceAll('_', ' ')}
-                        size="small"
-                        color={isCurrent ? 'success' : 'default'}
-                        sx={{ height: 20, fontSize: 10.5, fontWeight: 700, textTransform: 'capitalize' }}
-                      />
-                      {catBadge && (
-                        <Chip
-                          label={catBadge}
-                          size="small"
-                          sx={{
-                            height: 20,
-                            fontSize: 10.5,
-                            fontWeight: 700,
-                            bgcolor: catBadge === 'Cat III' ? '#fee2e2' : catBadge === 'Cat II' ? '#fef3c7' : '#e0f2fe',
-                            color: catBadge === 'Cat III' ? '#b91c1c' : catBadge === 'Cat II' ? '#b45309' : '#0369a1',
-                          }}
-                        />
-                      )}
-                      {planLabel && (
-                        <Chip
-                          label={planLabel}
-                          size="small"
-                          sx={{
-                            height: 20,
-                            fontSize: 10.5,
-                            fontWeight: 600,
-                            bgcolor: isDark ? 'rgba(148, 163, 184, 0.16)' : '#e2e8f0',
-                            color: isDark ? '#e2e8f0' : '#334155',
-                          }}
-                        />
-                      )}
-                      {isTransferred && (
-                        <Chip
-                          label={`Transferred: ${episode.transferred_to_facility || 'External Facility'}`}
-                          size="small"
-                          sx={{ height: 20, fontSize: 10.5, fontWeight: 700, bgcolor: '#dbeafe', color: '#1e40af' }}
-                        />
-                      )}
-                    </Box>
-                    <Typography sx={{ mt: 0.35, fontSize: 11.5, color: 'text.secondary' }}>
-                      {episodeTypeLabel(episode)} · Bite date: {formatShortDate(episode.bite_date)} · {consultations.length} consultation{consultations.length === 1 ? '' : 's'} · {doseSummary}
+                <Box sx={{ minWidth: 0 }}>
+                  <Box sx={{ display: 'flex', alignItems: 'center', gap: 1, flexWrap: 'wrap' }}>
+                    <ExpandMoreIcon
+                      sx={{
+                        fontSize: 20,
+                        color: textSubtle,
+                        transform: isOpen ? 'rotate(0deg)' : 'rotate(-90deg)',
+                        transition: 'transform 160ms ease',
+                        ml: -0.5,
+                      }}
+                    />
+                    <Typography sx={{ fontSize: 17, fontWeight: 700, color: textStrong, letterSpacing: '-0.01em' }}>
+                      Episode {episode.episode_number || '—'}
                     </Typography>
+
+                    {/* Soft status pill */}
+                    <Box
+                      component="span"
+                      sx={{
+                        px: 1.1,
+                        py: 0.25,
+                        borderRadius: 999,
+                        fontSize: 11.5,
+                        fontWeight: 600,
+                        lineHeight: 1.4,
+                        bgcolor: isCurrent
+                          ? isDark
+                            ? 'rgba(16, 185, 129, 0.16)'
+                            : '#dcfce7'
+                          : isDark
+                            ? 'rgba(148, 163, 184, 0.14)'
+                            : '#f1f5f9',
+                        color: isCurrent ? accentGreen : textMuted,
+                        textTransform: 'capitalize',
+                      }}
+                    >
+                      {isCurrent ? 'Current' : (episode.status || 'Recorded').replaceAll('_', ' ')}
+                    </Box>
+
+                    {/* Soft category pill */}
+                    {catBadge && (
+                      <Box
+                        component="span"
+                        sx={{
+                          px: 1.1,
+                          py: 0.25,
+                          borderRadius: 999,
+                          fontSize: 11.5,
+                          fontWeight: 600,
+                          lineHeight: 1.4,
+                          bgcolor:
+                            catBadge.tier === 'III'
+                              ? isDark
+                                ? 'rgba(239, 68, 68, 0.16)'
+                                : '#fee2e2'
+                              : catBadge.tier === 'II'
+                                ? isDark
+                                  ? 'rgba(245, 158, 11, 0.16)'
+                                  : '#fef3c7'
+                                : isDark
+                                  ? 'rgba(56, 189, 248, 0.16)'
+                                  : '#e0f2fe',
+                          color:
+                            catBadge.tier === 'III'
+                              ? isDark
+                                ? '#f87171'
+                                : '#dc2626'
+                              : catBadge.tier === 'II'
+                                ? isDark
+                                  ? '#fbbf24'
+                                  : '#b45309'
+                                : isDark
+                                  ? '#38bdf8'
+                                  : '#0369a1',
+                        }}
+                      >
+                        {catBadge.label}
+                      </Box>
+                    )}
+
+                    {/* Plain muted plan text */}
+                    {planLabel && (
+                      <Typography component="span" sx={{ fontSize: 12.5, fontWeight: 500, color: textSubtle }}>
+                        {planLabel}
+                      </Typography>
+                    )}
+
+                    {isTransferred && (
+                      <Box
+                        component="span"
+                        sx={{
+                          px: 1.1,
+                          py: 0.25,
+                          borderRadius: 999,
+                          fontSize: 11.5,
+                          fontWeight: 600,
+                          bgcolor: isDark ? 'rgba(59, 130, 246, 0.16)' : '#dbeafe',
+                          color: isDark ? '#60a5fa' : '#1d4ed8',
+                        }}
+                      >
+                        Transferred · {episode.transferred_to_facility || 'External Facility'}
+                      </Box>
+                    )}
                   </Box>
+
+                  <Typography sx={{ mt: 0.5, fontSize: 12.5, color: textMuted }}>
+                    {episodeTypeLabel(episode)} · Bite date {formatShortDate(episode.bite_date)} ·{' '}
+                    {consultations.length} consultation{consultations.length === 1 ? '' : 's'} · {doseSummary}
+                  </Typography>
                 </Box>
 
-                {/* Folder-level quick actions */}
+                {/* Top-right stroke-only action buttons */}
                 <Box
-                  sx={{ display: 'flex', alignItems: 'center', gap: 0.75, flexShrink: 0, flexWrap: 'wrap' }}
+                  sx={{ display: 'flex', alignItems: 'center', gap: 1, pt: 0.15, flexShrink: 0 }}
                   onClick={(e) => e.stopPropagation()}
                 >
                   {onPrintCard && (
-                    <Button
-                      size="small"
-                      variant="outlined"
-                      startIcon={<HugeiconsIcon icon={PrinterIcon} size={13} />}
-                      onClick={() => onPrintCard(episode)}
-                      sx={{ minHeight: 28, py: 0.35, px: 1.1, fontSize: 11.5, fontWeight: 700, textTransform: 'none' }}
-                    >
-                      Print Card
+                    <Button size="small" variant="outlined" onClick={() => onPrintCard(episode)} sx={strokeButtonSx}>
+                      Print card
                     </Button>
                   )}
                   {isTransferred && (
-                    <Button
-                      size="small"
-                      variant="outlined"
-                      color="success"
-                      startIcon={<HugeiconsIcon icon={PrinterIcon} size={13} />}
-                      onClick={() => setReprintEpisode(episode)}
-                      sx={{ minHeight: 28, py: 0.35, px: 1.1, fontSize: 11.5, fontWeight: 700, textTransform: 'none' }}
-                    >
-                      Reprint Slip
+                    <Button size="small" variant="outlined" onClick={() => setReprintEpisode(episode)} sx={strokeButtonSx}>
+                      Reprint slip
                     </Button>
                   )}
-                  <Button
-                    size="small"
-                    variant="outlined"
-                    onClick={() => onOpenEpisode(episode, 'form3')}
-                    sx={{ minHeight: 28, py: 0.35, px: 1.1, fontSize: 11.5, fontWeight: 700, textTransform: 'none' }}
-                  >
+                  <Button size="small" variant="outlined" onClick={() => onOpenEpisode(episode, 'form3')} sx={strokeButtonSx}>
                     View Form 3
                   </Button>
                 </Box>
               </Box>
 
-              {/* Level 2 & 3: Tree Body */}
+              {/* Vertical Consultation Timeline */}
               <Collapse in={isOpen} timeout={180} unmountOnExit>
-                <Box sx={{ px: 2, py: 1.5, pl: 3 }}>
+                <Box sx={{ pt: 2.25 }}>
                   {consultations.length === 0 ? (
                     <Box
                       sx={{
-                        p: 1.5,
-                        borderRadius: 2,
-                        border: `1px dashed ${borderDefault}`,
-                        bgcolor: subtleBg,
+                        py: 2,
+                        px: 2.25,
+                        borderRadius: 2.5,
+                        bgcolor: surfaceBg,
                         display: 'flex',
                         alignItems: 'center',
                         justifyContent: 'space-between',
@@ -784,73 +1009,121 @@ export default function EpisodeHistoryFolderTree({
                         flexWrap: 'wrap',
                       }}
                     >
-                      <Box sx={{ display: 'flex', alignItems: 'center', gap: 1 }}>
-                        <FileDocIcon sx={{ fontSize: 17, color: 'text.secondary' }} />
-                        <Box>
-                          <Typography sx={{ fontSize: 12.5, fontWeight: 600, color: 'text.primary' }}>
-                            Awaiting Doctor Consultation (Form 2)
-                          </Typography>
-                          <Typography sx={{ fontSize: 11.5, color: 'text.secondary' }}>
-                            No completed Form 2 consultation recorded for this episode yet.
-                          </Typography>
-                        </Box>
+                      <Box>
+                        <Typography sx={{ fontSize: 13.5, fontWeight: 600, color: textStrong }}>
+                          Awaiting doctor consultation
+                        </Typography>
+                        <Typography sx={{ fontSize: 12.5, color: textMuted }}>
+                          No completed Form 2 consultation recorded for this episode yet.
+                        </Typography>
                       </Box>
                       <Button
                         size="small"
-                        variant="outlined"
+                        variant="text"
                         onClick={() => onOpenEpisode(episode, 'form2')}
-                        sx={{ minHeight: 28, py: 0.3, px: 1.1, fontSize: 11.5, fontWeight: 700, textTransform: 'none' }}
+                        sx={actionLinkSx}
                       >
                         View Form 2
                       </Button>
                     </Box>
                   ) : (
-                    <Stack spacing={1.25}>
+                    <Box>
                       {consultations.map((consult, idx) => {
                         const cKey = `${episode.bite_id}-${consult.record.treatment_id || idx}`;
-                        const isConsultCollapsed = Boolean(collapsedConsultations[cKey]);
-                        const isLastConsult = idx === consultations.length - 1;
-                        const decisionChip = decisionChipProps(consult.decision);
+                        const isExpanded = Boolean(expandedConsultations[cKey]);
+                        const isLast = idx === consultations.length - 1;
+                        const isEdited = consult.decision === 'modify';
+
+                        const rightStatusLabel = consult.isActiveOrder
+                          ? 'Active order'
+                          : consult.isSuperseded
+                            ? 'Replaced'
+                            : consult.isTransferred
+                              ? 'Transferred'
+                              : consult.isNoInjection
+                                ? 'Closed'
+                                : consult.decision === 'continue'
+                                  ? 'Continued'
+                                  : 'Recorded';
+
+                        const rightStatusColor = consult.isActiveOrder
+                          ? accentGreen
+                          : consult.isTransferred
+                            ? isDark
+                              ? '#60a5fa'
+                              : '#2563eb'
+                            : textSubtle;
 
                         return (
                           <Box
                             key={cKey}
                             sx={{
                               position: 'relative',
-                              pl: 2.25,
-                              '&::before': {
-                                content: '""',
-                                position: 'absolute',
-                                left: 0,
-                                top: idx === 0 ? 0 : -10,
-                                bottom: isLastConsult ? 'calc(100% - 22px)' : -10,
-                                width: '1.5px',
-                                bgcolor: treeLineColor,
-                              },
-                              '&::after': {
-                                content: '""',
-                                position: 'absolute',
-                                left: 0,
-                                top: 20,
-                                width: '14px',
-                                height: '1.5px',
-                                bgcolor: treeLineColor,
-                              },
+                              display: 'flex',
+                              gap: 2,
+                              pb: isLast ? 0 : 2.5,
                             }}
                           >
-                            <Paper
-                              elevation={0}
+                            {/* Left Timeline Rail + Dot */}
+                            <Box
                               sx={{
-                                border: consult.isActiveOrder
-                                  ? `1px solid ${isDark ? 'rgba(16, 185, 129, 0.45)' : '#a7f3d0'}`
-                                  : `1px solid ${borderDefault}`,
-                                borderRadius: 2,
-                                bgcolor: consult.isSuperseded ? subtleBg : cardBg,
-                                opacity: consult.isSuperseded ? 0.9 : 1,
-                                overflow: 'hidden',
+                                position: 'relative',
+                                width: 16,
+                                flexShrink: 0,
+                                display: 'flex',
+                                justifyContent: 'center',
                               }}
                             >
-                              {/* Consultation File Header */}
+                              {/* Vertical line downward to next consultation */}
+                              {!isLast && (
+                                <Box
+                                  sx={{
+                                    position: 'absolute',
+                                    top: 15,
+                                    bottom: -10,
+                                    left: '50%',
+                                    transform: 'translateX(-50%)',
+                                    width: '1.5px',
+                                    bgcolor: railColor,
+                                  }}
+                                />
+                              )}
+
+                              {/* Status Dot */}
+                              {consult.isActiveOrder ? (
+                                <Box
+                                  sx={{
+                                    mt: 0.35,
+                                    width: 15,
+                                    height: 15,
+                                    borderRadius: '50%',
+                                    bgcolor: isDark ? 'rgba(16, 185, 129, 0.22)' : '#d1fae5',
+                                    display: 'flex',
+                                    alignItems: 'center',
+                                    justifyContent: 'center',
+                                    zIndex: 1,
+                                  }}
+                                >
+                                  <Box sx={{ width: 7, height: 7, borderRadius: '50%', bgcolor: '#059669' }} />
+                                </Box>
+                              ) : (
+                                <Box
+                                  sx={{
+                                    mt: 0.65,
+                                    width: 9,
+                                    height: 9,
+                                    borderRadius: '50%',
+                                    border: `1.5px solid ${isDark ? '#475569' : '#cbd5e1'}`,
+                                    bgcolor: isDark ? '#09160f' : '#ffffff',
+                                    zIndex: 1,
+                                  }}
+                                />
+                              )}
+                            </Box>
+
+                            {/* Right Consultation Content */}
+                            <Box sx={{ flex: 1, minWidth: 0 }}>
+                              {/* Clickable Consultation Header */}
                               <Box
                                 onClick={() => toggleConsultation(cKey)}
                                 role="button"
@@ -862,222 +1135,170 @@ export default function EpisodeHistoryFolderTree({
                                   }
                                 }}
                                 sx={{
-                                  px: 1.5,
-                                  py: 1.15,
                                   display: 'flex',
                                   alignItems: 'flex-start',
                                   justifyContent: 'space-between',
-                                  gap: 1.25,
-                                  flexWrap: 'wrap',
+                                  gap: 1.5,
                                   cursor: 'pointer',
-                                  '&:hover': {
-                                    bgcolor: isDark ? 'rgba(255,255,255,0.03)' : '#f8fafc',
-                                  },
+                                  userSelect: 'none',
                                 }}
                               >
-                                <Box sx={{ display: 'flex', alignItems: 'flex-start', gap: 0.9, minWidth: 0, flex: 1 }}>
-                                  <ExpandMoreIcon
-                                    sx={{
-                                      fontSize: 18,
-                                      mt: 0.15,
-                                      color: 'text.secondary',
-                                      transform: isConsultCollapsed ? 'rotate(-90deg)' : 'rotate(0deg)',
-                                      transition: 'transform 160ms ease',
-                                      flexShrink: 0,
-                                    }}
-                                  />
-                                  <FileDocIcon
-                                    sx={{
-                                      fontSize: 18,
-                                      mt: 0.15,
-                                      color: consult.isActiveOrder ? '#10b981' : '#64748b',
-                                      flexShrink: 0,
-                                    }}
-                                  />
-                                  <Box sx={{ minWidth: 0 }}>
-                                    <Box sx={{ display: 'flex', alignItems: 'center', gap: 0.65, flexWrap: 'wrap' }}>
-                                      <Typography sx={{ fontSize: 12.75, fontWeight: 700, color: 'text.primary' }}>
-                                        {consult.label}
-                                      </Typography>
-                                      {decisionChip && (
-                                        <Chip
-                                          label={decisionChip.label}
-                                          size="small"
-                                          sx={{
-                                            height: 19,
-                                            fontSize: 10,
-                                            fontWeight: 700,
-                                            bgcolor: decisionChip.bg,
-                                            color: decisionChip.fg,
-                                          }}
-                                        />
-                                      )}
-                                      {consult.isActiveOrder && (
-                                        <Chip
-                                          label="Active Order"
-                                          size="small"
-                                          sx={{ height: 19, fontSize: 10, fontWeight: 700, bgcolor: '#dcfce7', color: '#15803d' }}
-                                        />
-                                      )}
-                                      {consult.isSuperseded && (
-                                        <Chip
-                                          label="Superseded"
-                                          size="small"
-                                          sx={{ height: 19, fontSize: 10, fontWeight: 700, bgcolor: '#f1f5f9', color: '#64748b' }}
-                                        />
-                                      )}
-                                      {consult.isTransferred && (
-                                        <Chip
-                                          label="Transferred"
-                                          size="small"
-                                          sx={{ height: 19, fontSize: 10, fontWeight: 700, bgcolor: '#dbeafe', color: '#1e40af' }}
-                                        />
-                                      )}
-                                      {consult.isNoInjection && !decisionChip && (
-                                        <Chip
-                                          label="No Injection"
-                                          size="small"
-                                          sx={{ height: 19, fontSize: 10, fontWeight: 700, bgcolor: '#f1f5f9', color: '#475569' }}
-                                        />
-                                      )}
-                                    </Box>
-
-                                    <Typography sx={{ mt: 0.3, fontSize: 11.5, color: 'text.secondary' }}>
-                                      {formatShortDate(consult.dateStr)} · {consult.provider}
-                                      {consult.rxSummary.length > 0 ? ` · Rx: ${consult.rxSummary.join(' + ')}` : ''}
+                                <Box sx={{ minWidth: 0 }}>
+                                  <Box sx={{ display: 'flex', alignItems: 'baseline', gap: 1, flexWrap: 'wrap' }}>
+                                    <Typography
+                                      sx={{
+                                        fontSize: 14,
+                                        fontWeight: consult.isActiveOrder ? 700 : 600,
+                                        color: consult.isSuperseded ? textMuted : textStrong,
+                                      }}
+                                    >
+                                      {consult.label}
                                     </Typography>
-
-                                    {consult.justification && (
-                                      <Typography
-                                        sx={{
-                                          mt: 0.45,
-                                          fontSize: 11.25,
-                                          color: isDark ? '#cbd5e1' : '#475569',
-                                          fontStyle: 'italic',
-                                          pl: 1,
-                                          borderLeft: '2px solid #f59e0b',
-                                        }}
-                                      >
-                                        “{consult.justification}”
+                                    {isEdited && (
+                                      <Typography component="span" sx={{ fontSize: 12, color: textSubtle }}>
+                                        edited
                                       </Typography>
                                     )}
                                   </Box>
+                                  <Typography sx={{ mt: 0.25, fontSize: 12.5, color: textSubtle }}>
+                                    {formatShortDate(consult.dateStr)} · {consult.provider}
+                                  </Typography>
                                 </Box>
 
-                                <Button
-                                  size="small"
-                                  variant="outlined"
-                                  onClick={(e) => {
-                                    e.stopPropagation();
-                                    onOpenEpisode(episode, 'form2', {
-                                      treatmentId: consult.record.treatment_id ?? null,
-                                      consultationLabel: consult.label,
-                                      consultationDate: formatShortDate(consult.dateStr),
-                                    });
-                                  }}
-                                  sx={{
-                                    minHeight: 27,
-                                    py: 0.25,
-                                    px: 1.1,
-                                    fontSize: 11.5,
-                                    fontWeight: 700,
-                                    textTransform: 'none',
-                                    flexShrink: 0,
-                                  }}
-                                >
-                                  View Form 2
-                                </Button>
+                                <Box sx={{ display: 'flex', alignItems: 'center', gap: 0.75, flexShrink: 0, pt: 0.1 }}>
+                                  <Typography sx={{ fontSize: 12.5, fontWeight: 600, color: rightStatusColor }}>
+                                    {rightStatusLabel}
+                                  </Typography>
+                                  <ExpandMoreIcon
+                                    sx={{
+                                      fontSize: 18,
+                                      color: textSubtle,
+                                      transform: isExpanded ? 'rotate(180deg)' : 'rotate(0deg)',
+                                      transition: 'transform 160ms ease',
+                                    }}
+                                  />
+                                </Box>
                               </Box>
 
-                              {/* Level 3: Linked Treatment / Dose History */}
-                              <Collapse in={!isConsultCollapsed} timeout={150} unmountOnExit>
-                                <Box
-                                  sx={{
-                                    px: 1.75,
-                                    py: 1,
-                                    pl: 4,
-                                    borderTop: `1px solid ${borderDefault}`,
-                                    bgcolor: subtleBg,
-                                  }}
-                                >
-                                  <Box sx={{ display: 'flex', alignItems: 'center', gap: 0.6, mb: 0.4 }}>
-                                    <SyringeIcon sx={{ fontSize: 13.5, color: '#059669' }} />
+                              {/* Expanded Consultation Details */}
+                              <Collapse in={isExpanded} timeout={160} unmountOnExit>
+                                <Box sx={{ pt: 1.35 }}>
+                                  {/* RX line */}
+                                  {consult.rxSummary.length > 0 && (
+                                    <Box sx={{ display: 'flex', alignItems: 'baseline', gap: 1.1, flexWrap: 'wrap' }}>
+                                      <Typography
+                                        component="span"
+                                        sx={{
+                                          fontSize: 10.5,
+                                          fontWeight: 700,
+                                          letterSpacing: '0.06em',
+                                          color: textSubtle,
+                                        }}
+                                      >
+                                        RX
+                                      </Typography>
+                                      <Typography component="span" sx={{ fontSize: 13, fontWeight: 500, color: textBody }}>
+                                        {consult.rxSummary.join(' · ')}
+                                      </Typography>
+                                    </Box>
+                                  )}
+
+                                  {/* Clinical Justification note */}
+                                  {consult.justification && (
                                     <Typography
                                       sx={{
-                                        fontSize: 10.5,
-                                        fontWeight: 700,
-                                        textTransform: 'uppercase',
-                                        letterSpacing: '0.04em',
-                                        color: 'text.secondary',
+                                        mt: 1,
+                                        pl: 1.25,
+                                        borderLeft: `2px solid ${railColor}`,
+                                        fontSize: 12.5,
+                                        fontStyle: 'italic',
+                                        color: textMuted,
                                       }}
                                     >
-                                      Treatment History
+                                      {consult.justification}
                                     </Typography>
+                                  )}
+
+                                  {/* View Form 2 Link */}
+                                  <Box sx={{ mt: 1.15 }}>
+                                    <Button
+                                      size="small"
+                                      variant="text"
+                                      onClick={() =>
+                                        onOpenEpisode(episode, 'form2', {
+                                          treatmentId: consult.record.treatment_id ?? null,
+                                          consultationLabel: consult.label,
+                                          consultationDate: formatShortDate(consult.dateStr),
+                                        })
+                                      }
+                                      sx={actionLinkSx}
+                                    >
+                                      View Form 2
+                                    </Button>
                                   </Box>
 
-                                  {consult.doses.length > 0 ? (
-                                    <Box sx={{ ml: 0.6 }}>
-                                      {consult.doses.map((dose, dIdx) =>
-                                        renderDoseRow(episode, dose, dIdx === consult.doses.length - 1),
-                                      )}
-                                    </Box>
+                                  {/* Treatment Sub-Panel */}
+                                  {consult.visitGroups.length > 0 ? (
+                                    renderVisitGroupsPanel(episode, consult.visitGroups)
                                   ) : consult.isTransferred ? (
-                                    <Box sx={{ display: 'flex', alignItems: 'center', gap: 0.75, py: 0.4 }}>
-                                      <ReferralIcon sx={{ fontSize: 14, color: '#2563eb' }} />
-                                      <Typography sx={{ fontSize: 11.5, color: 'text.secondary' }}>
+                                    <Box sx={{ mt: 1.5, px: 2, py: 1.25, borderRadius: 2, bgcolor: surfaceBg }}>
+                                      <Typography sx={{ fontSize: 12.5, color: textMuted }}>
                                         Patient transferred to {episode.transferred_to_facility || 'external facility'} — Form 3 administration skipped.
                                       </Typography>
                                     </Box>
                                   ) : consult.isNoInjection ? (
-                                    <Box sx={{ display: 'flex', alignItems: 'center', gap: 0.75, py: 0.4 }}>
-                                      <ClosedIcon sx={{ fontSize: 14, color: '#64748b' }} />
-                                      <Typography sx={{ fontSize: 11.5, color: 'text.secondary' }}>
+                                    <Box sx={{ mt: 1.5, px: 2, py: 1.25, borderRadius: 2, bgcolor: surfaceBg }}>
+                                      <Typography sx={{ fontSize: 12.5, color: textMuted }}>
                                         Closed without injection — no nurse administration required.
                                       </Typography>
                                     </Box>
                                   ) : consult.isSuperseded ? (
-                                    <Typography sx={{ fontSize: 11.5, color: 'text.secondary', py: 0.35 }}>
-                                      No doses administered before reassessment.
-                                    </Typography>
+                                    <Box sx={{ mt: 1.5, px: 2, py: 1.25, borderRadius: 2, bgcolor: surfaceBg }}>
+                                      <Typography sx={{ fontSize: 12.5, color: textSubtle }}>
+                                        No doses administered before reassessment.
+                                      </Typography>
+                                    </Box>
                                   ) : (
-                                    <Typography sx={{ fontSize: 11.5, color: 'text.secondary', py: 0.35 }}>
-                                      Pending nurse administration (Form 3) — 0 doses administered yet.
-                                    </Typography>
+                                    <Box
+                                      sx={{
+                                        mt: 1.5,
+                                        px: 2.25,
+                                        py: 1.5,
+                                        borderRadius: 2.5,
+                                        bgcolor: surfaceBg,
+                                        display: 'flex',
+                                        alignItems: 'center',
+                                        justifyContent: 'space-between',
+                                        gap: 1.5,
+                                      }}
+                                    >
+                                      <Typography sx={{ fontSize: 12.5, color: textMuted }}>
+                                        Pending nurse administration — 0 doses administered yet.
+                                      </Typography>
+                                      <Button
+                                        size="small"
+                                        variant="outlined"
+                                        onClick={() => onOpenEpisode(episode, 'form3')}
+                                        sx={strokeButtonSx}
+                                      >
+                                        View Form 3
+                                      </Button>
+                                    </Box>
                                   )}
                                 </Box>
                               </Collapse>
-                            </Paper>
+                            </Box>
                           </Box>
                         );
                       })}
-                    </Stack>
-                  )}
-
-                  {/* Edge case: doses exist without any consultation record */}
-                  {orphanDoses.length > 0 && (
-                    <Box sx={{ mt: 1.25, pl: 1 }}>
-                      <Typography
-                        sx={{
-                          fontSize: 10.5,
-                          fontWeight: 700,
-                          textTransform: 'uppercase',
-                          letterSpacing: '0.04em',
-                          color: 'text.secondary',
-                          mb: 0.4,
-                        }}
-                      >
-                        Recorded Vaccinations
-                      </Typography>
-                      <Box sx={{ ml: 0.6 }}>
-                        {orphanDoses.map((dose, dIdx) =>
-                          renderDoseRow(episode, dose, dIdx === orphanDoses.length - 1),
-                        )}
-                      </Box>
                     </Box>
                   )}
+
+                  {/* Edge case: doses exist with no consultation records */}
+                  {orphanVisitGroups.length > 0 && renderVisitGroupsPanel(episode, orphanVisitGroups)}
                 </Box>
               </Collapse>
-            </Paper>
+            </Box>
           );
         })}
       </Stack>

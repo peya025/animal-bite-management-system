@@ -204,9 +204,6 @@ export default function ProphylaxisOrderSection({
   return (
     <div className="fm-section">
       <h3 className="fm-section-title">Tetanus Prophylaxis Order</h3>
-      <p className="registration-field-hint">
-        Record the doctor's tetanus assessment and prescription. The nurse records actual administration in Form 3.
-      </p>
       <div className="fm-grid">
         {/* Primary Dropdown: Tetanus Prophylaxis */}
         <FormField

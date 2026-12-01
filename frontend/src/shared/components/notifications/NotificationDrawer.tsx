@@ -221,12 +221,14 @@ export default function NotificationDrawer({
       anchor="right"
       open={open}
       onClose={onClose}
-      PaperProps={{
-        sx: {
-          width: { xs: '100%', sm: 440 },
-          display: 'flex',
-          flexDirection: 'column',
-          bgcolor: '#f8fafc',
+      slotProps={{
+        paper: {
+          sx: {
+            width: { xs: '100%', sm: 440 },
+            display: 'flex',
+            flexDirection: 'column',
+            bgcolor: '#f8fafc',
+          },
         },
       }}
     >

@@ -28,10 +28,10 @@ class DeliveryPolicy
         if (! config("messaging.{$channel}_enabled")) {
             return 'channel_disabled';
         }
-        if (config('messaging.test_mode') && ! in_array($recipient, config('messaging.test_recipients'), true)) {
-            return 'recipient_not_allowlisted';
-        }
         if ($channel === 'email') {
+            if (config('messaging.test_mode') && ! in_array($recipient, config('messaging.test_recipients'), true)) {
+                return 'recipient_not_allowlisted';
+            }
             if (! filter_var($recipient, FILTER_VALIDATE_EMAIL)) {
                 return 'invalid_email';
             }
@@ -40,7 +40,10 @@ class DeliveryPolicy
         }
         try {
             $normalizedRecipient = SmsManager::normalize($recipient);
-            if (config('messaging.sms_test_mode', true) && ! $this->isSmsRecipientAllowlisted($normalizedRecipient)) {
+            if (config('messaging.test_mode') && ! $this->isSmsRecipientInList($normalizedRecipient, config('messaging.test_recipients', []))) {
+                return 'recipient_not_allowlisted';
+            }
+            if (config('messaging.sms_test_mode', true) && ! $this->isSmsRecipientInList($normalizedRecipient, config('messaging.sms_test_recipients', []))) {
                 return 'recipient_not_allowlisted';
             }
             $adapter = app(SmsManager::class)->provider($provider);
@@ -57,9 +60,8 @@ class DeliveryPolicy
         return null;
     }
 
-    private function isSmsRecipientAllowlisted(string $normalizedRecipient): bool
+    private function isSmsRecipientInList(string $normalizedRecipient, mixed $configured): bool
     {
-        $configured = config('messaging.sms_test_recipients', []);
         if (is_string($configured)) {
             $configured = array_filter(array_map('trim', explode(',', $configured)));
         }
@@ -76,7 +78,7 @@ class DeliveryPolicy
                     return true;
                 }
             } catch (\InvalidArgumentException) {
-                // Ignore malformed allowlist entries rather than failing open.
+                // Ignore non-SMS or malformed allowlist entries rather than failing open.
             }
         }
 

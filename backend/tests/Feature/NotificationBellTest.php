@@ -294,12 +294,18 @@ class NotificationBellTest extends TestCase
 
         $this->service->syncHighRiskAreaAlerts($this->clinic->id);
 
-        $this->assertDatabaseHas('notifications', [
-            'clinic_id' => $this->clinic->id,
-            'alert_key' => "high_risk_area:clinic_{$this->clinic->id}:poblacion",
-            'category' => 'high_risk',
-            'is_active' => true,
-        ]);
+        $notification = Notification::where('clinic_id', $this->clinic->id)
+            ->where('type', 'high_risk_area')
+            ->where('category', 'high_risk')
+            ->where('is_active', true)
+            ->where('data->location', 'Poblacion')
+            ->first();
+
+        $this->assertNotNull($notification);
+        $this->assertMatchesRegularExpression(
+            "/^high_risk_area:clinic_{$this->clinic->id}:[a-f0-9]{64}$/",
+            (string) $notification->alert_key
+        );
     }
 
     public function test_per_user_read_unread_persistence_and_badge_count()
@@ -518,13 +524,14 @@ class NotificationBellTest extends TestCase
 
         $this->service->syncHighRiskAreaAlerts($this->clinic->id);
 
-        // Normalized barangay strips the "Barangay " prefix -> "Central"
-        $alertKey = "high_risk_area:clinic_{$this->clinic->id}:central";
+        $notification = Notification::where('clinic_id', $this->clinic->id)
+            ->where('type', 'high_risk_area')
+            ->where('is_active', true)
+            ->where('data->location', 'Central')
+            ->first();
 
-        $this->assertDatabaseHas('notifications', [
-            'alert_key' => $alertKey,
-            'is_active' => true,
-        ]);
+        $this->assertNotNull($notification);
+        $alertKey = $notification->alert_key;
 
         // Record correction: downgrade one incident to minor (now 1 Cat III, 2 total -> below cluster/surge threshold)
         $incident1->update(['severity' => 'minor']);

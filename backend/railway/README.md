@@ -151,6 +151,20 @@ REVERB_SCHEME=https
 # Firebase credentials
 FIREBASE_CREDENTIALS_BASE64=...
 FCM_ENABLED=false
+
+# Outbound SMS / UniSMS Messaging (must match App and Cron services)
+MESSAGING_DEFAULT_CONSENT=opt_out
+SMS_ENABLED=false
+SMS_PROVIDER=unisms
+MESSAGING_TEST_MODE=true
+MESSAGING_TEST_RECIPIENTS=
+SMS_TEST_MODE=true
+SMS_TEST_RECIPIENTS=
+SMS_PER_MINUTE=30
+UNISMS_API_KEY=
+UNISMS_SENDER_ID=
+UNISMS_API_URL=https://unismsapi.com/api
+UNISMS_RECEIPTS_ENABLED=false
 ```
 
 ### 4. Cron Service (Scheduler) Environment Variables
@@ -178,6 +192,19 @@ REVERB_APP_SECRET=your-production-reverb-app-secret
 REVERB_HOST=reverb-production-xxxx.up.railway.app
 REVERB_PORT=443
 REVERB_SCHEME=https
+
+# Outbound SMS / UniSMS Messaging (must match App and Queue Worker services)
+MESSAGING_DEFAULT_CONSENT=opt_out
+SMS_ENABLED=false
+SMS_PROVIDER=unisms
+MESSAGING_TEST_MODE=true
+MESSAGING_TEST_RECIPIENTS=
+SMS_TEST_MODE=true
+SMS_TEST_RECIPIENTS=
+UNISMS_API_KEY=
+UNISMS_SENDER_ID=
+UNISMS_API_URL=https://unismsapi.com/api
+UNISMS_RECEIPTS_ENABLED=false
 ```
 
 ### 5. Vercel Frontend Environment Variables

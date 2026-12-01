@@ -377,6 +377,67 @@ class AppointmentReminderService
         return $this->prepare($appointment, 'advance', $channel, $senderUserId, null, $isTest, $dryRun, $sync);
     }
 
+    public function sendSmsTestReminder(Appointment $appointment, ?int $senderUserId = null): array
+    {
+        $appointment->loadMissing(['patient', 'clinic', 'biteIncident.treatmentPlan']);
+        $patient = $appointment->patient;
+
+        if (config('messaging.test_mode') !== true || config('messaging.sms_test_mode') !== true) {
+            return [
+                'success' => false,
+                'appointment_id' => $appointment->appointment_id,
+                'patient_name' => $patient ? trim($patient->first_name.' '.$patient->last_name) : '',
+                'purpose' => null,
+                'channels_dispatched' => [],
+                'channel_results' => [],
+                'errors' => [
+                    'test_mode' => 'SMS test reminders require both messaging.test_mode and messaging.sms_test_mode to be enabled.',
+                ],
+                'reminder_sent_count' => $appointment->reminder_sent_count,
+                'last_reminded_at' => $appointment->last_reminded_at?->toIso8601String(),
+            ];
+        }
+
+        $purpose = $this->resolveReminderPurpose($appointment);
+        $result = $this->prepare(
+            appointment: $appointment,
+            purpose: $purpose,
+            channel: 'sms',
+            senderUserId: $senderUserId,
+            customMessage: null,
+            isTest: false,
+            dryRun: false,
+            sync: false,
+            overdueMilestone: null,
+            isSmsTest: true
+        );
+        $result['purpose'] = $purpose;
+
+        return $result;
+    }
+
+    private function resolveReminderPurpose(Appointment $appointment, ?CarbonInterface $today = null): string
+    {
+        $date = $appointment->scheduled_date ?? $appointment->appointment_date;
+        if (! $date) {
+            return 'recall';
+        }
+
+        $tz = $this->reminderTimezone();
+        $todayStart = ($today ? Carbon::instance($today)->copy()->setTimezone($tz) : today($tz))->startOfDay();
+        $appointmentDay = Carbon::parse($date->toDateString(), $tz)->startOfDay();
+
+        if ($appointmentDay->lt($todayStart)) {
+            return 'recall';
+        }
+
+        if ($appointmentDay->equalTo($todayStart)) {
+            return 'same_day';
+        }
+
+        return 'advance';
+    }
+
     private function buildReminderMessage(
         Appointment $appointment,
         string $purpose,
@@ -442,9 +503,26 @@ class AppointmentReminderService
         bool $isTest = false,
         bool $dryRun = false,
         bool $sync = false,
-        ?int $overdueMilestone = null
+        ?int $overdueMilestone = null,
+        bool $isSmsTest = false
     ): array {
-        if ($isTest) {
+        if ($isTest && $isSmsTest) {
+            throw ValidationException::withMessages(['channel' => 'Cannot combine FCM test mode with SMS test mode.']);
+        }
+
+        if ($isSmsTest) {
+            if (config('messaging.test_mode') !== true || config('messaging.sms_test_mode') !== true) {
+                throw ValidationException::withMessages([
+                    'test_mode' => 'SMS test reminders require both messaging.test_mode and messaging.sms_test_mode to be enabled.',
+                ]);
+            }
+            if ($channel !== 'sms') {
+                throw ValidationException::withMessages([
+                    'channel' => 'SMS test reminders are restricted to the sms channel only.',
+                ]);
+            }
+            $resolvedChannels = ['sms'];
+        } elseif ($isTest) {
             if (! in_array($channel, ['all', 'in_app', 'fcm', 'push'])) {
                 throw ValidationException::withMessages(['channel' => 'In test mode, only in-app and FCM push notifications are permitted. SMS and email dispatch are prohibited.']);
             }
@@ -599,7 +677,8 @@ class AppointmentReminderService
                 continue;
             }
 
-            $keyPrefix = $isTest ? 'test|' : '';
+            $isAnyTest = $isTest || $isSmsTest;
+            $keyPrefix = $isAnyTest ? 'test|' : '';
             $doseToken = 'dose:'.($appointment->dose_number !== null ? (string) $appointment->dose_number : 'none');
             $advanceDaysBefore = $purpose === 'advance' ? max(1, $this->advanceDaysUntil($appointment)) : null;
             $milestoneToken = match ($purpose) {
@@ -619,7 +698,7 @@ class AppointmentReminderService
 
             $wasRecentlyCreated = false;
             try {
-                $message = DB::transaction(function () use ($key, $appointment, $patient, $selected, $recipient, $subject, $body, $provider, $purpose, $date, $todayString, $resolvedMilestone, $daysOverdue, $advanceDaysBefore, $senderUserId, $isTest, $dryRun, $sync, &$wasRecentlyCreated) {
+                $message = DB::transaction(function () use ($key, $appointment, $patient, $selected, $recipient, $subject, $body, $provider, $purpose, $date, $todayString, $resolvedMilestone, $daysOverdue, $advanceDaysBefore, $senderUserId, $isAnyTest, $dryRun, $sync, &$wasRecentlyCreated) {
                     $message = OutboundMessage::firstOrCreate(['idempotency_key' => $key], [
                         'clinic_id' => $appointment->clinic_id, 'appointment_id' => $appointment->appointment_id,
                         'patient_id' => $patient->patient_id, 'channel' => $selected, 'purpose' => $purpose,
@@ -633,7 +712,7 @@ class AppointmentReminderService
                             'days_overdue' => $daysOverdue,
                             'template_version' => 2,
                             'sms_estimate' => $selected === 'sms' ? SmsLength::estimate($body) : null,
-                            'is_test' => $isTest,
+                            'is_test' => $isAnyTest,
                             'dry_run' => $dryRun,
                             'sync' => $sync,
                         ],

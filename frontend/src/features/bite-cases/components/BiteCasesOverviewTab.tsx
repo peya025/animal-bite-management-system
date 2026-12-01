@@ -332,8 +332,11 @@ function CategoryRow({
         cursor: onClick ? 'pointer' : 'default',
         textAlign: 'left',
         font: 'inherit',
-        transition: 'all 0.15s ease',
+        transition: 'background-color 0.15s ease',
         '&:hover': onClick ? { bgcolor: 'var(--bc-surface-2)' } : undefined,
+        '&:hover .bc-row-arrow': onClick
+          ? { color: 'var(--bc-text)', transform: 'translateX(2px)' }
+          : undefined,
         '&:focus-visible': { outline: '2px solid var(--bc-focus-ring)', outlineOffset: '1px' },
       }}
     >
@@ -341,13 +344,25 @@ function CategoryRow({
         <Box sx={{ width: 8, height: 8, borderRadius: '2px', bgcolor: color, flexShrink: 0 }} />
         <Typography sx={{ fontSize: 13, fontWeight: 600, color: 'var(--bc-text)' }}>{label}</Typography>
       </Box>
-      <Box sx={{ display: 'flex', alignItems: 'center', gap: 2 }}>
-        <Typography sx={{ fontSize: 13, fontWeight: 700, color: 'var(--bc-text)', minWidth: 20, textAlign: 'right' }}>
+      <Box sx={{ display: 'flex', alignItems: 'center', gap: 1.5 }}>
+        <Typography sx={{ fontSize: 13, fontWeight: 700, color: 'var(--bc-text)', minWidth: 20, textAlign: 'right', fontVariantNumeric: 'tabular-nums' }}>
           {count}
         </Typography>
-        <Typography sx={{ fontSize: 12, fontWeight: 500, color: 'var(--bc-text-secondary)', minWidth: 44, textAlign: 'right' }}>
+        <Typography sx={{ fontSize: 12, fontWeight: 500, color: 'var(--bc-text-secondary)', minWidth: 44, textAlign: 'right', fontVariantNumeric: 'tabular-nums' }}>
           {pct}
         </Typography>
+        {onClick && (
+          <ChevronRightOutlined
+            aria-hidden="true"
+            className="bc-row-arrow"
+            sx={{
+              fontSize: 16,
+              color: 'var(--bc-text-muted)',
+              flexShrink: 0,
+              transition: 'transform 0.15s ease, color 0.15s ease',
+            }}
+          />
+        )}
       </Box>
     </Box>
   );
@@ -379,8 +394,8 @@ function ProfileMetricRow({
       sx={{
         display: 'grid',
         gridTemplateColumns: subLabel
-          ? { xs: '122px 1fr 68px', sm: '128px 1fr 74px' }
-          : { xs: '90px 1fr 64px', sm: '100px 1fr 70px' },
+          ? { xs: '122px 1fr auto', sm: '128px 1fr auto' }
+          : { xs: '90px 1fr auto', sm: '100px 1fr auto' },
         alignItems: 'center',
         gap: 1.25,
         width: '100%',
@@ -393,8 +408,11 @@ function ProfileMetricRow({
         cursor: onClick ? 'pointer' : 'default',
         textAlign: 'left',
         font: 'inherit',
-        transition: 'all 0.15s ease',
+        transition: 'background-color 0.15s ease',
         '&:hover': onClick ? { bgcolor: 'var(--bc-surface-2)' } : undefined,
+        '&:hover .bc-row-arrow': onClick
+          ? { color: 'var(--bc-text)', transform: 'translateX(2px)' }
+          : undefined,
         '&:focus-visible': { outline: '2px solid var(--bc-focus-ring)', outlineOffset: '1px' },
       }}
     >
@@ -428,9 +446,26 @@ function ProfileMetricRow({
           }}
         />
       </Box>
-      <Typography sx={{ fontSize: 12.5, fontWeight: 700, color: 'var(--bc-text)', textAlign: 'right', whiteSpace: 'nowrap' }}>
-        {count} <Typography component="span" sx={{ fontSize: 11.5, fontWeight: 500, color: 'var(--bc-text-secondary)' }}>· {formattedPct}</Typography>
-      </Typography>
+      <Box sx={{ display: 'inline-flex', alignItems: 'center', justifyContent: 'flex-end', gap: 0.5, minWidth: onClick ? 82 : 68 }}>
+        <Typography sx={{ fontSize: 12.5, fontWeight: 700, color: 'var(--bc-text)', textAlign: 'right', whiteSpace: 'nowrap', fontVariantNumeric: 'tabular-nums' }}>
+          {count}{' '}
+          <Typography component="span" sx={{ fontSize: 11.5, fontWeight: 500, color: 'var(--bc-text-secondary)' }}>
+            · {formattedPct}
+          </Typography>
+        </Typography>
+        {onClick && (
+          <ChevronRightOutlined
+            aria-hidden="true"
+            className="bc-row-arrow"
+            sx={{
+              fontSize: 16,
+              color: 'var(--bc-text-muted)',
+              flexShrink: 0,
+              transition: 'transform 0.15s ease, color 0.15s ease',
+            }}
+          />
+        )}
+      </Box>
     </Box>
   );
 }
@@ -783,7 +818,7 @@ export function BiteCasesOverviewTab({
                       aria-label={`${rawName}: ${suppressed ? 'fewer than 5' : total} cases. View cases`}
                       sx={{
                         display: 'grid',
-                        gridTemplateColumns: { xs: '20px 110px 1fr 64px', sm: '22px 140px 1fr 76px' },
+                        gridTemplateColumns: { xs: '20px 110px 1fr auto', sm: '22px 140px 1fr auto' },
                         alignItems: 'center',
                         gap: 1.25,
                         width: '100%',
@@ -795,9 +830,13 @@ export function BiteCasesOverviewTab({
                         textAlign: 'left',
                         font: 'inherit',
                         cursor: 'pointer',
-                        transition: 'all 0.15s ease',
+                        transition: 'background-color 0.15s ease',
                         '&:hover': {
                           bgcolor: 'var(--bc-surface-2)',
+                        },
+                        '&:hover .bc-row-arrow': {
+                          color: 'var(--bc-text)',
+                          transform: 'translateX(2px)',
                         },
                         '&:focus-visible': { outline: '2px solid var(--bc-focus-ring)', outlineOffset: '1px' },
                       }}
@@ -878,15 +917,27 @@ export function BiteCasesOverviewTab({
                         </Box>
                       </Box>
 
-                      {/* Stat */}
-                      <Typography sx={{ fontSize: 12.5, fontWeight: 700, color: 'var(--bc-text)', textAlign: 'right', whiteSpace: 'nowrap' }}>
-                        {suppressed ? '<5' : total}{' '}
-                        {!suppressed && (
-                          <Typography component="span" sx={{ fontSize: 11.5, fontWeight: 500, color: 'var(--bc-text-secondary)' }}>
-                            · {pct}
-                          </Typography>
-                        )}
-                      </Typography>
+                      {/* Stat + Drill-down Arrow */}
+                      <Box sx={{ display: 'inline-flex', alignItems: 'center', justifyContent: 'flex-end', gap: 0.5, minWidth: 84 }}>
+                        <Typography sx={{ fontSize: 12.5, fontWeight: 700, color: 'var(--bc-text)', textAlign: 'right', whiteSpace: 'nowrap', fontVariantNumeric: 'tabular-nums' }}>
+                          {suppressed ? '<5' : total}{' '}
+                          {!suppressed && (
+                            <Typography component="span" sx={{ fontSize: 11.5, fontWeight: 500, color: 'var(--bc-text-secondary)' }}>
+                              · {pct}
+                            </Typography>
+                          )}
+                        </Typography>
+                        <ChevronRightOutlined
+                          aria-hidden="true"
+                          className="bc-row-arrow"
+                          sx={{
+                            fontSize: 16,
+                            color: 'var(--bc-text-muted)',
+                            flexShrink: 0,
+                            transition: 'transform 0.15s ease, color 0.15s ease',
+                          }}
+                        />
+                      </Box>
                     </Box>
                   </Tooltip>
                 );

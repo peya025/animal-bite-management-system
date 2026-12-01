@@ -10,6 +10,7 @@ import {
   TableRow,
   Typography,
 } from '@mui/material';
+import { ChevronRightOutlined } from '@mui/icons-material';
 import type {
   CaseSummary,
   DohSummary,
@@ -168,15 +169,31 @@ export function BiteCasesTreatmentTab({
                   boxShadow: '0 4px 12px rgba(15, 23, 42, 0.06)',
                   transform: 'translateY(-1px)',
                 },
+                '&:hover .bc-row-arrow': {
+                  color: step.accent,
+                  transform: 'translateX(2px)',
+                },
                 '&:focus-visible': {
                   outline: '2px solid var(--bc-focus-ring)',
                   outlineOffset: '2px',
                 },
               }}
             >
-              <Typography sx={{ fontSize: 12, fontWeight: 700, color: 'var(--bc-text-secondary)' }}>
-                {step.label}
-              </Typography>
+              <Box sx={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 0.75 }}>
+                <Typography sx={{ fontSize: 12, fontWeight: 700, color: 'var(--bc-text-secondary)' }}>
+                  {step.label}
+                </Typography>
+                <ChevronRightOutlined
+                  aria-hidden="true"
+                  className="bc-row-arrow"
+                  sx={{
+                    fontSize: 16,
+                    color: 'var(--bc-text-muted)',
+                    flexShrink: 0,
+                    transition: 'transform 0.15s ease, color 0.15s ease',
+                  }}
+                />
+              </Box>
               <Typography sx={{ fontSize: 24, fontWeight: 800, color: 'var(--bc-text)', my: 0.35, lineHeight: 1.15 }}>
                 {step.value}
               </Typography>

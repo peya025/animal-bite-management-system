@@ -1,5 +1,6 @@
 import type { User } from '../types';
 import type { NotificationRecord } from '../components/NotificationButton';
+import { canUserAccessRoute, resolveDefaultAuthorizedRoute } from './accessControl';
 
 /**
  * Resolves the exact destination URL with tab, filters, and stable identifiers
@@ -187,12 +188,17 @@ export function resolveNotificationDestination(
     return `/bite-cases?${params.toString()}`;
   }
 
-  // Fallback to notification's action_url or role default
-  if (notification.action_url) {
+  // Fallback to notification's action_url only if it is an internal path authorized for this user
+  if (
+    notification.action_url &&
+    notification.action_url.startsWith('/') &&
+    !notification.action_url.startsWith('//') &&
+    canUserAccessRoute(user, notification.action_url)
+  ) {
     return notification.action_url;
   }
 
-  return '/dashboard';
+  return resolveDefaultAuthorizedRoute(user);
 }
 
 /**

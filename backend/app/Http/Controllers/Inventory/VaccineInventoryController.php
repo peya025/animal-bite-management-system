@@ -146,6 +146,71 @@ class VaccineInventoryController extends Controller
     // ────────────────────────────────────────────────────────────────────────
     // GET /api/inventory
     // ────────────────────────────────────────────────────────────────────────
+    // ────────────────────────────────────────────────────────────────────────
+    // GET /api/inventory/availability  (read-only vaccine availability for staff)
+    // ────────────────────────────────────────────────────────────────────────
+    public function availability(Request $request): JsonResponse
+    {
+        $clinicId = $request->user()->clinic_id;
+
+        $items = VaccineInventory::where('clinic_id', $clinicId)
+            ->orderBy('expiration_date', 'asc')
+            ->orderBy('created_at', 'asc')
+            ->limit(200)
+            ->get([
+                'inventory_id',
+                'vaccine_type',
+                'batch_number',
+                'current_quantity',
+                'expiration_date',
+                'manufactured_date',
+                'status',
+                'doses_per_vial',
+                'open_vial_status',
+                'open_vial_doses_used',
+                'open_vial_discard_at',
+            ]);
+
+        $fifoMap = [];
+        foreach ($items as $batch) {
+            if ($batch->status === 'active' && (int) $batch->current_quantity > 0) {
+                $fifoMap[$batch->vaccine_type][] = $batch->inventory_id;
+            }
+        }
+
+        $presets = VaccineTypePreset::where(fn($q) => $q->whereNull('clinic_id')->orWhere('clinic_id', $clinicId))
+            ->get()
+            ->keyBy(fn($p) => strtolower(trim($p->vaccine_name)));
+
+        $data = $items->map(function ($item) use ($fifoMap, $presets) {
+            $ranks     = $fifoMap[$item->vaccine_type] ?? [];
+            $rankIndex = array_search($item->inventory_id, $ranks);
+
+            $matchedPreset = $presets->get(strtolower(trim($item->vaccine_type)));
+            $dosesPerVial  = $matchedPreset
+                ? ($matchedPreset->is_multidose ? max(1, (int) ($matchedPreset->doses_per_vial ?? 1)) : 1)
+                : max(1, (int) ($item->doses_per_vial ?? 1));
+
+            return [
+                'inventory_id'         => $item->inventory_id,
+                'vaccine_type'         => $item->vaccine_type,
+                'batch_number'         => $item->batch_number,
+                'current_quantity'     => (int) $item->current_quantity,
+                'expiration_date'      => $item->expiration_date,
+                'manufactured_date'    => $item->manufactured_date,
+                'status'               => $item->status,
+                'doses_per_vial'       => $dosesPerVial,
+                'open_vial_status'     => $item->open_vial_status,
+                'open_vial_doses_used' => (int) ($item->open_vial_doses_used ?? 0),
+                'open_vial_discard_at' => $item->open_vial_discard_at,
+                'is_fifo_priority'     => $rankIndex === 0 && $item->status === 'active' && (int) $item->current_quantity > 0,
+                'fifo_rank'            => $rankIndex !== false ? ($rankIndex + 1) : null,
+            ];
+        })->values();
+
+        return response()->json(['data' => $data]);
+    }
+
     public function index(Request $request): JsonResponse
     {
         $clinicId = $request->user()->clinic_id;

@@ -1,6 +1,7 @@
 import { useState, useEffect, useMemo } from 'react';
 import { useNavigate, useSearchParams, Link as RouterLink } from 'react-router-dom';
 import { useAccessDenied } from '../../../shared/contexts/AccessDeniedContext';
+import { escapeHtml, sanitizeReportHtml } from '../../../shared/utils/sanitizeHtml';
 import {
   Alert,
   Box,
@@ -610,12 +611,12 @@ const buildReportBodyHtml = (
         const rows = card.records
           .map(
             (p, i) =>
-              `<tr><td style="text-align:center;border:1px solid #000;">${i + 1}</td><td style="font-weight:600;border:1px solid #000;">${p.last_name}, ${p.first_name}</td><td style="text-align:center;border:1px solid #000;">${fmtDate(p.date_of_birth)}</td><td style="text-align:center;border:1px solid #000;">${p.contact_number ?? '—'}</td><td style="text-align:center;border:1px solid #000;">${fmtDate(p.created_at)}</td></tr>`
+              `<tr><td style="text-align:center;border:1px solid #000;">${i + 1}</td><td style="font-weight:600;border:1px solid #000;">${escapeHtml(p.last_name)}, ${escapeHtml(p.first_name)}</td><td style="text-align:center;border:1px solid #000;">${escapeHtml(fmtDate(p.date_of_birth))}</td><td style="text-align:center;border:1px solid #000;">${escapeHtml(p.contact_number, '—')}</td><td style="text-align:center;border:1px solid #000;">${escapeHtml(fmtDate(p.created_at))}</td></tr>`
           )
           .join('');
         return `
-          <h3 class="sec">I. Chosen Card Audit Table — ${card.title}</h3>
-          <p class="note">Active Card Filter: ${card.title} | Total Records: ${card.records.length}</p>
+          <h3 class="sec">I. Chosen Card Audit Table — ${escapeHtml(card.title)}</h3>
+          <p class="note">Active Card Filter: ${escapeHtml(card.title)} | Total Records: ${card.records.length}</p>
           <table style="border:1px solid #000;border-collapse:collapse;width:100%;">
             <thead><tr style="background:#fff;"><th style="text-align:center;width:5%;border:1px solid #000;">#</th><th style="border:1px solid #000;">Patient Name (Last, First)</th><th style="text-align:center;border:1px solid #000;">Date of Birth</th><th style="text-align:center;border:1px solid #000;">Contact No.</th><th style="text-align:center;border:1px solid #000;">Registered On</th></tr></thead>
             <tbody>${rows || '<tr><td colspan="5" style="text-align:center;color:#000;border:1px solid #000;">No patient records found in this card filter.</td></tr>'}</tbody>
@@ -625,12 +626,12 @@ const buildReportBodyHtml = (
         const rows = card.records
           .map(
             (c, i) =>
-              `<tr><td style="text-align:center;border:1px solid #000;">${i + 1}</td><td style="font-weight:600;border:1px solid #000;">${c.patient_name ?? '—'}</td><td style="text-align:center;border:1px solid #000;">${c.case_number || '—'}</td><td style="text-align:center;border:1px solid #000;">${c.category || '—'}</td><td style="border:1px solid #000;">${c.animal_type ?? '—'}</td><td style="text-align:center;text-transform:capitalize;border:1px solid #000;">${c.status || '—'}</td><td style="text-align:center;border:1px solid #000;">${fmtDate(c.created_at)}</td></tr>`
+              `<tr><td style="text-align:center;border:1px solid #000;">${i + 1}</td><td style="font-weight:600;border:1px solid #000;">${escapeHtml(c.patient_name, '—')}</td><td style="text-align:center;border:1px solid #000;">${escapeHtml(c.case_number || '—')}</td><td style="text-align:center;border:1px solid #000;">${escapeHtml(c.category || '—')}</td><td style="border:1px solid #000;">${escapeHtml(c.animal_type, '—')}</td><td style="text-align:center;text-transform:capitalize;border:1px solid #000;">${escapeHtml(c.status || '—')}</td><td style="text-align:center;border:1px solid #000;">${escapeHtml(fmtDate(c.created_at))}</td></tr>`
           )
           .join('');
         return `
-          <h3 class="sec">I. Chosen Card Audit Table — ${card.title}</h3>
-          <p class="note">Active Card Filter: ${card.title} | Total Records: ${card.records.length}</p>
+          <h3 class="sec">I. Chosen Card Audit Table — ${escapeHtml(card.title)}</h3>
+          <p class="note">Active Card Filter: ${escapeHtml(card.title)} | Total Records: ${card.records.length}</p>
           <table style="border:1px solid #000;border-collapse:collapse;width:100%;">
             <thead><tr style="background:#fff;"><th style="text-align:center;width:5%;border:1px solid #000;">#</th><th style="border:1px solid #000;">Patient Name</th><th style="text-align:center;border:1px solid #000;">Case No.</th><th style="text-align:center;border:1px solid #000;">Category</th><th style="border:1px solid #000;">Animal Type</th><th style="text-align:center;border:1px solid #000;">Status</th><th style="text-align:center;border:1px solid #000;">Date</th></tr></thead>
             <tbody>${rows || '<tr><td colspan="7" style="text-align:center;color:#000;border:1px solid #000;">No bite cases found in this card filter.</td></tr>'}</tbody>
@@ -641,15 +642,15 @@ const buildReportBodyHtml = (
       const rows = sumCases
         .map(
           (c, i) =>
-            `<tr><td style="text-align:center;border:1px solid #000;">${i + 1}</td><td style="font-weight:600;border:1px solid #000;">${c.patient_name ?? '—'}</td><td style="text-align:center;border:1px solid #000;">${c.case_number || '—'}</td><td style="text-align:center;border:1px solid #000;">${c.category || '—'}</td><td style="border:1px solid #000;">${c.animal_type ?? '—'}</td><td style="text-align:center;text-transform:capitalize;border:1px solid #000;">${c.status || '—'}</td><td style="text-align:center;border:1px solid #000;">${fmtDate(c.created_at)}</td></tr>`
+            `<tr><td style="text-align:center;border:1px solid #000;">${i + 1}</td><td style="font-weight:600;border:1px solid #000;">${escapeHtml(c.patient_name, '—')}</td><td style="text-align:center;border:1px solid #000;">${escapeHtml(c.case_number || '—')}</td><td style="text-align:center;border:1px solid #000;">${escapeHtml(c.category || '—')}</td><td style="border:1px solid #000;">${escapeHtml(c.animal_type, '—')}</td><td style="text-align:center;text-transform:capitalize;border:1px solid #000;">${escapeHtml(c.status || '—')}</td><td style="text-align:center;border:1px solid #000;">${escapeHtml(fmtDate(c.created_at))}</td></tr>`
         )
         .join('');
       return `
-        <h3 class="sec">I. Chosen Category Incident Table — ${catFilter}</h3>
-        <p class="note">Active Category Filter: ${catFilter} | Total Records: ${sumCases.length}</p>
+        <h3 class="sec">I. Chosen Category Incident Table — ${escapeHtml(catFilter)}</h3>
+        <p class="note">Active Category Filter: ${escapeHtml(catFilter)} | Total Records: ${sumCases.length}</p>
         <table style="border:1px solid #000;border-collapse:collapse;width:100%;">
           <thead><tr style="background:#fff;"><th style="text-align:center;width:5%;border:1px solid #000;">#</th><th style="border:1px solid #000;">Patient Name</th><th style="text-align:center;border:1px solid #000;">Case No.</th><th style="text-align:center;border:1px solid #000;">Category</th><th style="border:1px solid #000;">Animal Type</th><th style="text-align:center;border:1px solid #000;">Status</th><th style="text-align:center;border:1px solid #000;">Date</th></tr></thead>
-          <tbody>${rows || '<tr><td colspan="7" style="text-align:center;color:#000;border:1px solid #000;">No bite cases found for ' + catFilter + '.</td></tr>'}</tbody>
+          <tbody>${rows || '<tr><td colspan="7" style="text-align:center;color:#000;border:1px solid #000;">No bite cases found for ' + escapeHtml(catFilter) + '.</td></tr>'}</tbody>
           <tfoot><tr style="font-weight:700;background:#fff"><td colspan="6" style="border:1px solid #000;">Total Bite Cases</td><td style="text-align:center;border:1px solid #000;">${sumCases.length}</td></tr></tfoot>
         </table>`;
     } else {
@@ -659,7 +660,7 @@ const buildReportBodyHtml = (
           <tr><td class="lbl" style="border:1px solid #000;">Total Registered Patients</td><td class="val" style="border:1px solid #000;">${fmt(sumMetrics.totalPatients)}</td><td class="lbl" style="border:1px solid #000;">Total Bite Cases (All Time)</td><td class="val" style="border:1px solid #000;">${fmt(sumMetrics.totalBiteCases)}</td></tr>
           <tr><td class="lbl" style="border:1px solid #000;">New Patients (Period)</td><td class="val" style="border:1px solid #000;">${fmt(sumMetrics.newPatients)}</td><td class="lbl" style="border:1px solid #000;">New Cases (Period)</td><td class="val" style="border:1px solid #000;">${fmt(sumMetrics.newCases)}</td></tr>
           <tr><td class="lbl" style="border:1px solid #000;">Completed Treatments</td><td class="val" style="border:1px solid #000;">${fmt(sumMetrics.completedCases)}</td><td class="lbl" style="border:1px solid #000;">Ongoing Treatments</td><td class="val" style="border:1px solid #000;">${fmt(sumMetrics.ongoingCases)}</td></tr>
-          <tr><td class="lbl" style="border:1px solid #000;">Category Filter Active</td><td class="val" style="border:1px solid #000;">${catFilter}</td><td class="lbl" style="border:1px solid #000;">Reporting Period</td><td class="val" style="border:1px solid #000;">${fmtDate(dFrom)} – ${fmtDate(dTo)}</td></tr>
+          <tr><td class="lbl" style="border:1px solid #000;">Category Filter Active</td><td class="val" style="border:1px solid #000;">${escapeHtml(catFilter)}</td><td class="lbl" style="border:1px solid #000;">Reporting Period</td><td class="val" style="border:1px solid #000;">${escapeHtml(fmtDate(dFrom))} – ${escapeHtml(fmtDate(dTo))}</td></tr>
         </table>
         <h3 class="sec">II. Bite Case Classification Breakdown Table</h3>
         <table style="border:1px solid #000;border-collapse:collapse;width:100%;">
@@ -678,12 +679,12 @@ const buildReportBodyHtml = (
     const rows = filtCases
       .map(
         (c, i) =>
-          `<tr><td style="text-align:center;border:1px solid #000;">${i + 1}</td><td style="font-weight:600;border:1px solid #000;">${c.patient_name ?? '—'}</td><td style="text-align:center;border:1px solid #000;">${c.case_number || '—'}</td><td style="text-align:center;border:1px solid #000;">${c.category || '—'}</td><td style="border:1px solid #000;">${c.animal_type ?? '—'}</td><td style="border:1px solid #000;">${c.place_of_exposure || '—'}</td><td style="text-align:center;text-transform:capitalize;border:1px solid #000;">${c.status || '—'}</td><td style="text-align:center;border:1px solid #000;">${fmtDate(c.created_at)}</td></tr>`
+          `<tr><td style="text-align:center;border:1px solid #000;">${i + 1}</td><td style="font-weight:600;border:1px solid #000;">${escapeHtml(c.patient_name, '—')}</td><td style="text-align:center;border:1px solid #000;">${escapeHtml(c.case_number || '—')}</td><td style="text-align:center;border:1px solid #000;">${escapeHtml(c.category || '—')}</td><td style="border:1px solid #000;">${escapeHtml(c.animal_type, '—')}</td><td style="border:1px solid #000;">${escapeHtml(c.place_of_exposure || '—')}</td><td style="text-align:center;text-transform:capitalize;border:1px solid #000;">${escapeHtml(c.status || '—')}</td><td style="text-align:center;border:1px solid #000;">${escapeHtml(fmtDate(c.created_at))}</td></tr>`
       )
       .join('');
     return `
       <h3 class="sec">I. Bite Case Incident Table</h3>
-      <p class="note">Reporting Period: ${fmtDate(dFrom)} to ${fmtDate(dTo)} | Active Filters: ${activeFiltersText} | Filtered Total: ${filtCases.length} of ${allCases.length}</p>
+      <p class="note">Reporting Period: ${escapeHtml(fmtDate(dFrom))} to ${escapeHtml(fmtDate(dTo))} | Active Filters: ${escapeHtml(activeFiltersText)} | Filtered Total: ${filtCases.length} of ${allCases.length}</p>
       <table style="border:1px solid #000;border-collapse:collapse;width:100%;">
         <thead><tr style="background:#fff;"><th style="text-align:center;width:5%;border:1px solid #000;">#</th><th style="border:1px solid #000;">Patient Name</th><th style="text-align:center;border:1px solid #000;">Case No.</th><th style="text-align:center;border:1px solid #000;">Category</th><th style="border:1px solid #000;">Animal Type</th><th style="border:1px solid #000;">Place of Exposure</th><th style="text-align:center;border:1px solid #000;">Status</th><th style="text-align:center;border:1px solid #000;">Date</th></tr></thead>
         <tbody>${rows || '<tr><td colspan="8" style="text-align:center;color:#000;border:1px solid #000;">No bite cases match the active filter criteria.</td></tr>'}</tbody>
@@ -695,12 +696,12 @@ const buildReportBodyHtml = (
     const rows = filtPats
       .map(
         (p, i) =>
-          `<tr><td style="text-align:center;border:1px solid #000;">${i + 1}</td><td style="font-weight:600;border:1px solid #000;">${p.last_name}, ${p.first_name}</td><td style="text-align:center;border:1px solid #000;">${fmtDate(p.date_of_birth)}</td><td style="text-align:center;border:1px solid #000;">${p.contact_number ?? '—'}</td><td style="text-align:center;border:1px solid #000;">${fmtDate(p.created_at)}</td></tr>`
+          `<tr><td style="text-align:center;border:1px solid #000;">${i + 1}</td><td style="font-weight:600;border:1px solid #000;">${escapeHtml(p.last_name)}, ${escapeHtml(p.first_name)}</td><td style="text-align:center;border:1px solid #000;">${escapeHtml(fmtDate(p.date_of_birth))}</td><td style="text-align:center;border:1px solid #000;">${escapeHtml(p.contact_number, '—')}</td><td style="text-align:center;border:1px solid #000;">${escapeHtml(fmtDate(p.created_at))}</td></tr>`
       )
       .join('');
     return `
       <h3 class="sec">I. Patient Intake Registry Table</h3>
-      <p class="note">Reporting Period: ${fmtDate(dFrom)} to ${fmtDate(dTo)} | Active Filters: ${activeFiltersText} | Filtered Total: ${filtPats.length} of ${allPats.length}</p>
+      <p class="note">Reporting Period: ${escapeHtml(fmtDate(dFrom))} to ${escapeHtml(fmtDate(dTo))} | Active Filters: ${escapeHtml(activeFiltersText)} | Filtered Total: ${filtPats.length} of ${allPats.length}</p>
       <table style="border:1px solid #000;border-collapse:collapse;width:100%;">
         <thead><tr style="background:#fff;"><th style="text-align:center;width:5%;border:1px solid #000;">#</th><th style="border:1px solid #000;">Patient Name (Last, First)</th><th style="text-align:center;border:1px solid #000;">Date of Birth</th><th style="text-align:center;border:1px solid #000;">Contact No.</th><th style="text-align:center;border:1px solid #000;">Registered On</th></tr></thead>
         <tbody>${rows || '<tr><td colspan="5" style="text-align:center;color:#000;border:1px solid #000;">No patient records match the active filter criteria.</td></tr>'}</tbody>
@@ -755,17 +756,17 @@ const buildReportBodyHtml = (
 
         return `<tr>
         <td style="text-align:center;border:1px solid #000;">${i + 1}</td>
-        <td style="border:1px solid #000;">${itemCategory}</td>
-        <td style="font-weight:700;border:1px solid #000;">${item.vaccine_type}</td>
-        <td style="text-align:center;border:1px solid #000;">${item.batch_number}</td>
-        <td style="border:1px solid #000;">${supplier}</td>
+        <td style="border:1px solid #000;">${escapeHtml(itemCategory)}</td>
+        <td style="font-weight:700;border:1px solid #000;">${escapeHtml(item.vaccine_type)}</td>
+        <td style="text-align:center;border:1px solid #000;">${escapeHtml(item.batch_number)}</td>
+        <td style="border:1px solid #000;">${escapeHtml(supplier)}</td>
         <td style="text-align:center;border:1px solid #000;">${recQty}</td>
         <td style="text-align:center;border:1px solid #000;">${usedQty}</td>
         <td style="text-align:center;border:1px solid #000;${qtyS}">${item.current_quantity}</td>
-        <td style="text-align:center;border:1px solid #000;">${openStatus}</td>
+        <td style="text-align:center;border:1px solid #000;">${escapeHtml(openStatus)}</td>
         <td style="text-align:center;border:1px solid #000;">${wasteQty}</td>
-        <td style="text-align:center;border:1px solid #000;">${exp}</td>
-        <td style="text-align:center;text-transform:capitalize;border:1px solid #000;">${item.status}</td>
+        <td style="text-align:center;border:1px solid #000;">${escapeHtml(exp)}</td>
+        <td style="text-align:center;text-transform:capitalize;border:1px solid #000;">${escapeHtml(item.status)}</td>
       </tr>`;
       })
       .join('');
@@ -773,7 +774,7 @@ const buildReportBodyHtml = (
     return `
       <h3 class="sec">I. Vaccine Stock &amp; Utilization Summary</h3>${statsRows}
       <h3 class="sec">II. Batch Inventory &amp; Wastage Audit Log</h3>
-      <p class="note">Active Filters: ${activeFiltersText} | Showing ${filtInv.length} of ${allInv.length} items</p>
+      <p class="note">Active Filters: ${escapeHtml(activeFiltersText)} | Showing ${filtInv.length} of ${allInv.length} items</p>
       <table style="border:1px solid #000;border-collapse:collapse;width:100%;">
         <thead>
           <tr style="background:#fff;">
@@ -1478,10 +1479,10 @@ export default function TreatmentNurseReportsPage({ initialTab }: TreatmentNurse
 
     const metaGridHtml = `
       <div class="meta-grid">
-        <span>Reporting Period:</span><span style="font-weight:700">${fmtDate(dateFrom)} – ${fmtDate(dateTo)}</span>
-        <span>Active Filters:</span><span style="font-weight:700">${getActiveFiltersSummaryText()}</span>
-        <span>Date Generated:</span><span style="font-weight:700">${printDateFull} (${printTimeFull})</span>
-        <span>Prepared by:</span><span style="font-weight:700">${printedBy}</span>
+        <span>Reporting Period:</span><span style="font-weight:700">${escapeHtml(fmtDate(dateFrom))} – ${escapeHtml(fmtDate(dateTo))}</span>
+        <span>Active Filters:</span><span style="font-weight:700">${escapeHtml(getActiveFiltersSummaryText())}</span>
+        <span>Date Generated:</span><span style="font-weight:700">${escapeHtml(printDateFull)} (${escapeHtml(printTimeFull)})</span>
+        <span>Prepared by:</span><span style="font-weight:700">${escapeHtml(printedBy)}</span>
       </div>
     `;
 
@@ -1494,27 +1495,27 @@ export default function TreatmentNurseReportsPage({ initialTab }: TreatmentNurse
     const officeHeaderName = (clinic?.name || 'MUNICIPAL HEALTH OFFICE').toUpperCase();
     const contactPhone = clinic?.contact_number || (clinic as any)?.phone || '(088)890-4770';
 
-    win.document.write(`<!DOCTYPE html><html><head><title>${clinicName} — ${tabLabel}</title><link rel="preconnect" href="https://fonts.googleapis.com"><link href="https://fonts.googleapis.com/css2?family=Poppins:wght@400;600;700;800&display=swap" rel="stylesheet"><style>${CSS}</style></head><body>
+    win.document.write(`<!DOCTYPE html><html><head><title>${escapeHtml(clinicName)} — ${escapeHtml(tabLabel)}</title><link rel="preconnect" href="https://fonts.googleapis.com"><link href="https://fonts.googleapis.com/css2?family=Poppins:wght@400;600;700;800&display=swap" rel="stylesheet"><style>${CSS}</style></head><body>
       <div class="letterhead">
-        ${leftLogo ? `<img onerror="this.style.visibility='hidden'" src="${leftLogo}" alt="Left Print Logo" class="logo" />` : `<div style="width:68px;height:68px;flex-shrink:0;"></div>`}
+        ${leftLogo ? `<img onerror="this.style.visibility='hidden'" src="${escapeHtml(leftLogo)}" alt="Left Print Logo" class="logo" />` : `<div style="width:68px;height:68px;flex-shrink:0;"></div>`}
         <div class="org">
           <div class="republic">Republic of the Philippines</div>
-          <div class="dept">PROVINCE OF ${provinceName}</div>
-          <div class="dept" style="font-weight:400">Municipality of ${municipalityName}</div>
-          <div class="mho">${officeHeaderName}</div>
-          <div class="address">Tel. No. ${contactPhone}</div>
+          <div class="dept">PROVINCE OF ${escapeHtml(provinceName)}</div>
+          <div class="dept" style="font-weight:400">Municipality of ${escapeHtml(municipalityName)}</div>
+          <div class="mho">${escapeHtml(officeHeaderName)}</div>
+          <div class="address">Tel. No. ${escapeHtml(contactPhone)}</div>
         </div>
-        ${rightLogo ? `<img onerror="this.style.visibility='hidden'" src="${rightLogo}" alt="Right Print Logo" class="logo" />` : `<div style="width:68px;height:68px;flex-shrink:0;"></div>`}
+        ${rightLogo ? `<img onerror="this.style.visibility='hidden'" src="${escapeHtml(rightLogo)}" alt="Right Print Logo" class="logo" />` : `<div style="width:68px;height:68px;flex-shrink:0;"></div>`}
       </div>
       <hr class="divider-thick">
-      <div class="doc-title"><h2>${tabLabel}</h2><p>Reference No.: ${refNo}</p></div>
+      <div class="doc-title"><h2>${escapeHtml(tabLabel)}</h2><p>Reference No.: ${escapeHtml(refNo)}</p></div>
       ${metaGridHtml}
-      ${printHtml}
+      ${sanitizeReportHtml(printHtml)}
       <div class="sig-section">
-        <div class="sig-block"><div class="line"><div class="name">${printedBy}</div><div class="position">Prepared by (Treatment Nurse / Animal Bite Clinic)</div></div></div>
+        <div class="sig-block"><div class="line"><div class="name">${escapeHtml(printedBy)}</div><div class="position">Prepared by (Treatment Nurse / Animal Bite Clinic)</div></div></div>
         <div class="sig-block"><div class="line"><div class="name">____________________________</div><div class="position">Noted &amp; Approved by (Medical Officer / Doctor in Charge)</div></div></div>
       </div>
-      <div class="footer-bar"><span>${clinicName} — Animal Bite Treatment Center</span><span>Ref: ${refNo} | ${printDateFull}</span></div>
+      <div class="footer-bar"><span>${escapeHtml(clinicName)} — Animal Bite Treatment Center</span><span>Ref: ${escapeHtml(refNo)} | ${escapeHtml(printDateFull)}</span></div>
     </body></html>`);
 
     win.document.close();
@@ -3256,7 +3257,7 @@ export default function TreatmentNurseReportsPage({ initialTab }: TreatmentNurse
             </Box>
 
             {/* Table Content */}
-            <Box dangerouslySetInnerHTML={{ __html: printHtml }} />
+            <Box dangerouslySetInnerHTML={{ __html: sanitizeReportHtml(printHtml) }} />
 
             {/* Signatures */}
             <Box sx={{ mt: 4, display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 4, fontFamily: POPPINS }}>

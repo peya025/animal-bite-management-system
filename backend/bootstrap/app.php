@@ -5,6 +5,7 @@ use App\Http\Middleware\EnsureActiveUser;
 use App\Http\Middleware\EnsureEmailIsVerified;
 use App\Http\Middleware\EnsurePatientAccount;
 use App\Http\Middleware\EnsurePublicSetupIsAvailable;
+use App\Http\Middleware\EnsureStaffAccount;
 use App\Http\Middleware\RequestIdMiddleware;
 use App\Http\Middleware\SecurityHeaders;
 use Illuminate\Foundation\Application;
@@ -39,6 +40,7 @@ return Application::configure(basePath: dirname(__DIR__))
             'verified' => EnsureEmailIsVerified::class,
             'role' => CheckRole::class,
             'patient.account' => EnsurePatientAccount::class,
+            'staff.account' => EnsureStaffAccount::class,
             'active.user' => EnsureActiveUser::class,
             'public.setup' => EnsurePublicSetupIsAvailable::class,
         ]);

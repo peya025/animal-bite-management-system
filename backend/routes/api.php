@@ -219,8 +219,8 @@ Route::prefix('staff-invitations')->group(function () {
     Route::post('/accept/{token}', [StaffInvitationController::class, 'accept'])->middleware('throttle:invite-activation');
 });
 
-// Protected routes
-Route::middleware(['auth:sanctum', 'active.user'])->group(function () {
+// Protected staff routes
+Route::middleware(['auth:sanctum', 'staff.account', 'active.user'])->group(function () {
     Route::get('/staff-signature', [StaffSignatureController::class, 'current'])
         ->middleware('role:admin,treatment,nurse,triage,doctor');
     Route::get('/users/{id}/signature', [StaffSignatureController::class, 'profile'])
@@ -546,6 +546,8 @@ Route::middleware(['auth:sanctum', 'active.user'])->group(function () {
     // Vaccine names & presets lookup — accessible to all authenticated staff for form dropdowns
     Route::get('/inventory/vaccine-names', [VaccineInventoryController::class, 'vaccineNames']);
     Route::get('/inventory/prophylaxis-stock', [VaccineInventoryController::class, 'prophylaxisStock']);
+    Route::get('/inventory/availability', [VaccineInventoryController::class, 'availability'])
+        ->middleware('role:admin,registration,triage,treatment,developer');
     Route::get('/inventory/presets', [VaccineInventoryController::class, 'presets']);
     Route::middleware('role:admin')->group(function () {
         Route::post('/inventory/presets', [VaccineInventoryController::class, 'storePreset']);
@@ -555,10 +557,11 @@ Route::middleware(['auth:sanctum', 'active.user'])->group(function () {
     Route::get('/inventory/fifo-recommendations', [VaccineInventoryController::class, 'fifoRecommendations']);
     Route::get('/inventory/next-fifo-batch', [VaccineInventoryController::class, 'getNextFifoBatch']);
     Route::post('/inventory/validate-fifo', [VaccineInventoryController::class, 'validateFifoBatch']);
-    Route::post('/inventory/use-vaccine', [VaccineInventoryController::class, 'useVaccine']);
+    Route::post('/inventory/use-vaccine', [VaccineInventoryController::class, 'useVaccine'])
+        ->middleware('role:admin,treatment,developer');
 
-    // Vaccine Inventory (accessible to clinic staff & admins)
-    Route::prefix('inventory')->middleware('role:admin,treatment,developer,triage,registration')->group(function () {
+    // Vaccine Inventory (restricted to admin, treatment nurse, and developer — doctors/registration cannot access or mutate stock)
+    Route::prefix('inventory')->middleware('role:admin,treatment,developer')->group(function () {
         Route::get('/statistics', [VaccineInventoryController::class, 'statistics']);
         Route::get('/supply-forecast', [VaccineInventoryController::class, 'supplyForecast']);
         Route::get('/vials', [VaccineInventoryController::class, 'listVials']);

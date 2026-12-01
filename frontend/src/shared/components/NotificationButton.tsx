@@ -1,5 +1,6 @@
 import { useState, useRef, useEffect, useMemo, useCallback } from 'react';
 import { useNavigate } from 'react-router-dom';
+import ExpandMoreIcon from '@mui/icons-material/ExpandMore';
 import {
   BellButton,
   NotificationBadge,
@@ -413,7 +414,13 @@ export default function NotificationButton() {
                             }}
                           >
                             <span>Critical · Pinned ({organized.pinnedCritical.length})</span>
-                            <span>{collapsedGroups['pinned_critical'] ? '▼' : '▲'}</span>
+                            <ExpandMoreIcon
+                              sx={{
+                                fontSize: 16,
+                                transform: collapsedGroups['pinned_critical'] ? 'rotate(0deg)' : 'rotate(180deg)',
+                                transition: 'transform 0.15s',
+                              }}
+                            />
                           </button>
                           {!collapsedGroups['pinned_critical'] &&
                             organized.pinnedCritical.slice(0, 6).map(renderNotificationRow)}
@@ -450,7 +457,13 @@ export default function NotificationButton() {
                               <span>
                                 {TIME_BUCKET_LABELS[bucket]} ({groupItems.length})
                               </span>
-                              <span>{isCollapsed ? '▼' : '▲'}</span>
+                              <ExpandMoreIcon
+                                sx={{
+                                  fontSize: 16,
+                                  transform: isCollapsed ? 'rotate(0deg)' : 'rotate(180deg)',
+                                  transition: 'transform 0.15s',
+                                }}
+                              />
                             </button>
                             {!isCollapsed && groupItems.slice(0, 10).map(renderNotificationRow)}
                           </div>

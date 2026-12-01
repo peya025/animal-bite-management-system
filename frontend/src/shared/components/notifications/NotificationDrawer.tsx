@@ -1,6 +1,6 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Box, CircularProgress, Drawer, IconButton, Typography } from '@mui/material';
-import { Close as CloseIcon } from '@mui/icons-material';
+import { Close as CloseIcon, ExpandMore as ExpandMoreIcon } from '@mui/icons-material';
 import api from '../../services/api';
 import { Icon } from '../ui/Icon';
 import type { NotificationRecord } from '../NotificationButton';
@@ -365,9 +365,14 @@ export default function NotificationDrawer({
                   <span style={{ fontSize: '11px', fontWeight: 700, color: '#b91c1c', textTransform: 'uppercase', letterSpacing: '0.04em' }}>
                     Critical Alerts · Pinned ({organized.pinnedCritical.length})
                   </span>
-                  <span style={{ fontSize: '11px', color: '#b91c1c' }}>
-                    {collapsedBuckets['pinned_critical'] ? '▼' : '▲'}
-                  </span>
+                  <ExpandMoreIcon
+                    sx={{
+                      fontSize: 16,
+                      color: '#b91c1c',
+                      transform: collapsedBuckets['pinned_critical'] ? 'rotate(0deg)' : 'rotate(180deg)',
+                      transition: 'transform 0.15s',
+                    }}
+                  />
                 </button>
                 {!collapsedBuckets['pinned_critical'] && organized.pinnedCritical.map(renderRow)}
               </div>
@@ -396,9 +401,14 @@ export default function NotificationDrawer({
                     <span style={{ fontSize: '11px', fontWeight: 700, color: '#64748b', textTransform: 'uppercase', letterSpacing: '0.04em' }}>
                       {TIME_BUCKET_LABELS[bucket]} ({list.length})
                     </span>
-                    <span style={{ fontSize: '11px', color: '#94a3b8' }}>
-                      {isCollapsed ? '▼' : '▲'}
-                    </span>
+                    <ExpandMoreIcon
+                      sx={{
+                        fontSize: 16,
+                        color: '#94a3b8',
+                        transform: isCollapsed ? 'rotate(0deg)' : 'rotate(180deg)',
+                        transition: 'transform 0.15s',
+                      }}
+                    />
                   </button>
                   {!isCollapsed && list.map(renderRow)}
                 </div>

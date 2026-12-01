@@ -1,4 +1,6 @@
+import React from 'react';
 import { createTheme } from '@mui/material/styles';
+import ExpandMoreIcon from '@mui/icons-material/ExpandMore';
 
 const POPPINS = "'Poppins', 'Inter', 'Segoe UI', sans-serif";
 
@@ -177,6 +179,9 @@ export const getAppTheme = (mode: 'light' | 'dark') => {
         },
       },
       MuiSelect: {
+        defaultProps: {
+          IconComponent: ExpandMoreIcon,
+        },
         styleOverrides: {
           select: {
             fontSize: '14px',
@@ -188,7 +193,25 @@ export const getAppTheme = (mode: 'light' | 'dark') => {
           },
           icon: {
             color: colors.textSecondary,
+            fontSize: '1.25rem',
+            transition: 'transform 160ms ease',
           },
+        },
+      },
+      MuiNativeSelect: {
+        defaultProps: {
+          IconComponent: ExpandMoreIcon,
+        },
+        styleOverrides: {
+          icon: {
+            color: colors.textSecondary,
+            fontSize: '1.25rem',
+          },
+        },
+      },
+      MuiAutocomplete: {
+        defaultProps: {
+          popupIcon: React.createElement(ExpandMoreIcon, { fontSize: 'small' }),
         },
       },
       MuiMenuItem: {

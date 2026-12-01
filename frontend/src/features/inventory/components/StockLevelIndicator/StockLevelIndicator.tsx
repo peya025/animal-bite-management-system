@@ -381,7 +381,7 @@ export default function StockLevelIndicator({
 
   const fetchStock = useCallback(async () => {
     try {
-      const res = await api.get('/inventory', { params: { per_page: 200 } });
+      const res = await api.get('/inventory/availability');
       const items: RawBatch[] = res.data?.data || res.data || [];
 
       // 5.2 — Group by vaccine_type, accumulate per-type totals AND raw batch list

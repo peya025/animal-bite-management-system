@@ -1,5 +1,6 @@
 import { useState, type ReactNode } from 'react';
 import { Box, Chip, Typography, CircularProgress, Collapse, Button } from '@mui/material';
+import ExpandMoreIcon from '@mui/icons-material/ExpandMore';
 import { Icon } from '../../../shared/components/ui/Icon';
 import DohTransferSlipModal from '../../vaccinations/components/DohTransferSlipModal';
 
@@ -150,18 +151,16 @@ function Notice({ tone, title, children }: { tone: Tone; title: string; children
 
 function ToggleArrow({ open }: { open: boolean }) {
   return (
-    <span
+    <ExpandMoreIcon
       aria-hidden
-      style={{
-        fontSize: 11,
+      sx={{
+        fontSize: 18,
         color: '#64748b',
         display: 'inline-block',
         transform: open ? 'rotate(180deg)' : 'none',
         transition: 'transform 0.15s',
       }}
-    >
-      ▼
-    </span>
+    />
   );
 }
 

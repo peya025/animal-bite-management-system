@@ -27,7 +27,7 @@ export async function fetchVaccineNames(): Promise<string[]> {
 
 export async function fetchInventoryStock(): Promise<VaccineStockMap> {
   try {
-    const res = await api.get('/inventory', { params: { per_page: 200 } });
+    const res = await api.get('/inventory/availability');
     const items: any[] = res.data?.data || res.data || [];
     return calculateVaccineStockMap(items);
   } catch {

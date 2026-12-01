@@ -7,6 +7,11 @@ use Illuminate\Support\Facades\Schema;
 
 class DeveloperDatabaseExplorerService
 {
+    private function isSafeIdentifier(string $identifier): bool
+    {
+        return (bool) preg_match('/^[a-zA-Z0-9_]+$/', $identifier);
+    }
+
     /**
      * Get list of all database tables with row counts and column metadata
      */
@@ -27,7 +32,7 @@ class DeveloperDatabaseExplorerService
             $rowArray = (array) $row;
             $tableName = reset($rowArray);
 
-            if ($tableName) {
+            if (is_string($tableName) && $this->isSafeIdentifier($tableName)) {
                 try {
                     $actualCount = DB::table($tableName)->count();
                 } catch (\Exception $e) {
@@ -82,8 +87,8 @@ class DeveloperDatabaseExplorerService
      */
     public function getTableDetails(string $tableName): ?array
     {
-        // Sanitize & verify table existence
-        if (!Schema::hasTable($tableName)) {
+        // Strict identifier whitelist + verify table existence before raw PRAGMA/DESCRIBE
+        if (!$this->isSafeIdentifier($tableName) || !Schema::hasTable($tableName)) {
             return null;
         }
 

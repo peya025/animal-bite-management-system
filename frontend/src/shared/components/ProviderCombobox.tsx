@@ -1,4 +1,5 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
+import ExpandMoreIcon from '@mui/icons-material/ExpandMore';
 import type { HealthcareProviderOption } from '../../types';
 
 interface ProviderComboboxProps {
@@ -172,7 +173,14 @@ export default function ProviderCombobox({
               padding: '2px 4px',
             }}
           >
-            {open ? '▲' : '▼'}
+            <ExpandMoreIcon
+              sx={{
+                fontSize: 18,
+                display: 'block',
+                transform: open ? 'rotate(180deg)' : 'rotate(0deg)',
+                transition: 'transform 0.15s',
+              }}
+            />
           </button>
         </div>
       )}

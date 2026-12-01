@@ -1,5 +1,6 @@
 import { resolvePrintLogoUrls } from '../../../components/print/printHeaderHelper';
 import { waitForPrintImages } from '../../../components/print/printReady';
+import { printPatientPacket } from '../../../components/print/printPatientPacket';
 import { useState, useEffect, useRef, type ReactNode } from 'react';
 import {
   Dialog,
@@ -972,6 +973,25 @@ export default function PatientDetailsModal({
     }
   };
 
+  const handlePrintAllForms = async () => {
+    if (!patient || printing) return;
+    const pid = Number((patient as any).patient_id || (patient as any).id);
+    if (!pid) return;
+    setPrinting(true);
+    try {
+      await printPatientPacket({
+        patientIds: [pid],
+        forms: ['form1', 'form2', 'form3'],
+        biteId: currentEp?.bite_id ?? null,
+      });
+    } catch (err: any) {
+      console.error('Print packet failed:', err);
+      alert(err?.message || 'Failed to print complete patient chart.');
+    } finally {
+      setPrinting(false);
+    }
+  };
+
   const renderTabContent = () => {
     if (loadingDetails) {
       return (
@@ -1202,7 +1222,7 @@ export default function PatientDetailsModal({
           );
         })()}
 
-        <Box sx={{ display: 'flex', alignItems: 'center', gap: 1 }}>
+        <Box sx={{ display: 'flex', alignItems: 'center', gap: 1, flexWrap: 'wrap' }}>
           {(activeTab === 'form1' || activeTab === 'form2' || activeTab === 'form3') && (
             <Button
               variant="outlined"
@@ -1224,6 +1244,20 @@ export default function PatientDetailsModal({
                     : 'Print Form 3 (Nurse)'}
             </Button>
           )}
+          <Button
+            variant="outlined"
+            onClick={() => void handlePrintAllForms()}
+            disabled={printing}
+            startIcon={printing ? <CircularProgress size={14} sx={{ color: '#059669' }} /> : <Icon name="print" size={15} color="#059669" />}
+            sx={{
+              borderColor: 'rgba(5, 150, 105, 0.45)', color: '#059669', fontWeight: 600, fontSize: 13,
+              bgcolor: 'transparent', background: 'transparent',
+              textTransform: 'none', fontFamily: 'inherit',
+              '&:hover': { bgcolor: 'transparent', background: 'transparent', borderColor: '#059669' },
+            }}
+          >
+            {printing ? 'Preparing…' : 'Print All (F1–F3)'}
+          </Button>
           <Button
             variant="outlined"
             onClick={() => setShowTreatmentCardModal(true)}

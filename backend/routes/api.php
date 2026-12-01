@@ -359,6 +359,8 @@ Route::middleware(['auth:sanctum', 'staff.account', 'active.user'])->group(funct
         ->middleware('can:printEnrolment,patient');
     Route::get('/print/patient/{patient}/form3', [PrintController::class, 'form3'])
         ->middleware('can:printEnrolment,patient');
+    Route::post('/print/patients/packet', [PrintController::class, 'patientPacket'])
+        ->middleware('role:registration,admin,nurse,doctor,triage,treatment,staff,developer');
 
     // DOH Official Reports & Bite Summary Print Endpoints
     Route::prefix('print/reports')->middleware('role:registration,admin,nurse,doctor,triage,treatment,staff,developer')->group(function () {

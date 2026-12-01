@@ -29,8 +29,10 @@ import {
   VisibilityOutlined,
 } from '@mui/icons-material';
 import { useState, useMemo, useEffect } from 'react';
+import { useNavigate } from 'react-router-dom';
 import api from '../../../services/api';
 import { useAuth } from '../../../shared/contexts/AuthContext';
+import { ROUTES } from '../../../shared/config/routes';
 import { BITE_CASE_STATUS_LABELS, formatAnimalConditionLabel, formatAnimalOwnershipLabel } from '../utils/biteCaseUtils';
 import { BITE_SUMMARY_AGE_GROUPS } from '../types/biteCasesSummary.types';
 import type { CaseSummary, PrivacyMode } from '../types/biteCasesSummary.types';
@@ -58,7 +60,14 @@ export function BiteCasesEpisodesTab({
   onNotify,
 }: BiteCasesEpisodesTabProps) {
   const { user } = useAuth();
-  const canLogObservation = ['admin', 'developer', 'triage', 'doctor', 'treatment', 'nurse'].includes(user?.role ?? '');
+  const navigate = useNavigate();
+  const userRole = String(user?.role ?? '').toLowerCase();
+  const canLogObservation = ['admin', 'developer', 'triage', 'doctor', 'treatment', 'nurse'].includes(userRole);
+  const canOpenPatientList = ['admin', 'developer', 'registration', 'triage', 'doctor', 'treatment', 'nurse'].includes(userRole);
+  const patientListBaseRoute =
+    userRole === 'registration' || userRole === 'admin' || userRole === 'developer'
+      ? ROUTES.PATIENTS.LIST
+      : ROUTES.PATIENTS.REGISTRY;
   const [selectedCase, setSelectedCase] = useState<CaseSummary | null>(null);
   const [savingObs, setSavingObs] = useState(false);
   const [page, setPage] = useState(0);
@@ -617,7 +626,33 @@ export function BiteCasesEpisodesTab({
                 </>
               )}
             </DialogContent>
-            <DialogActions>
+            <DialogActions sx={{ px: 3, pb: 2, gap: 1 }}>
+              {canOpenPatientList && selectedCase.patient_id && (
+                <Button
+                  variant="outlined"
+                  startIcon={<OpenInNewOutlined sx={{ fontSize: 16 }} />}
+                  onClick={() => {
+                    const pid = selectedCase.patient_id;
+                    setSelectedCase(null);
+                    navigate(`${patientListBaseRoute}?patientId=${pid}`);
+                  }}
+                  sx={{
+                    textTransform: 'none',
+                    fontWeight: 600,
+                    bgcolor: 'transparent',
+                    background: 'transparent',
+                    borderColor: 'rgba(5, 150, 105, 0.45)',
+                    color: '#059669',
+                    '&:hover': {
+                      bgcolor: 'transparent',
+                      background: 'transparent',
+                      borderColor: '#059669',
+                    },
+                  }}
+                >
+                  View Patient History
+                </Button>
+              )}
               <Button onClick={() => setSelectedCase(null)} variant="contained" disableElevation sx={{ textTransform: 'none' }}>
                 Close
               </Button>

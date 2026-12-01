@@ -17,6 +17,7 @@ import OnlineIntakeCheckInModal from '../components/OnlineIntakeCheckInModal';
 import { PatientListRoot } from '../styles/PatientList.styles';
 import PrintPreviewModal from '../../../components/print/PrintPreviewModal';
 import { printDocument } from '../../../components/print/printDocument';
+import { printPatientPacket, type PacketFormKey } from '../../../components/print/printPatientPacket';
 import ConfirmationDialog from '../../../components/feedback/ConfirmationDialog';
 import { TablePaginator } from '../../../components/data-display';
 import api from '../../../shared/services/api';
@@ -175,11 +176,20 @@ export default function PatientList() {
   const [tab,                  setTab]                  = useState<'today_queue' | 'all' | 'online' | 'pre_registered' | 'overdue'>('today_queue');
   const [tabCounts,            setTabCounts]            = useState({ today_queue: 0, all: 0, online: 0, pre_registered: 0, overdue: 0 });
 
-  // Bulk walk-in portal invite state
-  const [selectedWalkinIds,    setSelectedWalkinIds]    = useState<number[]>([]);
+  // Bulk patient selection (used for both Bulk Form Printing and Walk-in Portal Invites)
+  const [selectedPatientIds,   setSelectedPatientIds]   = useState<number[]>([]);
+  const [selectedWalkinMap,    setSelectedWalkinMap]    = useState<Record<number, boolean>>({});
   const [bulkInviting,         setBulkInviting]         = useState(false);
   const [bulkFeedback,         setBulkFeedback]         = useState<{ message: string; type: 'success' | 'error' } | null>(null);
   const [showBulkConfirm,      setShowBulkConfirm]      = useState(false);
+  const [showBulkPrintModal,   setShowBulkPrintModal]   = useState(false);
+  const [bulkPrintForms,       setBulkPrintForms]       = useState<PacketFormKey[]>(['form1', 'form2', 'form3']);
+  const [bulkPrinting,         setBulkPrinting]         = useState(false);
+
+  const selectedWalkinIds = useMemo(
+    () => selectedPatientIds.filter((id) => Boolean(selectedWalkinMap[id])),
+    [selectedPatientIds, selectedWalkinMap],
+  );
 
   // Handle URL query parameters on initial mount (e.g., ?openId=123 or ?tab=pre_registered)
   useEffect(() => {
@@ -666,7 +676,7 @@ export default function PatientList() {
 
   // Clear selection on filter/tab/page changes
   useEffect(() => {
-    setSelectedWalkinIds([]);
+    setSelectedPatientIds([]);
     setBulkFeedback(null);
   }, [tab, page, searchTerm, perPage, membershipFilter]);
 
@@ -823,27 +833,63 @@ export default function PatientList() {
     };
   }, [echo, clinicId, scheduleFetchPatients]);
 
-  // Visible walk-in patients on current page
-  const visibleWalkins = useMemo(() => {
-    return patients.filter(p => !isOnlinePatient(p));
-  }, [patients]);
+  // Visible patients on current page (any patient can be selected for bulk printing; walk-ins also qualify for portal invite)
+  const visiblePatientIds = useMemo(
+    () => patients.map((p) => Number(p.patient_id || p.id)).filter(Boolean),
+    [patients],
+  );
 
-  const isAllWalkinSelected = visibleWalkins.length > 0 && visibleWalkins.every(p => selectedWalkinIds.includes(p.patient_id || p.id));
+  const isAllVisibleSelected =
+    visiblePatientIds.length > 0 && visiblePatientIds.every((id) => selectedPatientIds.includes(id));
 
-  const handleToggleSelectAllWalkins = () => {
-    if (isAllWalkinSelected) {
-      const visibleIds = new Set(visibleWalkins.map(p => p.patient_id || p.id));
-      setSelectedWalkinIds(prev => prev.filter(id => !visibleIds.has(id)));
+  const handleToggleSelectAllVisible = () => {
+    if (isAllVisibleSelected) {
+      const visibleSet = new Set(visiblePatientIds);
+      setSelectedPatientIds((prev) => prev.filter((id) => !visibleSet.has(id)));
     } else {
-      const newIds = new Set([...selectedWalkinIds, ...visibleWalkins.map(p => p.patient_id || p.id)]);
-      setSelectedWalkinIds(Array.from(newIds));
+      const nextWalkinMap: Record<number, boolean> = { ...selectedWalkinMap };
+      patients.forEach((p) => {
+        const id = Number(p.patient_id || p.id);
+        if (id) nextWalkinMap[id] = !isOnlinePatient(p);
+      });
+      setSelectedWalkinMap(nextWalkinMap);
+      setSelectedPatientIds((prev) => Array.from(new Set([...prev, ...visiblePatientIds])));
     }
   };
 
-  const handleToggleWalkinPatient = (patientId: number) => {
-    setSelectedWalkinIds(prev =>
-      prev.includes(patientId) ? prev.filter(id => id !== patientId) : [...prev, patientId]
+  const handleToggleSelectPatient = (p: Patient) => {
+    const patientId = Number(p.patient_id || p.id);
+    if (!patientId) return;
+    setSelectedWalkinMap((prev) => ({ ...prev, [patientId]: !isOnlinePatient(p) }));
+    setSelectedPatientIds((prev) =>
+      prev.includes(patientId) ? prev.filter((id) => id !== patientId) : [...prev, patientId],
     );
+  };
+
+  const handleToggleBulkPrintForm = (formKey: PacketFormKey) => {
+    setBulkPrintForms((prev) =>
+      prev.includes(formKey) ? prev.filter((f) => f !== formKey) : [...prev, formKey],
+    );
+  };
+
+  const handleConfirmBulkPrint = async () => {
+    if (selectedPatientIds.length === 0 || bulkPrintForms.length === 0 || bulkPrinting) return;
+    setBulkPrinting(true);
+    setBulkFeedback(null);
+    try {
+      await printPatientPacket({
+        patientIds: selectedPatientIds.slice(0, 50),
+        forms: bulkPrintForms,
+      });
+      setShowBulkPrintModal(false);
+    } catch (err: any) {
+      setBulkFeedback({
+        message: err?.message || 'Failed to generate bulk print packet.',
+        type: 'error',
+      });
+    } finally {
+      setBulkPrinting(false);
+    }
   };
 
   const [successModal, setSuccessModal] = useState<{ open: boolean; title: string; message: React.ReactNode } | null>(null);
@@ -862,7 +908,7 @@ export default function PatientList() {
         title: 'Invitations Sent',
         message: res.data?.message || `Successfully sent ${selectedWalkinIds.length} portal invitation(s).`,
       });
-      setSelectedWalkinIds([]);
+      setSelectedPatientIds([]);
       fetchPatients();
     } catch (err: any) {
       setBulkFeedback({
@@ -1454,28 +1500,43 @@ export default function PatientList() {
             </button>
           </div>
 
-          {/* Bulk Walk-in Portal Invite Action Bar */}
-          {canSendPortalInvite && selectedWalkinIds.length > 0 && (
+          {/* Bulk Selection Action Bar (Print Forms + Walk-in Portal Invites) */}
+          {selectedPatientIds.length > 0 && (
             <div className="pm-bulk-bar">
               <div className="pm-bulk-bar-info">
-                <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
-                  <path d="M22 16.92v3a2 2 0 0 1-2.18 2 19.79 19.79 0 0 1-8.63-3.07 19.5 19.5 0 0 1-6-6 19.79 19.79 0 0 1-3.07-8.67A2 2 0 0 1 4.11 2h3a2 2 0 0 1 2 1.72 12.84 12.84 0 0 0 .7 2.81 2 2 0 0 1-.45 2.11L8.09 9.91a16 16 0 0 0 6 6l1.27-1.27a2 2 0 0 1 2.11-.45 12.84 12.84 0 0 0 2.81.7A2 2 0 0 1 22 16.92z"/>
+                <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
+                  <polyline points="6 9 6 2 18 2 18 9"/>
+                  <path d="M6 18H4a2 2 0 0 1-2-2v-5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2h-2"/>
+                  <rect x="6" y="14" width="12" height="8"/>
                 </svg>
-                <span>{selectedWalkinIds.length} Walk-in Patient{selectedWalkinIds.length > 1 ? 's' : ''} Selected for Portal Invitation</span>
+                <span>
+                  {selectedPatientIds.length} Patient{selectedPatientIds.length > 1 ? 's' : ''} Selected
+                  {selectedPatientIds.length > 50 ? ' (max 50 printed per batch)' : ''}
+                </span>
               </div>
               <div className="pm-bulk-bar-actions">
                 <button
                   className="pm-btn-bulk-send"
-                  data-patient-action="bulk-invite"
-                  disabled={bulkInviting}
-                  onClick={(e) => { (e.currentTarget as HTMLElement)?.blur(); setShowBulkConfirm(true); }}
+                  data-patient-action="bulk-print-forms"
+                  disabled={bulkPrinting}
+                  onClick={(e) => { (e.currentTarget as HTMLElement)?.blur(); setShowBulkPrintModal(true); }}
                 >
-                  {bulkInviting ? 'Sending Invites...' : `Send Portal Invites (${selectedWalkinIds.length})`}
+                  {bulkPrinting ? 'Preparing Print…' : `Print Forms (${selectedPatientIds.length})`}
                 </button>
+                {canSendPortalInvite && selectedWalkinIds.length > 0 && (
+                  <button
+                    className="pm-btn-bulk-clear"
+                    data-patient-action="bulk-invite"
+                    disabled={bulkInviting}
+                    onClick={(e) => { (e.currentTarget as HTMLElement)?.blur(); setShowBulkConfirm(true); }}
+                  >
+                    {bulkInviting ? 'Sending Invites...' : `Send Portal Invites (${selectedWalkinIds.length})`}
+                  </button>
+                )}
                 <button
                   className="pm-btn-bulk-clear"
                   data-patient-action="clear-selection"
-                  onClick={() => setSelectedWalkinIds([])}
+                  onClick={() => setSelectedPatientIds([])}
                 >
                   Clear Selection
                 </button>
@@ -1547,15 +1608,15 @@ export default function PatientList() {
                 <thead>
                   <tr>
                     <th style={{ width: '40px', textAlign: 'center' }}>
-                      {canSendPortalInvite && visibleWalkins.length > 0 && (
+                      {visiblePatientIds.length > 0 && (
                         <input
                           type="checkbox"
-                          id="select-all-walkins-checkbox"
-                          name="select_all_walkins"
+                          id="select-all-patients-checkbox"
+                          name="select_all_patients"
                           className="pm-checkbox"
-                          checked={isAllWalkinSelected}
-                          onChange={handleToggleSelectAllWalkins}
-                          title="Select all walk-in patients on this page"
+                          checked={isAllVisibleSelected}
+                          onChange={handleToggleSelectAllVisible}
+                          title="Select all patients on this page"
                         />
                       )}
                     </th>
@@ -1652,19 +1713,15 @@ export default function PatientList() {
                     return (
                       <tr key={`patient-${patientId}`}>
                         <td style={{ textAlign: 'center' }}>
-                          {canSendPortalInvite && !isOnline ? (
-                            <input
-                              type="checkbox"
-                              id={`select-walkin-${patientId}`}
-                              name={`select_walkin_${patientId}`}
-                              className="pm-checkbox"
-                              checked={selectedWalkinIds.includes(patientId)}
-                              onChange={() => handleToggleWalkinPatient(patientId)}
-                              title="Select walk-in patient for portal invite"
-                            />
-                          ) : (
-                            <span style={{ color: '#9ca3af', fontSize: '12px' }}>—</span>
-                          )}
+                          <input
+                            type="checkbox"
+                            id={`select-patient-${patientId}`}
+                            name={`select_patient_${patientId}`}
+                            className="pm-checkbox"
+                            checked={selectedPatientIds.includes(patientId)}
+                            onChange={() => handleToggleSelectPatient(p)}
+                            title="Select patient for bulk printing or portal invite"
+                          />
                         </td>
                         <td style={{ textAlign: 'center', whiteSpace: 'nowrap' }}><span className="pm-patient-no">{p.patient_number}</span></td>
                         <td>
@@ -2064,6 +2121,91 @@ export default function PatientList() {
           }}
         />
       )}
+
+      {/* ── Bulk Print Patient Forms Dialog (Form 1, Form 2, Form 3 in one print job) ── */}
+      <Dialog
+        open={showBulkPrintModal}
+        onClose={() => !bulkPrinting && setShowBulkPrintModal(false)}
+        maxWidth="xs"
+        fullWidth
+      >
+        <DialogTitle sx={{ fontWeight: 700, fontSize: 16, pb: 1 }}>
+          Print Patient Documents
+        </DialogTitle>
+        <DialogContent sx={{ pt: 1 }}>
+          <Typography sx={{ fontSize: 13, color: 'text.secondary', mb: 2 }}>
+            Generate one collated print packet for{' '}
+            <strong>
+              {Math.min(selectedPatientIds.length, 50)} selected patient{selectedPatientIds.length === 1 ? '' : 's'}
+            </strong>
+            . Forms are ordered per patient (Form 1 → Form 2 → Form 3).
+          </Typography>
+
+          <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
+            {([
+              { key: 'form1', title: 'Form 1 · Patient Enrolment Record', desc: 'Registration demographics & enrolment' },
+              { key: 'form2', title: 'Form 2 · Individual Treatment Record', desc: 'Doctor consultation, diagnosis & orders' },
+              { key: 'form3', title: 'Form 3 · Animal Bite Treatment Record', desc: 'Nurse vaccination doses & prophylaxis' },
+            ] as const).map((item) => {
+              const checked = bulkPrintForms.includes(item.key);
+              return (
+                <label
+                  key={item.key}
+                  style={{
+                    display: 'flex',
+                    alignItems: 'flex-start',
+                    gap: 10,
+                    padding: '10px 12px',
+                    borderRadius: 10,
+                    border: `1px solid ${checked ? 'rgba(5, 150, 105, 0.45)' : 'var(--border-glow, #e2e8f0)'}`,
+                    background: checked ? 'rgba(16, 185, 129, 0.05)' : 'transparent',
+                    cursor: bulkPrinting ? 'not-allowed' : 'pointer',
+                  }}
+                >
+                  <input
+                    type="checkbox"
+                    checked={checked}
+                    disabled={bulkPrinting}
+                    onChange={() => handleToggleBulkPrintForm(item.key)}
+                    style={{ marginTop: 3, accentColor: '#059669', width: 16, height: 16 }}
+                  />
+                  <div>
+                    <div style={{ fontSize: 13, fontWeight: 600, color: 'var(--text-primary, #0f172a)' }}>
+                      {item.title}
+                    </div>
+                    <div style={{ fontSize: 11.5, color: 'var(--text-secondary, #64748b)' }}>
+                      {item.desc}
+                    </div>
+                  </div>
+                </label>
+              );
+            })}
+          </div>
+        </DialogContent>
+        <DialogActions sx={{ px: 3, pb: 2, gap: 1 }}>
+          <Button
+            onClick={() => setShowBulkPrintModal(false)}
+            disabled={bulkPrinting}
+            variant="text"
+            sx={{ textTransform: 'none', fontWeight: 600 }}
+          >
+            Cancel
+          </Button>
+          <Button
+            onClick={() => void handleConfirmBulkPrint()}
+            disabled={bulkPrinting || bulkPrintForms.length === 0}
+            variant="contained"
+            disableElevation
+            sx={{ textTransform: 'none', fontWeight: 700 }}
+          >
+            {bulkPrinting
+              ? 'Preparing Print…'
+              : `Print ${Math.min(selectedPatientIds.length, 50) * bulkPrintForms.length} Form${
+                  Math.min(selectedPatientIds.length, 50) * bulkPrintForms.length === 1 ? '' : 's'
+                }`}
+          </Button>
+        </DialogActions>
+      </Dialog>
 
       {/* ── Success Modal ── */}
       {successModal && (

@@ -4,6 +4,7 @@ import { useTheme } from '@mui/material';
 import { formatPhilHealthNumber } from '../../../shared/utils';
 import { ConfirmationDialog } from '../../../components/feedback';
 import { getGlobalPrintLogos } from '../../../components/print';
+import { SegmentedControl } from '../../vaccinations/components/form3';
 
 
 // ─── Types ────────────────────────────────────────────────────
@@ -382,11 +383,16 @@ function TreatmentForm({ record: r, onChange, isDark = false }: FormProps) {
         {/* Row 4: Exposure Category alone, horizontally centered */}
         <div style={{gridColumn:'1/-1', display: 'flex', flexDirection: 'column', alignItems: 'center', textAlign: 'center'}}>
           <label style={{...lbl, textAlign: 'center'}}>Exposure Category</label>
-          <div style={{display:'flex',gap:16,paddingTop:6,justifyContent:'center'}}>
-            {(['I','II','III'] as const).map(v=>(
-              <label key={v} style={{display:'flex',alignItems:'center',gap:5,fontSize:13,color:isDark?'#f8fafc':'#111827'}}><input type="radio" checked={r.exposure===v} onChange={()=>set('exposure',v)} style={{accentColor:'#10b981'}} /> {v}</label>
-            ))}
-          </div>
+          <SegmentedControl
+            ariaLabel="Exposure Category"
+            options={[
+              { value: 'I', label: 'Category I' },
+              { value: 'II', label: 'Category II' },
+              { value: 'III', label: 'Category III' },
+            ]}
+            value={r.exposure}
+            onChange={(v) => set('exposure', v)}
+          />
         </div>
         <div><label style={lbl}>Date of Exposure</label><input style={inp} type="date" value={r.dateOfExposure} onChange={e=>set('dateOfExposure',e.target.value)} max={new Date().toISOString().split('T')[0]} /></div>
         <div><label style={lbl}>Date Treatment Started</label><input style={inp} type="date" value={r.dateTreatmentStarted} onChange={e=>set('dateTreatmentStarted',e.target.value)} max={new Date().toISOString().split('T')[0]} /></div>

@@ -22,7 +22,7 @@ export default function ClinicalNotesSection({
   isFormDisabled,
   checkedDiagnoses,
   fieldErrors,
-  sectionNumber = 'III',
+  sectionNumber = 'I',
   onFieldChange,
   onFieldBlur,
   onToggleDiagnosis,
@@ -51,39 +51,18 @@ export default function ClinicalNotesSection({
           errorText={fieldErrors.exposure_category}
           className="fm-grid--full"
         >
-          <div
-            role="radiogroup"
-            aria-label="Exposure Category"
-            aria-required="true"
-            style={{
-              display: 'inline-flex',
-              gap: 4,
-              padding: 4,
-              borderRadius: 12,
-              border: `1px solid ${fieldErrors.exposure_category ? '#dc2626' : 'var(--border-glow, #e5e7eb)'}`,
-              background: 'var(--card-bg-solid, #ffffff)',
-              flexWrap: 'wrap',
-            }}
-          >
+          <div className="fm-segmented-control">
             {(['I', 'II', 'III'] as const).map((category) => {
               const isSelected = formData.exposure_category === category;
+              const optionClasses = [
+                'fm-segmented-option',
+                isSelected ? 'fm-segmented-option--selected' : '',
+                isFormDisabled ? 'fm-segmented-option--disabled' : '',
+              ]
+                .filter(Boolean)
+                .join(' ');
               return (
-                <label
-                  key={category}
-                  style={{
-                    padding: '7px 18px',
-                    borderRadius: 9,
-                    fontSize: 13.5,
-                    fontWeight: isSelected ? 700 : 500,
-                    color: isSelected ? '#ffffff' : 'var(--text-secondary, #6b7280)',
-                    background: isSelected ? '#047857' : 'transparent',
-                    cursor: isFormDisabled ? 'not-allowed' : 'pointer',
-                    opacity: isFormDisabled && !isSelected ? 0.55 : 1,
-                    userSelect: 'none',
-                    lineHeight: 1.4,
-                    transition: 'background 150ms ease, color 150ms ease',
-                  }}
-                >
+                <label key={category} className={optionClasses}>
                   <input
                     type="radio"
                     name="exposure_category"
@@ -91,7 +70,7 @@ export default function ClinicalNotesSection({
                     checked={isSelected}
                     onChange={onFieldChange('exposure_category')}
                     disabled={isFormDisabled}
-                    style={{ position: 'absolute', opacity: 0, width: 0, height: 0, pointerEvents: 'none' }}
+                    className="fm-visually-hidden"
                   />
                   Category {category}
                 </label>

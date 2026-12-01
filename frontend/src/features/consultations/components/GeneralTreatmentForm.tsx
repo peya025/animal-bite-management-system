@@ -1,4 +1,4 @@
-import { useRef, useLayoutEffect, useState } from 'react';
+import { useRef, useEffect, useLayoutEffect, useState } from 'react';
 import FormModal from '../../../components/forms/FormModal';
 import { resolvePrintLogoUrls } from '../../../components/print/printHeaderHelper';
 import { waitForPrintImages } from '../../../components/print/printReady';
@@ -12,9 +12,13 @@ import {
   focusFirstError,
 } from '../accessibility/consultationAccessibility';
 import DraftStatusBadge from '../../../shared/components/DraftStatusBadge';
+import {
+  ANIMAL_SPECIES_OPTIONS,
+  BODY_PART_GROUP_OPTIONS,
+  EXPOSURE_MODE_OPTIONS,
+} from '../../../shared/constants/biteIntakeContract';
 
 import ConsultationBanners from './sections/ConsultationBanners';
-import PatientInfoSection from './sections/PatientInfoSection';
 import VitalsConsultationSection from './sections/VitalsConsultationSection';
 import ConsultationTypesSection from './sections/ConsultationTypesSection';
 import ClinicalNotesSection from './sections/ClinicalNotesSection';
@@ -143,6 +147,69 @@ export default function GeneralTreatmentForm(props: GeneralTreatmentFormProps) {
       first?.focus();
     }
   };
+
+  const autoFilledIntakeKeyRef = useRef<string | null>(null);
+
+  // Automatically pre-fill Chief Complaints & Place of Exposure from Mobile Intake
+  // when starting a new consultation (never overwrites saved records or doctor-typed text).
+  useEffect(() => {
+    if (!patientReportedIntake || hasExistingRecord || isFormDisabled) return;
+
+    const intake = patientReportedIntake as any;
+    const intakeKey = String(
+      intake.intake_id ??
+      intake.id ??
+      `${intake.bite_id ?? ''}-${intake.date_of_exposure ?? intake.bite_date ?? ''}-${intake.reported_mode_of_exposure ?? intake.exposure_type ?? ''}`,
+    );
+    if (autoFilledIntakeKeyRef.current === intakeKey) return;
+
+    const speciesKey = intake.animal_species || intake.animal_type || '';
+    const speciesLabel =
+      ANIMAL_SPECIES_OPTIONS.find((o) => o.value === speciesKey)?.label ||
+      (speciesKey ? String(speciesKey).replaceAll('_', ' ') : '');
+    const ownership = intake.animal_ownership || intake.animal_status || '';
+    const animalPart = [speciesLabel, ownership ? `(${String(ownership).replaceAll('_', ' ')})` : '']
+      .filter(Boolean)
+      .join(' ');
+
+    const modeKey = intake.reported_mode_of_exposure || intake.exposure_type || '';
+    const modeLabel =
+      EXPOSURE_MODE_OPTIONS.find((o) => o.value === modeKey)?.label ||
+      (modeKey ? String(modeKey).replaceAll('_', ' ') : '');
+
+    const bodyKey = intake.body_part_group || intake.body_part_exposed || '';
+    const bodyLabel =
+      BODY_PART_GROUP_OPTIONS.find((o) => o.value === bodyKey)?.label ||
+      (bodyKey ? String(bodyKey).replaceAll('_', ' ') : '');
+    const bodyDetail = intake.body_part_detail || intake.wound_location || '';
+    const sitePart = [bodyLabel, bodyDetail].filter(Boolean).join(' - ');
+
+    const narrative = (intake.incident_narrative || intake.patient_description || '').trim();
+    const summaryLine = [
+      animalPart,
+      modeLabel,
+      sitePart ? `on ${sitePart}` : '',
+    ]
+      .filter(Boolean)
+      .join(' — ');
+
+    const nextComplaint = [summaryLine, narrative].filter(Boolean).join('. ');
+    const intakePlace = (intake.place_of_exposure || intake.bite_place || '').trim();
+
+    if (!nextComplaint && !intakePlace) return;
+    autoFilledIntakeKeyRef.current = intakeKey;
+
+    setFormData((prev) => {
+      const hasComplaint = Boolean((prev.chief_complaints || '').trim());
+      const hasPlace = Boolean((prev.place_of_exposure || '').trim());
+      if (hasComplaint && hasPlace) return prev;
+      return {
+        ...prev,
+        chief_complaints: hasComplaint ? prev.chief_complaints : nextComplaint,
+        place_of_exposure: hasPlace ? prev.place_of_exposure : intakePlace,
+      };
+    });
+  }, [patientReportedIntake, hasExistingRecord, isFormDisabled, setFormData]);
 
   const formBody = (
     <ConsultationErrors.Provider value={fieldErrors}>
@@ -282,15 +349,7 @@ export default function GeneralTreatmentForm(props: GeneralTreatmentFormProps) {
           </div>
         )}
 
-        {/* SECTION 1: Patient Information */}
-        <PatientInfoSection formData={formData} />
-
-        {/* Patient-Reported Mobile Intake */}
-        <ExposureAssessmentSection
-          patientReportedIntake={patientReportedIntake}
-        />
-
-        {/* SECTION 2: Consultation Details & Vitals (Read-only Registration Summary) */}
+        {/* Compact Read-Only Context Bars (Registration + Vitals & Mobile Intake) */}
         {isSectionEnabled('triage_section_enabled') && (
         <VitalsConsultationSection
           formData={formData}
@@ -299,6 +358,10 @@ export default function GeneralTreatmentForm(props: GeneralTreatmentFormProps) {
           onSetReferredBy={(val) => setFormData((prev) => ({ ...prev, referred_by: val }))}
         />
         )}
+
+        <ExposureAssessmentSection
+          patientReportedIntake={patientReportedIntake}
+        />
 
         {/* Optional Type of Consultation (Hidden in Doctor/Triage role view) */}
         {!shouldHideConsultationType && (
@@ -310,13 +373,13 @@ export default function GeneralTreatmentForm(props: GeneralTreatmentFormProps) {
           />
         )}
 
-        {/* Clinical Assessment (Exposure Category + Chief Complaints + Diagnosis) */}
+        {/* Doctor's Editable Clinical Assessment (Immediately visible at top!) */}
         <ClinicalNotesSection
           formData={formData}
           isFormDisabled={isFormDisabled}
           checkedDiagnoses={checkedDiagnoses}
           fieldErrors={fieldErrors}
-          sectionNumber={shouldHideConsultationType ? 'III' : 'IV'}
+          sectionNumber={shouldHideConsultationType ? 'I' : 'II'}
           onFieldChange={handleFieldChange}
           onFieldBlur={handleFieldBlur}
           onToggleDiagnosis={toggleDiagnosis}
@@ -448,22 +511,6 @@ export default function GeneralTreatmentForm(props: GeneralTreatmentFormProps) {
         />
         )}
 
-        {/* Transfer Out / Referral Slip */}
-        <TransferReferralSection
-          formData={formData}
-          isFormDisabled={isFormDisabled}
-          saving={saving}
-          fieldErrors={fieldErrors}
-          isReferralCompleted={isReferralCompleted}
-          onFieldChange={handleFieldChange}
-          onToggleReferral={handleToggleReferral}
-          onSelectFacility={handleSelectFacility}
-          onSelectReason={handleSelectReason}
-          onPrintSlip={handleOpenPrintSlip}
-          onSaveAndPrint={() => handleSaveReferral(true)}
-          onCompleteReferral={handleCompleteReferral}
-        />
-
         {/* Prophylaxis Order (Tetanus & RIG) */}
         {isSectionEnabled('treatment_section_enabled') && (
         <ProphylaxisOrderSection
@@ -479,7 +526,7 @@ export default function GeneralTreatmentForm(props: GeneralTreatmentFormProps) {
         />
         )}
 
-        {/* SECTION 8: Prescribed PEP Vaccine */}
+        {/* Prescribed PEP Vaccine */}
         {isSectionEnabled('treatment_section_enabled') && isFieldVisible('treatment_given') && (
         <PrescribedVaccineSection
           prescribedVaccineType={formData.prescribed_vaccine_type}
@@ -494,7 +541,23 @@ export default function GeneralTreatmentForm(props: GeneralTreatmentFormProps) {
         />
         )}
 
-        {/* SECTION 9: Provider Findings & Plan */}
+        {/* Optional: Transfer Out / Referral Slip (moved below core orders) */}
+        <TransferReferralSection
+          formData={formData}
+          isFormDisabled={isFormDisabled}
+          saving={saving}
+          fieldErrors={fieldErrors}
+          isReferralCompleted={isReferralCompleted}
+          onFieldChange={handleFieldChange}
+          onToggleReferral={handleToggleReferral}
+          onSelectFacility={handleSelectFacility}
+          onSelectReason={handleSelectReason}
+          onPrintSlip={handleOpenPrintSlip}
+          onSaveAndPrint={() => handleSaveReferral(true)}
+          onCompleteReferral={handleCompleteReferral}
+        />
+
+        {/* Optional: Provider & Laboratory Findings (collapsible) */}
         <ProviderFindingsSection
           formData={formData}
           isFormDisabled={isFormDisabled}

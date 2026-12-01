@@ -6,14 +6,6 @@ import {
 } from '../../constants/consultation.constants';
 import { SearchableSelect } from '../../../../components/forms/SearchableSelect';
 import { FormField } from '../FormField';
-import { HugeiconsIcon } from '@hugeicons/react';
-import {
-  PrinterIcon,
-  Share01Icon,
-  CheckmarkCircle02Icon,
-  Hospital02Icon,
-  AlertCircleIcon,
-} from '@hugeicons/core-free-icons';
 
 interface TransferReferralSectionProps {
   formData: TreatmentFormData;
@@ -32,6 +24,22 @@ interface TransferReferralSectionProps {
   onCompleteReferral: () => void;
 }
 
+const STROKE_BTN_STYLE: React.CSSProperties = {
+  display: 'inline-flex',
+  alignItems: 'center',
+  justifyContent: 'center',
+  gap: 6,
+  padding: '7px 14px',
+  background: 'transparent',
+  border: '1px solid rgba(5, 150, 105, 0.38)',
+  borderRadius: 8,
+  color: '#059669',
+  fontSize: 12.5,
+  fontWeight: 600,
+  cursor: 'pointer',
+  fontFamily: 'inherit',
+};
+
 export default function TransferReferralSection({
   formData,
   isFormDisabled,
@@ -47,134 +55,142 @@ export default function TransferReferralSection({
   onCompleteReferral,
 }: TransferReferralSectionProps) {
   const [showConfirmModal, setShowConfirmModal] = useState(false);
+  const [useCustomFacility, setUseCustomFacility] = useState(() =>
+    Boolean(
+      formData.transferred_to_facility &&
+      !COMMON_REFERRAL_FACILITIES.includes(formData.transferred_to_facility),
+    ),
+  );
+
   const isEnabled = Boolean(formData.is_referral || isReferralCompleted);
   const facilityVal = (formData.transferred_to_facility ?? '').trim();
 
   const facilityOptions = useMemo(
     () => [
-      ...COMMON_REFERRAL_FACILITIES.map((fac) => ({ value: fac, label: `🏥 ${fac}` })),
-      { value: 'custom', label: 'Other / Custom Health Facility…' },
+      ...COMMON_REFERRAL_FACILITIES.map((fac) => ({ value: fac, label: fac })),
+      { value: 'custom', label: 'Other / Enter custom facility…' },
     ],
-    []
+    [],
   );
 
+  const reasonOptions = useMemo(
+    () => COMMON_REFERRAL_REASONS.map((r) => ({ value: r, label: r })),
+    [],
+  );
+
+  const isCustomSelected =
+    useCustomFacility ||
+    Boolean(facilityVal && !COMMON_REFERRAL_FACILITIES.includes(facilityVal));
+
   const handleFacilitySelect = (val: string) => {
-    if (val && val !== 'custom') {
+    if (val === 'custom') {
+      setUseCustomFacility(true);
+      onSelectFacility('');
+    } else if (val) {
+      setUseCustomFacility(false);
       onSelectFacility(val);
     }
   };
 
-  const handleReasonClick = (reason: string) => {
-    onSelectReason(reason);
-  };
-
   return (
     <div
-      className="fm-section"
       style={{
-        marginTop: 16,
-        marginBottom: 20,
-        border: isEnabled ? '1.5px solid #059669' : '1px solid var(--border-glow, #e2e8f0)',
+        marginTop: 14,
+        marginBottom: 14,
+        border: `1px solid ${isEnabled ? 'rgba(5, 150, 105, 0.4)' : 'var(--border-glow, #e5e7eb)'}`,
         borderRadius: 12,
-        padding: '16px 18px',
-        backgroundColor: isEnabled ? 'rgba(236, 253, 245, 0.5)' : 'var(--card-bg-solid, #ffffff)',
-        boxShadow: isEnabled ? '0 1px 3px rgba(5, 150, 105, 0.08)' : 'none',
-        transition: 'all 0.2s ease-in-out',
+        background: 'var(--card-bg-solid, #ffffff)',
+        overflow: 'hidden',
       }}
     >
-      {/* Header and Toggle */}
-      <div style={{ display: 'flex', alignItems: 'flex-start', justifyContent: 'space-between', gap: 12, flexWrap: 'wrap' }}>
-        <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
-          <div
+      {/* Clean single-row header with toggle switch */}
+      <div
+        style={{
+          display: 'flex',
+          alignItems: 'center',
+          justifyContent: 'space-between',
+          gap: 12,
+          padding: '12px 16px',
+          flexWrap: 'wrap',
+        }}
+      >
+        <div style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap', minWidth: 0 }}>
+          <span
             style={{
-              width: 34,
-              height: 34,
-              borderRadius: 8,
-              backgroundColor: isEnabled ? '#d1fae5' : '#f1f5f9',
-              color: isEnabled ? '#047857' : '#64748b',
-              display: 'flex',
-              alignItems: 'center',
-              justifyContent: 'center',
-              flexShrink: 0,
+              fontSize: 12,
+              fontWeight: 700,
+              letterSpacing: '0.03em',
+              textTransform: 'uppercase',
+              color: isEnabled ? '#047857' : 'var(--text-primary, #334155)',
             }}
           >
-            <HugeiconsIcon icon={Hospital02Icon} size={18} strokeWidth={2} />
-          </div>
-          <div>
-            <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-              <h3
-                style={{
-                  margin: 0,
-                  fontSize: 14.5,
-                  fontWeight: 700,
-                  color: isEnabled ? '#065f46' : 'var(--text-h, #0f172a)',
-                }}
-              >
-                Transfer Out / Referral Slip
-              </h3>
-              <span
-                style={{
-                  fontSize: 11,
-                  fontWeight: 600,
-                  padding: '2px 8px',
-                  borderRadius: 99,
-                  backgroundColor: isReferralCompleted ? '#dcfce7' : isEnabled ? '#d1fae5' : '#f1f5f9',
-                  color: isReferralCompleted ? '#15803d' : isEnabled ? '#047857' : '#64748b',
-                }}
-              >
-                {isReferralCompleted ? 'Transferred / Referred' : isEnabled ? 'Referral Active' : 'Optional'}
-              </span>
-            </div>
-            <p style={{ margin: '3px 0 0', fontSize: 12, color: 'var(--text-secondary, #64748b)' }}>
-              Refer or transfer patient to an external hospital (e.g. for RIG, wound surgery, or PEP continuity)
-            </p>
-          </div>
+            Transfer / Refer Patient
+          </span>
+          <span style={{ fontSize: 12, color: 'var(--text-secondary, #64748b)' }}>
+            {isReferralCompleted
+              ? `Transferred to ${facilityVal || 'external facility'}`
+              : isEnabled
+                ? 'Active — refer patient to an external hospital'
+                : 'Optional · External hospital referral slip'}
+          </span>
         </div>
 
-        {/* Toggle Checkbox */}
         {!isFormDisabled && !isReferralCompleted && (
-          <label
+          <button
+            type="button"
+            role="switch"
+            aria-checked={isEnabled}
+            aria-label="Refer or transfer patient to an external hospital"
+            onClick={() => onToggleReferral(!isEnabled)}
             style={{
               display: 'inline-flex',
               alignItems: 'center',
               gap: 8,
+              border: 'none',
+              background: 'transparent',
+              padding: 0,
               cursor: 'pointer',
-              userSelect: 'none',
-              fontSize: 13,
-              fontWeight: 600,
-              color: isEnabled ? '#047857' : 'var(--text, #374151)',
-              backgroundColor: isEnabled ? '#ffffff' : '#f8fafc',
-              border: isEnabled ? '1px solid #10b981' : '1px solid #cbd5e1',
-              padding: '6px 12px',
-              borderRadius: 8,
+              fontFamily: 'inherit',
             }}
           >
-            <input
-              type="checkbox"
-              checked={isEnabled}
-              onChange={(e) => onToggleReferral(e.target.checked)}
-              disabled={isFormDisabled || isReferralCompleted}
+            <span style={{ fontSize: 12, fontWeight: 600, color: isEnabled ? '#047857' : 'var(--text-secondary, #64748b)' }}>
+              {isEnabled ? 'On' : 'Off'}
+            </span>
+            <span
               style={{
-                accentColor: '#059669',
-                width: 16,
-                height: 16,
-                cursor: 'pointer',
+                width: 36,
+                height: 20,
+                borderRadius: 999,
+                background: isEnabled ? '#059669' : '#cbd5e1',
+                position: 'relative',
+                transition: 'background 160ms ease',
+                display: 'inline-block',
               }}
-            />
-            <span>Refer / Transfer Patient</span>
-          </label>
+            >
+              <span
+                style={{
+                  position: 'absolute',
+                  top: 2,
+                  left: isEnabled ? 18 : 2,
+                  width: 16,
+                  height: 16,
+                  borderRadius: '50%',
+                  background: '#ffffff',
+                  boxShadow: '0 1px 2px rgba(0,0,0,0.18)',
+                  transition: 'left 160ms ease',
+                }}
+              />
+            </span>
+          </button>
         )}
       </div>
 
-      {/* Completed Referral Banner */}
+      {/* Completed Referral Row */}
       {isReferralCompleted && (
         <div
           style={{
-            marginTop: 14,
-            padding: '12px 14px',
-            backgroundColor: '#f0fdf4',
-            border: '1px solid #86efac',
-            borderRadius: 8,
+            padding: '12px 16px',
+            borderTop: '1px solid var(--border-glow, #f1f5f9)',
             display: 'flex',
             alignItems: 'center',
             justifyContent: 'space-between',
@@ -182,97 +198,68 @@ export default function TransferReferralSection({
             flexWrap: 'wrap',
           }}
         >
-          <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-            <HugeiconsIcon icon={CheckmarkCircle02Icon} size={18} color="#16a34a" />
-            <div>
-              <div style={{ fontSize: 13, fontWeight: 700, color: '#166534' }}>
-                Patient Transferred / Referred
-              </div>
-              <div style={{ fontSize: 12, color: '#15803d' }}>
-                Destination: <strong>{formData.transferred_to_facility || 'External Facility'}</strong>
-                {formData.transfer_date ? ` · Date: ${formData.transfer_date}` : ''}
-              </div>
-            </div>
+          <div style={{ fontSize: 13, color: 'var(--text-primary, #0f172a)' }}>
+            Destination: <strong>{facilityVal || 'External Facility'}</strong>
+            {formData.transfer_date ? ` · ${formData.transfer_date}` : ''}
           </div>
-          <button
-            type="button"
-            onClick={onPrintSlip}
-            style={{
-              display: 'inline-flex',
-              alignItems: 'center',
-              gap: 6,
-              padding: '6px 14px',
-              backgroundColor: '#ffffff',
-              border: '1.5px solid #059669',
-              borderRadius: 6,
-              color: '#047857',
-              fontSize: 12.5,
-              fontWeight: 700,
-              cursor: 'pointer',
-            }}
-          >
-            <HugeiconsIcon icon={PrinterIcon} size={14} />
-            Reprint Referral Slip
+          <button type="button" onClick={onPrintSlip} style={STROKE_BTN_STYLE}>
+            Reprint referral slip
           </button>
         </div>
       )}
 
-      {/* Active Form Fields (When Enabled and Not Completed) */}
+      {/* Active Referral Form */}
       {isEnabled && !isReferralCompleted && (
-        <div style={{ marginTop: 16, display: 'flex', flexDirection: 'column', gap: 14 }}>
-          {/* Row 1: Destination Facility */}
-          <div className="fm-grid">
+        <div
+          style={{
+            padding: '14px 16px 16px',
+            borderTop: '1px solid var(--border-glow, #f1f5f9)',
+            display: 'flex',
+            flexDirection: 'column',
+            gap: 14,
+          }}
+        >
+          {/* Row 1: Receiving Facility + Transfer Date side by side */}
+          <div
+            style={{
+              display: 'grid',
+              gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))',
+              gap: '12px 16px',
+              alignItems: 'start',
+            }}
+          >
             <FormField
               id="field-transferred_to_facility"
               label="Receiving Hospital / Facility"
               required
-              hint="Select a common hospital or type specific receiving facility"
               error={Boolean(fieldErrors?.transferred_to_facility)}
               errorText={fieldErrors?.transferred_to_facility}
-              className="fm-grid--full"
             >
               <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
                 <SearchableSelect
                   aria-label="Receiving Hospital or Facility"
-                  value={
-                    formData.transferred_to_facility && COMMON_REFERRAL_FACILITIES.includes(formData.transferred_to_facility)
-                      ? formData.transferred_to_facility
-                      : (formData.transferred_to_facility ? 'custom' : '')
-                  }
+                  value={isCustomSelected ? 'custom' : facilityVal}
                   options={facilityOptions}
-                  placeholder="— Select Receiving Hospital / Facility —"
-                  searchPlaceholder="Search receiving hospital or facility..."
+                  placeholder="Select receiving hospital or facility…"
+                  searchPlaceholder="Search hospital or facility…"
                   noResultsText="No facility found"
                   onChange={handleFacilitySelect}
                   disabled={isFormDisabled}
-                  style={{
-                    fontWeight: formData.transferred_to_facility ? 600 : 400,
-                    color: formData.transferred_to_facility ? '#065f46' : 'inherit',
-                  }}
                 />
-
-                <input
-                  className="fm-input"
-                  type="text"
-                  placeholder="Or enter receiving hospital name..."
-                  value={formData.transferred_to_facility || ''}
-                  onChange={onFieldChange('transferred_to_facility')}
-                  disabled={isFormDisabled}
-                  style={{
-                    fontWeight: 500,
-                  }}
-                />
+                {isCustomSelected && (
+                  <input
+                    className="fm-input"
+                    type="text"
+                    placeholder="Enter custom hospital / facility name…"
+                    value={formData.transferred_to_facility || ''}
+                    onChange={onFieldChange('transferred_to_facility')}
+                    disabled={isFormDisabled}
+                  />
+                )}
               </div>
             </FormField>
-          </div>
 
-          {/* Row 2: Transfer Date */}
-          <div className="fm-grid">
-            <FormField
-              id="field-transfer_date"
-              label="Transfer Date"
-              hint="Effective referral or transfer date"
-            >
+            <FormField id="field-transfer_date" label="Transfer Date">
               <input
                 className="fm-input"
                 type="date"
@@ -283,170 +270,103 @@ export default function TransferReferralSection({
             </FormField>
           </div>
 
-          {/* Row 3: Reason for Referral */}
+          {/* Row 2: Reason for Referral (compact preset dropdown + clean textarea) */}
           <FormField
             id="field-transfer_reason"
             label="Reason for Referral / Clinical Justification"
-            hint="Click a quick reason chip or enter detailed clinical findings"
             error={Boolean(fieldErrors?.transfer_reason)}
             errorText={fieldErrors?.transfer_reason}
             className="fm-grid--full"
           >
-            {/* Quick reason chips */}
-            {!isFormDisabled && (
-              <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6, marginBottom: 8 }}>
-                {COMMON_REFERRAL_REASONS.map((r, i) => {
-                  const isSelected = Boolean(formData.transfer_reason?.includes(r));
-                  return (
-                    <button
-                      key={i}
-                      type="button"
-                      onClick={() => handleReasonClick(r)}
-                      disabled={isFormDisabled}
-                      style={{
-                        textAlign: 'left',
-                        fontSize: 11.5,
-                        padding: '4px 10px',
-                        borderRadius: 6,
-                        border: isSelected ? '1px solid #059669' : '1px solid #cbd5e1',
-                        backgroundColor: isSelected ? '#d1fae5' : '#ffffff',
-                        color: isSelected ? '#065f46' : '#334155',
-                        fontWeight: isSelected ? 600 : 400,
-                        cursor: 'pointer',
-                        transition: 'background-color 0.1s',
-                      }}
-                    >
-                      {isSelected ? '✓ ' : '+ '}{r}
-                    </button>
-                  );
-                })}
-              </div>
-            )}
-
-            <textarea
-              className="fm-textarea"
-              rows={3}
-              placeholder="Clinical reason for transfer (e.g., Patient requires RIG/HRIG not available on site, ICU evaluation, severe facial laceration, etc.)"
-              value={formData.transfer_reason || ''}
-              onChange={onFieldChange('transfer_reason')}
-              disabled={isFormDisabled}
-            />
+            <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+              {!isFormDisabled && (
+                <SearchableSelect
+                  aria-label="Insert common referral reason"
+                  value=""
+                  options={reasonOptions}
+                  placeholder="Optional: insert a standard referral reason…"
+                  searchPlaceholder="Search common reasons…"
+                  noResultsText="No matching reason"
+                  onChange={(val) => {
+                    if (val) onSelectReason(val);
+                  }}
+                />
+              )}
+              <textarea
+                className="fm-textarea"
+                rows={2}
+                placeholder="Enter clinical reason for transfer (e.g., Requires RIG not available on site, surgical wound repair)"
+                value={formData.transfer_reason || ''}
+                onChange={onFieldChange('transfer_reason')}
+                disabled={isFormDisabled}
+              />
+            </div>
           </FormField>
 
-          {/* Action Bar & Informational Helper */}
+          {/* Compact Footer Bar */}
           <div
             style={{
-              padding: '12px 14px',
-              backgroundColor: '#ffffff',
-              border: '1px solid #cbd5e1',
-              borderRadius: 8,
+              paddingTop: 12,
+              borderTop: '1px solid var(--border-glow, #f1f5f9)',
               display: 'flex',
-              flexDirection: 'column',
+              alignItems: 'center',
+              justifyContent: 'space-between',
               gap: 12,
+              flexWrap: 'wrap',
             }}
           >
-            <div style={{ display: 'flex', alignItems: 'flex-start', gap: 8 }}>
-              <HugeiconsIcon icon={AlertCircleIcon} size={16} color="#059669" style={{ flexShrink: 0, marginTop: 2 }} />
-              <p style={{ margin: 0, fontSize: 12, color: '#475569', lineHeight: 1.45 }}>
-                <strong>Important:</strong> Printing the referral slip alone will <em>not</em> complete the encounter.
-                Review or print the slip anytime. When you are ready to refer the patient to the hospital, click{' '}
-                <strong>Complete Referral</strong> to mark this visit as Transferred/Referred and complete the queue ticket without forwarding to Form 3.
-              </p>
-            </div>
-
-            <div
-              style={{
-                display: 'flex',
-                alignItems: 'center',
-                justifyContent: 'space-between',
-                gap: 10,
-                flexWrap: 'wrap',
-                paddingTop: 8,
-                borderTop: '1px solid #f1f5f9',
-              }}
-            >
-              {/* Left Buttons: Print and Save & Print */}
-              <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+            <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+              <button
+                type="button"
+                onClick={onPrintSlip}
+                style={STROKE_BTN_STYLE}
+                title="Preview and print the official DOH Referral Slip"
+              >
+                Print slip
+              </button>
+              {onSaveAndPrint && !isFormDisabled && (
                 <button
                   type="button"
-                  onClick={onPrintSlip}
-                  style={{
-                    display: 'inline-flex',
-                    alignItems: 'center',
-                    gap: 6,
-                    padding: '7px 14px',
-                    backgroundColor: '#ffffff',
-                    border: '1.5px solid #059669',
-                    borderRadius: 6,
-                    color: '#047857',
-                    fontSize: 12.5,
-                    fontWeight: 700,
-                    cursor: 'pointer',
-                  }}
-                  title="Preview and print the official DOH Referral Certificate"
+                  onClick={onSaveAndPrint}
+                  disabled={saving}
+                  style={{ ...STROKE_BTN_STYLE, opacity: saving ? 0.6 : 1, cursor: saving ? 'not-allowed' : 'pointer' }}
+                  title="Save referral details and open printable slip"
                 >
-                  <HugeiconsIcon icon={PrinterIcon} size={15} />
-                  Print Referral Slip
-                </button>
-
-                {onSaveAndPrint && !isFormDisabled && (
-                  <button
-                    type="button"
-                    onClick={onSaveAndPrint}
-                    disabled={saving}
-                    style={{
-                      display: 'inline-flex',
-                      alignItems: 'center',
-                      gap: 6,
-                      padding: '7px 14px',
-                      backgroundColor: '#f0fdf4',
-                      border: '1.5px solid #10b981',
-                      borderRadius: 6,
-                      color: '#065f46',
-                      fontSize: 12.5,
-                      fontWeight: 700,
-                      cursor: saving ? 'not-allowed' : 'pointer',
-                    }}
-                    title="Save referral details and open the printable slip"
-                  >
-                    <HugeiconsIcon icon={Share01Icon} size={14} />
-                    Save & Print Slip
-                  </button>
-                )}
-              </div>
-
-              {/* Right Button: Complete Referral */}
-              {!isFormDisabled && (
-                <button
-                  type="button"
-                  onClick={() => setShowConfirmModal(true)}
-                  disabled={saving || !facilityVal}
-                  style={{
-                    display: 'inline-flex',
-                    alignItems: 'center',
-                    gap: 7,
-                    padding: '8px 18px',
-                    backgroundColor: !facilityVal ? '#94a3b8' : '#059669',
-                    border: 'none',
-                    borderRadius: 6,
-                    color: '#ffffff',
-                    fontSize: 13,
-                    fontWeight: 700,
-                    cursor: saving || !facilityVal ? 'not-allowed' : 'pointer',
-                    boxShadow: '0 1px 2px rgba(0, 0, 0, 0.05)',
-                  }}
-                  title="Finalize referral and mark current queue ticket completed"
-                >
-                  <HugeiconsIcon icon={CheckmarkCircle02Icon} size={16} />
-                  Complete Referral
+                  Save &amp; print
                 </button>
               )}
             </div>
+
+            {!isFormDisabled && (
+              <button
+                type="button"
+                onClick={() => setShowConfirmModal(true)}
+                disabled={saving || !facilityVal}
+                style={{
+                  padding: '8px 16px',
+                  background: !facilityVal ? '#cbd5e1' : '#047857',
+                  border: 'none',
+                  borderRadius: 8,
+                  color: '#ffffff',
+                  fontSize: 12.5,
+                  fontWeight: 600,
+                  cursor: saving || !facilityVal ? 'not-allowed' : 'pointer',
+                  fontFamily: 'inherit',
+                }}
+                title="Finalize referral and close this queue visit without forwarding to Form 3"
+              >
+                Complete referral
+              </button>
+            )}
           </div>
+
+          <p style={{ margin: '-4px 0 0', fontSize: 11.5, color: 'var(--text-secondary, #94a3b8)' }}>
+            Printing alone does not finish the visit — click <strong>Complete referral</strong> to close the ticket as Transferred/Referred without forwarding to Form 3.
+          </p>
         </div>
       )}
 
-      {/* Confirmation Modal for Complete Referral */}
+      {/* Confirmation Modal */}
       {showConfirmModal && (
         <div
           role="dialog"
@@ -454,7 +374,7 @@ export default function TransferReferralSection({
           style={{
             position: 'fixed',
             inset: 0,
-            backgroundColor: 'rgba(15, 23, 42, 0.55)',
+            backgroundColor: 'rgba(15, 23, 42, 0.5)',
             zIndex: 9999,
             display: 'flex',
             alignItems: 'center',
@@ -467,75 +387,55 @@ export default function TransferReferralSection({
               backgroundColor: '#ffffff',
               borderRadius: 12,
               padding: 24,
-              maxWidth: 480,
+              maxWidth: 440,
               width: '100%',
-              boxShadow: '0 20px 25px -5px rgba(0, 0, 0, 0.1), 0 10px 10px -5px rgba(0, 0, 0, 0.04)',
+              boxShadow: '0 20px 25px -5px rgba(0, 0, 0, 0.12)',
             }}
           >
-            <div style={{ display: 'flex', alignItems: 'center', gap: 12, marginBottom: 14 }}>
-              <div
-                style={{
-                  width: 40,
-                  height: 40,
-                  borderRadius: 10,
-                  backgroundColor: '#ecfdf5',
-                  color: '#059669',
-                  display: 'flex',
-                  alignItems: 'center',
-                  justifyContent: 'center',
-                  flexShrink: 0,
-                }}
-              >
-                <HugeiconsIcon icon={Share01Icon} size={22} />
-              </div>
-              <div>
-                <h4 style={{ margin: 0, fontSize: 16, fontWeight: 700, color: '#0f172a' }}>
-                  Complete Patient Referral?
-                </h4>
-                <p style={{ margin: '2px 0 0', fontSize: 12.5, color: '#64748b' }}>
-                  Finalize transfer to external receiving facility
-                </p>
-              </div>
-            </div>
+            <h4 style={{ margin: 0, fontSize: 16, fontWeight: 700, color: '#0f172a' }}>
+              Complete patient referral?
+            </h4>
+            <p style={{ margin: '4px 0 14px', fontSize: 12.5, color: '#64748b' }}>
+              This will mark the visit as <strong>Transferred/Referred</strong> and close the queue ticket without forwarding to Form 3.
+            </p>
 
             <div
               style={{
                 backgroundColor: '#f8fafc',
-                border: '1px solid #e2e8f0',
                 borderRadius: 8,
-                padding: 12,
+                padding: '10px 12px',
                 fontSize: 12.5,
                 color: '#334155',
-                lineHeight: 1.5,
-                marginBottom: 16,
+                lineHeight: 1.55,
+                marginBottom: 18,
               }}
             >
-              <div>🏥 <strong>Receiving Facility:</strong> {formData.transferred_to_facility}</div>
-              {formData.transfer_reason && (
-                <div style={{ marginTop: 4 }}>📋 <strong>Reason:</strong> {formData.transfer_reason}</div>
-              )}
-              <div style={{ marginTop: 8, paddingTop: 8, borderTop: '1px dashed #cbd5e1', color: '#047857', fontWeight: 600 }}>
-                • Current visit status will be set to: <strong>Transferred/Referred</strong><br />
-                • Active queue encounter will be marked completed (removed from queue)<br />
-                • Will <strong>not</strong> forward to Form 3 / nurse treatment queue<br />
-                • Vaccines will <strong>not</strong> be marked administered or deducted
+              <div>
+                <span style={{ color: '#64748b' }}>Facility:</span>{' '}
+                <strong>{formData.transferred_to_facility}</strong>
               </div>
+              {formData.transfer_reason && (
+                <div style={{ marginTop: 4 }}>
+                  <span style={{ color: '#64748b' }}>Reason:</span> {formData.transfer_reason}
+                </div>
+              )}
             </div>
 
-            <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 10 }}>
+            <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 8 }}>
               <button
                 type="button"
                 onClick={() => setShowConfirmModal(false)}
                 disabled={saving}
                 style={{
-                  padding: '8px 16px',
-                  backgroundColor: '#ffffff',
+                  padding: '8px 14px',
+                  background: 'transparent',
                   border: '1px solid #cbd5e1',
-                  borderRadius: 6,
+                  borderRadius: 8,
                   color: '#475569',
                   fontSize: 13,
                   fontWeight: 600,
                   cursor: 'pointer',
+                  fontFamily: 'inherit',
                 }}
               >
                 Cancel
@@ -548,21 +448,18 @@ export default function TransferReferralSection({
                 }}
                 disabled={saving}
                 style={{
-                  padding: '8px 18px',
-                  backgroundColor: '#059669',
+                  padding: '8px 16px',
+                  background: '#047857',
                   border: 'none',
-                  borderRadius: 6,
+                  borderRadius: 8,
                   color: '#ffffff',
                   fontSize: 13,
-                  fontWeight: 700,
+                  fontWeight: 600,
                   cursor: saving ? 'not-allowed' : 'pointer',
-                  display: 'inline-flex',
-                  alignItems: 'center',
-                  gap: 6,
+                  fontFamily: 'inherit',
                 }}
               >
-                <HugeiconsIcon icon={CheckmarkCircle02Icon} size={16} />
-                Yes, Complete Referral
+                Complete referral
               </button>
             </div>
           </div>

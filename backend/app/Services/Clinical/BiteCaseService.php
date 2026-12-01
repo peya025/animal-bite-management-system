@@ -2131,6 +2131,33 @@ class BiteCaseService
             $supply = app(\App\Services\Reporting\SupplyPlanningService::class)->buildFollowupVialSchedule($clinicId, 14, $cutoff);
             $vr = $supply['vial_readiness'] ?? [];
 
+            // Detect vaccine / prophylaxis types with 0 usable vials across all non-expired active batches
+            $todayDate = $cutoff->toDateString();
+            $inventoryRows = \App\Models\VaccineInventory::where('clinic_id', $clinicId)
+                ->get(['vaccine_type', 'current_quantity', 'status', 'expiration_date']);
+            $usableByType = [];
+            foreach ($inventoryRows as $row) {
+                $vType = trim((string) ($row->vaccine_type ?? ''));
+                if ($vType === '') {
+                    continue;
+                }
+                if (!array_key_exists($vType, $usableByType)) {
+                    $usableByType[$vType] = 0;
+                }
+                $expDate = $row->expiration_date ? substr((string) $row->expiration_date, 0, 10) : null;
+                $isNotExpired = $expDate === null || $expDate >= $todayDate;
+                if ($row->status === 'active' && (int) $row->current_quantity > 0 && $isNotExpired) {
+                    $usableByType[$vType] += (int) $row->current_quantity;
+                }
+            }
+            $outOfStockVaccines = [];
+            foreach ($usableByType as $vType => $usableQty) {
+                if ($usableQty <= 0) {
+                    $outOfStockVaccines[] = $vType;
+                }
+            }
+            sort($outOfStockVaccines);
+
             return [
                 'rig_pending_total' => $rigPendingTotal,
                 'rig_pending_urgent_48h' => $rigPendingUrgent48h,
@@ -2144,6 +2171,8 @@ class BiteCaseService
                 'vial_readiness_headline' => $vr['headline'] ?? '',
                 'usable_arv_vials' => (int) ($vr['usable_arv_vials'] ?? 0),
                 'projected_stockout_date' => $vr['projected_stockout_date'] ?? null,
+                'out_of_stock_count' => count($outOfStockVaccines),
+                'out_of_stock_vaccines' => $outOfStockVaccines,
                 'barangay_clusters_count' => count($clusterZones),
                 'barangay_clusters' => $clusterZones,
                 'updated_at' => now()->toIso8601String(),

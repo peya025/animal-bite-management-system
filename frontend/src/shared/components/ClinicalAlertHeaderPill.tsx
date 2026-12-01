@@ -1,5 +1,7 @@
-import { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
+import VaccinesOutlinedIcon from '@mui/icons-material/VaccinesOutlined';
+import WarningAmberRoundedIcon from '@mui/icons-material/WarningAmberRounded';
 import api from '../services/api';
 import { useAuth } from '../contexts/AuthContext';
 import { useNotifications } from '../contexts/NotificationContext';
@@ -19,6 +21,8 @@ interface HeaderClinicalAlertSummary {
   vial_readiness_headline: string;
   usable_arv_vials: number;
   projected_stockout_date: string | null;
+  out_of_stock_count?: number;
+  out_of_stock_vaccines?: string[];
   barangay_clusters_count: number;
   barangay_clusters: string[];
   updated_at: string;
@@ -62,19 +66,28 @@ export default function ClinicalAlertHeaderPill() {
   const { notifications } = useNotifications();
   const navigate = useNavigate();
   const location = useLocation();
-  const popoverId = useId();
-  const popoverRef = useRef<HTMLDivElement>(null);
 
   const role: string = user?.role ?? '';
   const isAllowedRole = ['admin', 'developer', 'registration', 'triage', 'doctor', 'treatment', 'nurse'].includes(role);
+  const isDoctor = role === 'triage' || role === 'doctor';
+  const isNurse = role === 'treatment' || role === 'nurse';
+  const isAdmin = role === 'admin' || role === 'developer';
+  const isRegistration = role === 'registration';
+  const canOpenInventory = isAdmin || isNurse;
   const isOnBiteCasesPage = location.pathname.startsWith(ROUTES.BITE_CASES.LIST);
 
   const [summary, setSummary] = useState<HeaderClinicalAlertSummary | null>(null);
   const [snooze, setSnooze] = useState<SnoozeState | null>(() => readSnoozeState());
-  const [fallbackOpen, setFallbackOpen] = useState(false);
 
-  const supportsNativePopover =
-    typeof HTMLElement !== 'undefined' && Object.hasOwn(HTMLElement.prototype, 'popover');
+  // Separate hover / pinned state for the two compact header icons
+  const [stockHoverOpen, setStockHoverOpen] = useState(false);
+  const [clinicalHoverOpen, setClinicalHoverOpen] = useState(false);
+  const [clinicalPinned, setClinicalPinned] = useState(false);
+
+  const stockWrapRef = useRef<HTMLDivElement>(null);
+  const clinicalWrapRef = useRef<HTMLDivElement>(null);
+  const stockTimerRef = useRef<number | null>(null);
+  const clinicalTimerRef = useRef<number | null>(null);
 
   const fetchSummary = useCallback(async () => {
     if (!isAllowedRole || !user) return;
@@ -105,7 +118,7 @@ export default function ClinicalAlertHeaderPill() {
   // Refresh immediately when a live clinical safety or inventory notification arrives over Echo/Reverb
   const latestSafetyNotifId = useMemo(() => {
     const match = notifications.find((n) =>
-      ['rig_pending', 'animal_risk', 'vial_shortfall_7d', 'high_risk_area'].includes(n.type)
+      ['rig_pending', 'animal_risk', 'vial_shortfall_7d', 'high_risk_area', 'inventory_out_of_stock', 'inventory_low_stock'].includes(n.type)
     );
     return match?.id ?? 0;
   }, [notifications]);
@@ -119,14 +132,75 @@ export default function ClinicalAlertHeaderPill() {
     }
   }, [latestSafetyNotifId, isAllowedRole, fetchSummary]);
 
-  // Build role-filtered high-priority alert items
-  const items = useMemo<PillAlertItem[]>(() => {
+  // Close pinned clinical popover on outside click or Escape
+  useEffect(() => {
+    if (!clinicalPinned) return;
+    const handleOutside = (e: MouseEvent) => {
+      if (clinicalWrapRef.current && !clinicalWrapRef.current.contains(e.target as Node)) {
+        setClinicalPinned(false);
+        setClinicalHoverOpen(false);
+      }
+    };
+    const handleKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        setClinicalPinned(false);
+        setClinicalHoverOpen(false);
+      }
+    };
+    document.addEventListener('mousedown', handleOutside);
+    document.addEventListener('keydown', handleKey);
+    return () => {
+      document.removeEventListener('mousedown', handleOutside);
+      document.removeEventListener('keydown', handleKey);
+    };
+  }, [clinicalPinned]);
+
+  useEffect(() => {
+    return () => {
+      if (stockTimerRef.current) window.clearTimeout(stockTimerRef.current);
+      if (clinicalTimerRef.current) window.clearTimeout(clinicalTimerRef.current);
+    };
+  }, []);
+
+  // Dedicated Vaccine & Stock alert items (injection icon beside Clinical Alerts)
+  const stockItems = useMemo<PillAlertItem[]>(() => {
     if (!summary || !isAllowedRole) return [];
     const list: PillAlertItem[] = [];
-    const isDoctor = role === 'triage' || role === 'doctor';
-    const isNurse = role === 'treatment' || role === 'nurse';
-    const isAdmin = role === 'admin' || role === 'developer';
-    const isRegistration = role === 'registration';
+    const outOfStockVaccines = summary.out_of_stock_vaccines ?? [];
+
+    if ((isAdmin || isNurse || isDoctor) && outOfStockVaccines.length > 0) {
+      outOfStockVaccines.forEach((vaccine) => {
+        list.push({
+          key: `oos-${vaccine}`,
+          severity: 'critical',
+          title: `${vaccine} — Out of Stock`,
+          detail: '0 usable vials available in clinic inventory',
+          badge: '0 vials',
+          route: canOpenInventory ? ROUTES.INVENTORY.LIST : '',
+        });
+      });
+    }
+
+    if (summary.vial_readiness_status === 'shortfall' && (isNurse || isAdmin || isRegistration)) {
+      list.push({
+        key: 'vial_shortfall',
+        severity: 'critical',
+        title: '7-Day Follow-Up Vial Shortfall',
+        detail: summary.vial_readiness_headline || `${summary.usable_arv_vials} usable ARV vials`,
+        badge: summary.projected_stockout_date ? summary.projected_stockout_date.slice(5) : `${summary.usable_arv_vials}v`,
+        route: canOpenInventory ? `${ROUTES.INVENTORY.LIST}?tab=forecast` : '',
+      });
+    }
+
+    return list;
+  }, [summary, isAllowedRole, isAdmin, isNurse, isDoctor, isRegistration, canOpenInventory]);
+
+  const showStockIcon = stockItems.length > 0;
+
+  // Clinical safety alert items (patient / case alerts only — vaccine & stock alerts live in the injection icon)
+  const clinicalItems = useMemo<PillAlertItem[]>(() => {
+    if (!summary || !isAllowedRole) return [];
+    const list: PillAlertItem[] = [];
 
     if (summary.rig_pending_total > 0 && (isDoctor || isNurse || isAdmin || isRegistration)) {
       list.push({
@@ -154,17 +228,6 @@ export default function ClinicalAlertHeaderPill() {
             : `${summary.animal_sick} sick — verify PEP adherence`,
         badge: `${total}`,
         route: `${ROUTES.BITE_CASES.LIST}?tab=cases&animal_condition=${summary.animal_died > 0 ? 'died' : 'sick'}`,
-      });
-    }
-
-    if (summary.vial_readiness_status === 'shortfall' && (isNurse || isAdmin || isRegistration)) {
-      list.push({
-        key: 'vial_shortfall',
-        severity: 'critical',
-        title: '7-Day Follow-Up Vial Shortfall',
-        detail: summary.vial_readiness_headline || `${summary.usable_arv_vials} usable ARV vials`,
-        badge: summary.projected_stockout_date ? summary.projected_stockout_date.slice(5) : `${summary.usable_arv_vials}v`,
-        route: isRegistration ? ROUTES.BITE_CASES.LIST : `${ROUTES.INVENTORY.LIST}?tab=forecast`,
       });
     }
 
@@ -213,21 +276,21 @@ export default function ClinicalAlertHeaderPill() {
     }
 
     return list;
-  }, [summary, isAllowedRole, role]);
+  }, [summary, isAllowedRole, isDoctor, isNurse, isAdmin, isRegistration]);
 
   const criticalCount = useMemo(
-    () => items.filter((i) => i.severity === 'critical').length,
-    [items]
+    () => clinicalItems.filter((i) => i.severity === 'critical').length,
+    [clinicalItems],
   );
 
   // Auto-wake if a new critical alert arrives or alert count increases while snoozed
   const isSnoozed = useMemo(() => {
     if (!snooze || snooze.until <= Date.now()) return false;
-    if (criticalCount > snooze.criticalCountAtSnooze || items.length > snooze.totalCountAtSnooze) {
+    if (criticalCount > snooze.criticalCountAtSnooze || clinicalItems.length > snooze.totalCountAtSnooze) {
       return false;
     }
     return true;
-  }, [snooze, criticalCount, items.length]);
+  }, [snooze, criticalCount, clinicalItems.length]);
 
   useEffect(() => {
     if (snooze && !isSnoozed) {
@@ -240,27 +303,39 @@ export default function ClinicalAlertHeaderPill() {
     }
   }, [snooze, isSnoozed]);
 
-  if (!isAllowedRole || isOnBiteCasesPage || items.length === 0) {
+  const showClinicalIcon = isAllowedRole && !isOnBiteCasesPage && clinicalItems.length > 0;
+
+  if (!showStockIcon && !showClinicalIcon) {
     return null;
   }
 
-  const hasCritical = criticalCount > 0;
-  const primaryItem = items[0];
+  const hasCriticalClinical = criticalCount > 0;
+  const isClinicalOpen = clinicalPinned || clinicalHoverOpen;
 
-  const closePopover = () => {
-    if (supportsNativePopover && popoverRef.current && typeof popoverRef.current.hidePopover === 'function') {
-      try {
-        popoverRef.current.hidePopover();
-      } catch {
-        // Already hidden
-      }
-    } else {
-      setFallbackOpen(false);
-    }
+  const openStockHover = () => {
+    if (stockTimerRef.current) window.clearTimeout(stockTimerRef.current);
+    setStockHoverOpen(true);
+  };
+
+  const closeStockHoverDelayed = () => {
+    if (stockTimerRef.current) window.clearTimeout(stockTimerRef.current);
+    stockTimerRef.current = window.setTimeout(() => setStockHoverOpen(false), 140);
+  };
+
+  const openClinicalHover = () => {
+    if (clinicalTimerRef.current) window.clearTimeout(clinicalTimerRef.current);
+    setClinicalHoverOpen(true);
+  };
+
+  const closeClinicalHoverDelayed = () => {
+    if (clinicalTimerRef.current) window.clearTimeout(clinicalTimerRef.current);
+    clinicalTimerRef.current = window.setTimeout(() => setClinicalHoverOpen(false), 140);
   };
 
   const handleNavigate = (route: string) => {
-    closePopover();
+    setStockHoverOpen(false);
+    setClinicalHoverOpen(false);
+    setClinicalPinned(false);
     navigate(route);
   };
 
@@ -268,7 +343,7 @@ export default function ClinicalAlertHeaderPill() {
     const next: SnoozeState = {
       until: Date.now() + SNOOZE_DURATION_MS,
       criticalCountAtSnooze: criticalCount,
-      totalCountAtSnooze: items.length,
+      totalCountAtSnooze: clinicalItems.length,
     };
     try {
       localStorage.setItem(SNOOZE_KEY, JSON.stringify(next));
@@ -276,7 +351,8 @@ export default function ClinicalAlertHeaderPill() {
       // Ignore storage errors
     }
     setSnooze(next);
-    closePopover();
+    setClinicalPinned(false);
+    setClinicalHoverOpen(false);
   };
 
   const handleWake = () => {
@@ -288,99 +364,175 @@ export default function ClinicalAlertHeaderPill() {
     setSnooze(null);
   };
 
-  const pillLabel =
-    items.length === 1
-      ? `${primaryItem.badge} ${primaryItem.title}`
-      : `${items.length} Clinical Alerts · ${primaryItem.title}`;
-
-  const popoverAttrs = supportsNativePopover ? ({ popover: 'auto' } as const) : {};
-  const triggerAttrs = supportsNativePopover ? { popoverTarget: popoverId } : {};
-
   return (
-    <div className="clinical-alert-pill-wrap">
-      <button
-        type="button"
-        className={`clinical-alert-pill-btn ${
-          hasCritical ? 'clinical-alert-pill-btn--critical' : 'clinical-alert-pill-btn--warning'
-        } ${isSnoozed ? 'clinical-alert-pill-btn--snoozed' : ''}`}
-        title={isSnoozed ? `${items.length} clinical alert(s) snoozed — click to view` : pillLabel}
-        aria-label={pillLabel}
-        {...triggerAttrs}
-        onClick={!supportsNativePopover ? () => setFallbackOpen((v) => !v) : undefined}
-      >
-        <span
-          className={`clinical-alert-pill-dot ${
-            hasCritical ? 'clinical-alert-pill-dot--critical' : 'clinical-alert-pill-dot--warning'
-          }`}
-          aria-hidden="true"
-        />
-        {!isSnoozed && <span>{pillLabel}</span>}
-      </button>
-
-      {(supportsNativePopover || fallbackOpen) && (
+    <div className="header-alerts-cluster">
+      {/* 1. Vaccine & Stock Alerts Compact Icon + Hover Preview (Click → Inventory) */}
+      {showStockIcon && (
         <div
-          id={popoverId}
-          ref={popoverRef}
-          className={`clinical-alert-popover ${!supportsNativePopover ? 'clinical-alert-popover-fallback' : ''}`}
-          aria-label="Clinical safety alerts"
-          {...popoverAttrs}
+          ref={stockWrapRef}
+          className="header-alert-icon-wrap"
+          onMouseEnter={openStockHover}
+          onMouseLeave={closeStockHoverDelayed}
         >
-          <div className="clinical-alert-popover-header">
-            <span className="clinical-alert-popover-title">
-              Active Clinical Safety Alerts ({items.length})
+          <button
+            type="button"
+            className="header-alert-icon-btn"
+            aria-label={`Vaccine and stock alerts (${stockItems.length})`}
+            aria-expanded={stockHoverOpen}
+            onFocus={openStockHover}
+            onBlur={closeStockHoverDelayed}
+            onClick={() => {
+              if (canOpenInventory) {
+                handleNavigate(ROUTES.INVENTORY.LIST);
+              } else {
+                setStockHoverOpen((v) => !v);
+              }
+            }}
+          >
+            <VaccinesOutlinedIcon sx={{ fontSize: 19 }} />
+            <span className="header-alert-count-badge" aria-hidden="true">
+              {stockItems.length > 99 ? '99+' : stockItems.length}
             </span>
-            {isSnoozed && (
-              <button
-                type="button"
-                className="clinical-alert-footer-btn clinical-alert-footer-btn--primary"
-                onClick={handleWake}
-              >
-                Unmute pill
-              </button>
-            )}
-          </div>
+          </button>
 
-          <div className="clinical-alert-popover-list">
-            {items.map((item) => (
-              <button
-                key={item.key}
-                type="button"
-                className="clinical-alert-item-btn"
-                onClick={() => handleNavigate(item.route)}
-              >
-                <div>
-                  <div className="clinical-alert-item-title">{item.title}</div>
-                  <div className="clinical-alert-item-detail">{item.detail}</div>
-                </div>
-                <span
-                  className={`clinical-alert-item-badge ${
-                    item.severity === 'critical'
-                      ? 'clinical-alert-item-badge--critical'
-                      : 'clinical-alert-item-badge--warning'
-                  }`}
-                >
-                  {item.badge}
+          {stockHoverOpen && (
+            <div className="header-alert-preview" role="region" aria-label="Vaccine and stock alerts">
+              <div className="clinical-alert-popover-header">
+                <span className="clinical-alert-popover-title">
+                  Vaccine &amp; Stock Alerts ({stockItems.length})
                 </span>
-              </button>
-            ))}
-          </div>
+              </div>
 
-          <div className="clinical-alert-popover-footer">
-            <button
-              type="button"
-              className="clinical-alert-footer-btn clinical-alert-footer-btn--muted"
-              onClick={handleSnooze}
+              <div className="clinical-alert-popover-list">
+                {stockItems.map((item) => (
+                  <button
+                    key={item.key}
+                    type="button"
+                    className={`clinical-alert-item-btn ${!item.route ? 'clinical-alert-item-btn--static' : ''}`}
+                    onClick={() => {
+                      if (item.route) handleNavigate(item.route);
+                    }}
+                  >
+                    <div>
+                      <div className="clinical-alert-item-title">{item.title}</div>
+                      <div className="clinical-alert-item-detail">{item.detail}</div>
+                    </div>
+                    <span className="clinical-alert-item-badge clinical-alert-item-badge--critical">
+                      {item.badge}
+                    </span>
+                  </button>
+                ))}
+              </div>
+
+              <div className="clinical-alert-popover-footer">
+                {canOpenInventory ? (
+                  <button
+                    type="button"
+                    className="clinical-alert-footer-btn clinical-alert-footer-btn--primary"
+                    style={{ marginLeft: 'auto' }}
+                    onClick={() => handleNavigate(ROUTES.INVENTORY.LIST)}
+                  >
+                    Open Vaccine Inventory →
+                  </button>
+                ) : (
+                  <span style={{ fontSize: 11.5, color: 'var(--text-secondary, #64748b)' }}>
+                    Inform Admin / Nurse to restock
+                  </span>
+                )}
+              </div>
+            </div>
+          )}
+        </div>
+      )}
+
+      {/* 2. Clinical Safety Alerts Compact Icon + Hover Preview (Click → Pin / Navigate) */}
+      {showClinicalIcon && (
+        <div
+          ref={clinicalWrapRef}
+          className="header-alert-icon-wrap"
+          onMouseEnter={openClinicalHover}
+          onMouseLeave={closeClinicalHoverDelayed}
+        >
+          <button
+            type="button"
+            className={`header-alert-icon-btn ${
+              !hasCriticalClinical ? 'header-alert-icon-btn--warning' : ''
+            } ${isSnoozed ? 'header-alert-icon-btn--snoozed' : ''}`}
+            aria-label={`${clinicalItems.length} clinical safety alerts`}
+            aria-expanded={isClinicalOpen}
+            onClick={() => setClinicalPinned((v) => !v)}
+          >
+            <WarningAmberRoundedIcon sx={{ fontSize: 20 }} />
+            <span
+              className={`header-alert-count-badge ${
+                !hasCriticalClinical ? 'header-alert-count-badge--warning' : ''
+              }`}
+              aria-hidden="true"
             >
-              Collapse 1h (wakes on new)
-            </button>
-            <button
-              type="button"
-              className="clinical-alert-footer-btn clinical-alert-footer-btn--primary"
-              onClick={() => handleNavigate(ROUTES.BITE_CASES.LIST)}
-            >
-              Open Bite Cases →
-            </button>
-          </div>
+              {clinicalItems.length > 99 ? '99+' : clinicalItems.length}
+            </span>
+          </button>
+
+          {isClinicalOpen && (
+            <div className="header-alert-preview" role="region" aria-label="Clinical safety alerts">
+              <div className="clinical-alert-popover-header">
+                <span className="clinical-alert-popover-title">
+                  Clinical Safety Alerts ({clinicalItems.length})
+                </span>
+                {isSnoozed && (
+                  <button
+                    type="button"
+                    className="clinical-alert-footer-btn clinical-alert-footer-btn--primary"
+                    onClick={handleWake}
+                  >
+                    Unmute
+                  </button>
+                )}
+              </div>
+
+              <div className="clinical-alert-popover-list">
+                {clinicalItems.map((item) => (
+                  <button
+                    key={item.key}
+                    type="button"
+                    className="clinical-alert-item-btn"
+                    onClick={() => handleNavigate(item.route)}
+                  >
+                    <div>
+                      <div className="clinical-alert-item-title">{item.title}</div>
+                      <div className="clinical-alert-item-detail">{item.detail}</div>
+                    </div>
+                    <span
+                      className={`clinical-alert-item-badge ${
+                        item.severity === 'critical'
+                          ? 'clinical-alert-item-badge--critical'
+                          : 'clinical-alert-item-badge--warning'
+                      }`}
+                    >
+                      {item.badge}
+                    </span>
+                  </button>
+                ))}
+              </div>
+
+              <div className="clinical-alert-popover-footer">
+                <button
+                  type="button"
+                  className="clinical-alert-footer-btn clinical-alert-footer-btn--muted"
+                  onClick={handleSnooze}
+                >
+                  Mute 1h
+                </button>
+                <button
+                  type="button"
+                  className="clinical-alert-footer-btn clinical-alert-footer-btn--primary"
+                  onClick={() => handleNavigate(ROUTES.BITE_CASES.LIST)}
+                >
+                  Open Bite Cases →
+                </button>
+              </div>
+            </div>
+          )}
         </div>
       )}
     </div>

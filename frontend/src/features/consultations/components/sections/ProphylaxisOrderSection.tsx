@@ -49,9 +49,6 @@ export default function ProphylaxisOrderSection({
   if (orders.tetanus_passive && orders.tetanus_passive !== 'none') {
     atsSet.add(orders.tetanus_passive);
   }
-  if (atsSet.size === 0) {
-    atsSet.add('ATS');
-  }
   const availableAtsBrands = Array.from(atsSet);
 
   // Available TT brands from stock / props / current selection
@@ -63,9 +60,6 @@ export default function ProphylaxisOrderSection({
   });
   if (orders.tetanus_vaccine && orders.tetanus_vaccine !== 'none') {
     brandsSet.add(orders.tetanus_vaccine);
-  }
-  if (brandsSet.size === 0) {
-    brandsSet.add('TT');
   }
   const availableTtBrands = Array.from(brandsSet);
 
@@ -81,9 +75,6 @@ export default function ProphylaxisOrderSection({
   });
   if (orders.rig && orders.rig !== 'none') {
     rigSet.add(orders.rig);
-  }
-  if (rigSet.size === 0) {
-    rigSet.add('ERIG');
   }
   let availableRigBrands = Array.from(rigSet);
   if (availableRigBrands.some((b) => b.toUpperCase() !== 'ERIG') && orders.rig !== 'ERIG') {
@@ -350,12 +341,12 @@ export default function ProphylaxisOrderSection({
             aria-label="RIG order"
             value={orders.rig || 'none'}
             options={[
-              { value: 'none', label: 'No RIG order' },
+              { value: 'none', label: isRigNoStock && (!orders.rig || orders.rig === 'none') ? 'No RIG in stock' : 'No RIG order' },
               ...availableRigBrands.map((brand) => ({ value: brand, label: brand })),
             ]}
-            placeholder="No RIG order"
+            placeholder={isRigNoStock ? 'No RIG in stock' : 'No RIG order'}
             searchPlaceholder="Search RIG..."
-            disabled={disabled}
+            disabled={disabled || (isRigNoStock && (!orders.rig || orders.rig === 'none'))}
             onChange={(nextRig) => {
               const nextOrders = { ...orders, rig: nextRig };
               if (nextRig && nextRig !== 'none') {
@@ -375,7 +366,7 @@ export default function ProphylaxisOrderSection({
           />
           {isRigNoStock ? (
             <span className="registration-field-hint" style={{ marginTop: 4, display: 'block', color: '#dc2626', fontWeight: 600 }}>
-              No available RIG stock
+              No available RIG stock — consider transferring patient if Category III
             </span>
           ) : orders.rig && orders.rig !== 'none' ? (
             (() => {

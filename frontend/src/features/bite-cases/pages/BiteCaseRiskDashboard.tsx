@@ -21,6 +21,7 @@ import {
   Typography,
 } from '@mui/material';
 import {
+  CalendarMonthOutlined,
   Clear,
   FilterListOutlined,
   KeyboardArrowDownOutlined,
@@ -40,7 +41,11 @@ import {
   computeDateRange,
   formatDaysAgo,
   formatPct,
+  getCurrentYearMonth,
+  getMondayOfIsoWeek,
   normalizeSeverityParam,
+  parseIsoDate,
+  parseYearMonth,
 } from '../types/biteCasesSummary.types';
 import type {
   CaseSummary,
@@ -73,7 +78,24 @@ export type {
   StageMatrixRow,
 };
 
-const ALLOWED_RANGES = ['7d', '14d', '30d', '90d', 'week', 'month', 'quarter', 'last_completed_quarter', 'all', 'custom'];
+const ALLOWED_RANGES = [
+  '7d',
+  '14d',
+  '30d',
+  '90d',
+  'week',
+  'month',
+  'quarter',
+  'this_week',
+  'last_week',
+  'specific_week',
+  'this_month',
+  'last_month',
+  'specific_month',
+  'last_completed_quarter',
+  'all',
+  'custom',
+];
 
 function HeadlineKpiCard({
   title,
@@ -226,6 +248,8 @@ export default function BiteCaseRiskDashboard() {
   const tabParam = searchParams.get('tab');
   const searchParam = searchParams.get('search') || searchParams.get('location') || '';
   const rangeParam = searchParams.get('range');
+  const monthParam = searchParams.get('month');
+  const weekParam = searchParams.get('week');
   const severityParam = searchParams.get('severity');
   const statusParam = searchParams.get('status') || '';
   const animalParam = searchParams.get('animal') || '';
@@ -257,6 +281,8 @@ export default function BiteCaseRiskDashboard() {
     channel: channelParam,
     ageGroup: ageGroupParam,
     range: rangeParam && ALLOWED_RANGES.includes(rangeParam) ? rangeParam : 'all',
+    reportMonth: monthParam && parseYearMonth(monthParam) ? monthParam : getCurrentYearMonth(),
+    reportWeek: weekParam && parseIsoDate(weekParam) ? weekParam : getMondayOfIsoWeek(),
     customFrom: '',
     customTo: '',
     cutoff: '',
@@ -323,6 +349,8 @@ export default function BiteCaseRiskDashboard() {
     if (tab !== 'summary') next.set('tab', tab);
     if (filters.search) next.set('search', filters.search);
     if (filters.range && filters.range !== 'all') next.set('range', filters.range);
+    if (filters.range === 'specific_month' && filters.reportMonth) next.set('month', filters.reportMonth);
+    if (filters.range === 'specific_week' && filters.reportWeek) next.set('week', filters.reportWeek);
     if (filters.severity) next.set('severity', filters.severity);
     if (filters.status) next.set('status', filters.status);
     if (filters.animal) next.set('animal', filters.animal);
@@ -337,8 +365,15 @@ export default function BiteCaseRiskDashboard() {
   }, [tab, filters, searchParams, setSearchParams]);
 
   const activeDateRange = useMemo(
-    () => computeDateRange(filters.range, filters.customFrom, filters.customTo),
-    [filters.range, filters.customFrom, filters.customTo]
+    () =>
+      computeDateRange(
+        filters.range,
+        filters.customFrom,
+        filters.customTo,
+        filters.reportMonth,
+        filters.reportWeek
+      ),
+    [filters.range, filters.customFrom, filters.customTo, filters.reportMonth, filters.reportWeek]
   );
 
   const query = useMemo(() => {
@@ -443,8 +478,20 @@ export default function BiteCaseRiskDashboard() {
   const updateFilter = (key: keyof Filters, value: string) =>
     setFilters((current) => ({ ...current, [key]: value }));
 
-  const clearFilters = () =>
-    setFilters({
+  const resetPeriodScope = () =>
+    setFilters((current) => ({
+      ...current,
+      range: 'all',
+      reportMonth: getCurrentYearMonth(),
+      reportWeek: getMondayOfIsoWeek(),
+      customFrom: '',
+      customTo: '',
+      cutoff: '',
+    }));
+
+  const clearClinicalFilters = () =>
+    setFilters((current) => ({
+      ...current,
       search: '',
       severity: '',
       status: '',
@@ -453,24 +500,21 @@ export default function BiteCaseRiskDashboard() {
       animalCondition: '',
       channel: '',
       ageGroup: '',
-      range: 'all',
-      customFrom: '',
-      customTo: '',
-      cutoff: '',
-    });
+    }));
 
-  const hasActiveFilters = Boolean(
-    filters.search ||
-      filters.severity ||
-      filters.status ||
-      filters.animal ||
-      filters.animalStatus ||
-      filters.animalCondition ||
-      filters.channel ||
-      filters.ageGroup ||
-      filters.cutoff ||
-      filters.range !== 'all'
-  );
+  const hasCustomPeriodScope = Boolean(filters.range !== 'all' || filters.cutoff);
+
+  const activeSecondaryFilterCount = [
+    filters.severity,
+    filters.status,
+    filters.animal,
+    filters.animalStatus,
+    filters.animalCondition,
+    filters.channel,
+    filters.ageGroup,
+  ].filter(Boolean).length;
+
+  const hasClinicalFilters = Boolean(filters.search || activeSecondaryFilterCount > 0);
 
   const locations = data?.locations ?? [];
   const cases = data?.cases ?? [];
@@ -775,6 +819,175 @@ export default function BiteCaseRiskDashboard() {
         </Box>
       </Box>
 
+      {/* Page-Level Reporting Period Scope Bar (governs KPIs, Tabs, Exports & Presentation Deck) */}
+      <Paper
+        elevation={0}
+        aria-label="Reporting period scope"
+        sx={{
+          border: BC_BORDER,
+          borderRadius: '12px',
+          px: { xs: 1.5, md: 2 },
+          py: 1.15,
+          mb: 1.75,
+          bgcolor: 'var(--bc-surface)',
+          display: 'flex',
+          alignItems: 'center',
+          justifyContent: 'space-between',
+          flexWrap: 'wrap',
+          gap: 1.25,
+        }}
+      >
+        <Box sx={{ display: 'flex', alignItems: 'center', gap: 1, flexWrap: 'wrap' }}>
+          <Box sx={{ display: 'inline-flex', alignItems: 'center', gap: 0.65, mr: 0.25 }}>
+            <CalendarMonthOutlined aria-hidden="true" sx={{ fontSize: 17, color: 'var(--bc-green-strong)' }} />
+            <Typography
+              sx={{
+                fontSize: 11.5,
+                fontWeight: 800,
+                textTransform: 'uppercase',
+                letterSpacing: '0.05em',
+                color: 'var(--bc-text-secondary)',
+                whiteSpace: 'nowrap',
+              }}
+            >
+              Reporting Period
+            </Typography>
+          </Box>
+
+          <FormControl size="small" sx={{ minWidth: 185 }}>
+            <Select
+              value={filters.range}
+              aria-label="Filter by Exposure Date Range"
+              onChange={(e) => updateFilter('range', e.target.value)}
+              sx={{ height: 34, fontSize: 12.5, fontWeight: 600, bgcolor: 'var(--bc-surface-2)', borderRadius: '8px' }}
+            >
+              <MenuItem value="all">All Recorded Dates</MenuItem>
+              <MenuItem value="this_month">This Month</MenuItem>
+              <MenuItem value="last_month">Last Completed Month</MenuItem>
+              <MenuItem value="specific_month">Reporting Month</MenuItem>
+              <MenuItem value="this_week">This Week (Mon–Sun)</MenuItem>
+              <MenuItem value="last_week">Last Completed Week</MenuItem>
+              <MenuItem value="specific_week">Specific Week</MenuItem>
+              <MenuItem value="last_completed_quarter">Last Completed Quarter</MenuItem>
+              <MenuItem value="week">Last 7 Days (Rolling)</MenuItem>
+              <MenuItem value="month">Last 30 Days (Rolling)</MenuItem>
+              <MenuItem value="quarter">Last 90 Days (Rolling)</MenuItem>
+              <MenuItem value="custom">Custom Range…</MenuItem>
+            </Select>
+          </FormControl>
+
+          {filters.range === 'specific_month' && (
+            <TextField
+              size="small"
+              type="month"
+              aria-label="Reporting Month"
+              value={filters.reportMonth}
+              onChange={(e) => {
+                if (e.target.value) updateFilter('reportMonth', e.target.value);
+              }}
+              slotProps={{
+                htmlInput: { max: getCurrentYearMonth(), 'aria-label': 'Reporting Month' },
+              }}
+              sx={{
+                width: 158,
+                '& .MuiOutlinedInput-root': {
+                  height: 34,
+                  fontSize: 12.5,
+                  fontWeight: 600,
+                  bgcolor: 'var(--bc-surface)',
+                  borderRadius: '8px',
+                },
+              }}
+            />
+          )}
+
+          {filters.range === 'custom' && (
+            <>
+              <TextField
+                size="small"
+                type="date"
+                aria-label="From date"
+                value={filters.customFrom}
+                onChange={(e) => updateFilter('customFrom', e.target.value)}
+                slotProps={{ htmlInput: { 'aria-label': 'From date' } }}
+                sx={{
+                  width: 138,
+                  '& .MuiOutlinedInput-root': {
+                    height: 34,
+                    fontSize: 12.5,
+                    bgcolor: 'var(--bc-surface)',
+                    borderRadius: '8px',
+                  },
+                }}
+              />
+              <Typography sx={{ fontSize: 12, color: 'var(--bc-text-secondary)', fontWeight: 600 }}>to</Typography>
+              <TextField
+                size="small"
+                type="date"
+                aria-label="To date"
+                value={filters.customTo}
+                onChange={(e) => updateFilter('customTo', e.target.value)}
+                slotProps={{ htmlInput: { 'aria-label': 'To date' } }}
+                sx={{
+                  width: 138,
+                  '& .MuiOutlinedInput-root': {
+                    height: 34,
+                    fontSize: 12.5,
+                    bgcolor: 'var(--bc-surface)',
+                    borderRadius: '8px',
+                  },
+                }}
+              />
+            </>
+          )}
+
+          <Box sx={{ display: 'inline-flex', alignItems: 'center', gap: 0.75, ml: { xs: 0, sm: 0.5 } }}>
+            <Typography sx={{ fontSize: 12, color: 'var(--bc-text-secondary)', fontWeight: 600, whiteSpace: 'nowrap' }}>
+              Cutoff:
+            </Typography>
+            <TextField
+              size="small"
+              type="date"
+              aria-label="Outcome Cutoff Date"
+              value={filters.cutoff}
+              onChange={(e) => updateFilter('cutoff', e.target.value)}
+              slotProps={{ htmlInput: { 'aria-label': 'Outcome Cutoff Date' } }}
+              sx={{
+                width: 142,
+                '& .MuiOutlinedInput-root': {
+                  height: 34,
+                  fontSize: 12.5,
+                  bgcolor: 'var(--bc-surface)',
+                  borderRadius: '8px',
+                },
+              }}
+            />
+          </Box>
+
+          {hasCustomPeriodScope && (
+            <Button
+              size="small"
+              variant="text"
+              startIcon={<Clear aria-hidden="true" sx={{ fontSize: 14 }} />}
+              onClick={resetPeriodScope}
+              sx={{
+                textTransform: 'none',
+                fontSize: 12,
+                fontWeight: 600,
+                height: 32,
+                color: 'var(--bc-text-secondary)',
+              }}
+            >
+              Reset period
+            </Button>
+          )}
+        </Box>
+
+        <Typography sx={{ fontSize: 12, color: 'var(--bc-text-secondary)', fontWeight: 500 }}>
+          <strong style={{ color: 'var(--bc-text)' }}>{periodSummaryText}</strong> · Applies to KPIs, tabs &amp; exports
+        </Typography>
+      </Paper>
+
       {error && (
         <Alert severity="error" sx={{ mb: 1.5 }} action={<Button size="small" onClick={() => setFilters((f) => ({ ...f }))}>Retry</Button>}>
           {error}
@@ -857,19 +1070,19 @@ export default function BiteCaseRiskDashboard() {
         data-tour="bite-cases-filter-bar"
         sx={{
           border: BC_BORDER,
-          borderRadius: '10px',
-          p: 1.25,
-          mb: 1.5,
+          borderRadius: '14px',
+          mb: 2,
           bgcolor: 'var(--bc-surface)',
+          overflow: 'hidden',
         }}
       >
+        {/* Row 1: Clean Dedicated View Tabs Strip */}
         <Box
           sx={{
-            display: 'flex',
-            justifyContent: 'space-between',
-            alignItems: 'center',
-            gap: 1,
-            flexWrap: 'wrap',
+            px: { xs: 1.25, md: 2 },
+            pt: 0.75,
+            borderBottom: tab === 'surveillance' ? 'none' : BC_BORDER,
+            bgcolor: 'var(--bc-surface)',
           }}
         >
           <div
@@ -906,263 +1119,295 @@ export default function BiteCaseRiskDashboard() {
               </button>
             ))}
           </div>
-
-          {/* Primary Compact Filter Controls */}
-          <Box sx={{ display: 'flex', flexWrap: 'wrap', gap: 1, alignItems: 'center' }}>
-            <TextField
-              data-walkthrough="bite-cases-search"
-              data-tour="bite-cases-search"
-              size="small"
-              placeholder="Search case #, patient"
-              value={filters.search}
-              onChange={(e) => updateFilter('search', e.target.value)}
-              slotProps={{
-                input: {
-                  startAdornment: (
-                    <InputAdornment position="start">
-                      <SearchOutlined aria-hidden="true" sx={{ fontSize: 16, color: 'var(--bc-text-secondary)' }} />
-                    </InputAdornment>
-                  ),
-                },
-              }}
-              sx={{ width: { xs: '100%', sm: 210 }, '& .MuiOutlinedInput-root': { height: 34, fontSize: 12.5 } }}
-            />
-
-            <FormControl size="small" sx={{ minWidth: 160 }}>
-              <Select
-                value={filters.range}
-                aria-label="Filter by Exposure Date Range"
-                onChange={(e) => {
-                  updateFilter('range', e.target.value);
-                  if (e.target.value === 'custom') setShowMoreFilters(true);
-                }}
-                sx={{ height: 34, fontSize: 12.5 }}
-              >
-                <MenuItem value="all">All Recorded Dates</MenuItem>
-                <MenuItem value="last_completed_quarter">Last Completed Quarter</MenuItem>
-                <MenuItem value="week">Last 7 Days</MenuItem>
-                <MenuItem value="month">Last 30 Days</MenuItem>
-                <MenuItem value="quarter">Last 90 Days</MenuItem>
-                <MenuItem value="custom">Custom Range…</MenuItem>
-              </Select>
-            </FormControl>
-
-            <Button
-              size="small"
-              variant={showMoreFilters || hasActiveFilters ? 'contained' : 'outlined'}
-              startIcon={<FilterListOutlined aria-hidden="true" />}
-              onClick={() => setShowMoreFilters((prev) => !prev)}
-              sx={{ textTransform: 'none', borderRadius: '8px', fontWeight: 600, height: 34 }}
-            >
-              Filters
-              {hasActiveFilters ? ' • Active' : ''}
-            </Button>
-
-            {hasActiveFilters && (
-              <Button
-                size="small"
-                variant="text"
-                startIcon={<Clear aria-hidden="true" />}
-                onClick={() => {
-                  clearFilters();
-                }}
-                sx={{ textTransform: 'none', fontWeight: 600, height: 34 }}
-              >
-                Reset
-              </Button>
-            )}
-          </Box>
         </Box>
 
-        {/* Collapsible Secondary Filters Tray */}
-        <Collapse in={showMoreFilters || filters.range === 'custom'}>
+        {/* Row 2: Clinical Drill-Down Controls (applies to Overview, Treatment & Case Records — hidden on Surveillance Insights) */}
+        {tab !== 'surveillance' && (
+          <>
+            <Box
+              sx={{
+                px: { xs: 1.5, md: 2 },
+                py: 1.15,
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'space-between',
+                flexWrap: 'wrap',
+                gap: 1.25,
+                bgcolor: 'var(--bc-surface-2)',
+              }}
+            >
+              <Box sx={{ display: 'flex', alignItems: 'center', gap: 1.25, flex: '1 1 260px', flexWrap: 'wrap' }}>
+                <TextField
+                  data-walkthrough="bite-cases-search"
+                  data-tour="bite-cases-search"
+                  size="small"
+                  placeholder="Search case #, patient, barangay…"
+                  value={filters.search}
+                  onChange={(e) => updateFilter('search', e.target.value)}
+                  slotProps={{
+                    input: {
+                      startAdornment: (
+                        <InputAdornment position="start">
+                          <SearchOutlined aria-hidden="true" sx={{ fontSize: 16, color: 'var(--bc-text-secondary)' }} />
+                        </InputAdornment>
+                      ),
+                    },
+                  }}
+                  sx={{
+                    flex: '1 1 220px',
+                    maxWidth: { xs: '100%', md: 340 },
+                    '& .MuiOutlinedInput-root': {
+                      height: 35,
+                      fontSize: 13,
+                      bgcolor: 'var(--bc-surface)',
+                      borderRadius: '8px',
+                    },
+                  }}
+                />
+                <Typography sx={{ fontSize: 12, color: 'var(--bc-text-secondary)', display: { xs: 'none', lg: 'inline' } }}>
+                  Filters alerts, breakdowns &amp; case records below
+                </Typography>
+              </Box>
+
+              <Box sx={{ display: 'flex', flexWrap: 'wrap', gap: 1, alignItems: 'center' }}>
+                <Button
+                  size="small"
+                  variant={showMoreFilters || activeSecondaryFilterCount > 0 ? 'contained' : 'outlined'}
+                  startIcon={<FilterListOutlined aria-hidden="true" />}
+                  aria-expanded={showMoreFilters}
+                  onClick={() => setShowMoreFilters((prev) => !prev)}
+                  sx={{
+                    textTransform: 'none',
+                    borderRadius: '8px',
+                    fontWeight: 600,
+                    height: 35,
+                    px: 1.5,
+                    ...(showMoreFilters || activeSecondaryFilterCount > 0
+                      ? { bgcolor: 'var(--bc-green-strong)', '&:hover': { bgcolor: 'var(--bc-green)' } }
+                      : {
+                          bgcolor: 'var(--bc-surface)',
+                          borderColor: 'var(--bc-border-strong)',
+                          color: 'var(--bc-text)',
+                        }),
+                  }}
+                >
+                  Clinical Filters
+                  {activeSecondaryFilterCount > 0 ? ` (${activeSecondaryFilterCount})` : ''}
+                </Button>
+
+                {hasClinicalFilters && (
+                  <Button
+                    size="small"
+                    variant="text"
+                    startIcon={<Clear aria-hidden="true" />}
+                    onClick={() => {
+                      clearClinicalFilters();
+                      setShowMoreFilters(false);
+                    }}
+                    sx={{
+                      textTransform: 'none',
+                      fontWeight: 600,
+                      height: 35,
+                      color: 'var(--bc-text-secondary)',
+                    }}
+                  >
+                    Clear filters
+                  </Button>
+                )}
+              </Box>
+            </Box>
+
+            {/* Collapsible Structured Clinical Drill-Down Filters Drawer */}
+            <Collapse in={showMoreFilters}>
+              <Box
+                sx={{
+                  px: { xs: 1.5, md: 2 },
+                  py: 1.75,
+                  borderTop: BC_BORDER,
+                  bgcolor: 'var(--bc-surface)',
+                  display: 'grid',
+                  gridTemplateColumns: {
+                    xs: '1fr',
+                    sm: 'repeat(2, minmax(0, 1fr))',
+                    md: 'repeat(4, minmax(0, 1fr))',
+                  },
+                  gap: 1.5,
+                }}
+              >
+                <Box>
+                  <Typography component="label" sx={{ display: 'block', fontSize: 11, fontWeight: 700, textTransform: 'uppercase', letterSpacing: '0.04em', color: 'var(--bc-text-secondary)', mb: 0.5 }}>
+                    WHO Category
+                  </Typography>
+                  <FormControl size="small" fullWidth>
+                    <Select
+                      displayEmpty
+                      value={filters.severity}
+                      aria-label="Filter by WHO Category or Unassessed State"
+                      onChange={(e) => updateFilter('severity', e.target.value)}
+                      sx={{ height: 34, fontSize: 12.5, borderRadius: '8px' }}
+                    >
+                      <MenuItem value="">All Categories</MenuItem>
+                      <MenuItem value="I">Category I</MenuItem>
+                      <MenuItem value="II">Category II</MenuItem>
+                      <MenuItem value="III">Category III</MenuItem>
+                      <MenuItem value="not_yet_assessed">Not Yet Assessed (Form 1 Only)</MenuItem>
+                      <MenuItem value="assessed_category_missing">Assessed – Category Missing</MenuItem>
+                      <MenuItem value="unassessed">All Unassessed / Category Pending</MenuItem>
+                    </Select>
+                  </FormControl>
+                </Box>
+
+                <Box>
+                  <Typography component="label" sx={{ display: 'block', fontSize: 11, fontWeight: 700, textTransform: 'uppercase', letterSpacing: '0.04em', color: 'var(--bc-text-secondary)', mb: 0.5 }}>
+                    Stage &amp; Status
+                  </Typography>
+                  <FormControl size="small" fullWidth>
+                    <Select
+                      displayEmpty
+                      value={filters.status}
+                      aria-label="Filter by Stage or Status"
+                      onChange={(e) => updateFilter('status', e.target.value)}
+                      sx={{ height: 34, fontSize: 12.5, borderRadius: '8px' }}
+                    >
+                      <MenuItem value="">All Stages &amp; Statuses</MenuItem>
+                      <MenuItem value="rig_pending">RIG Pending (Cat III / Indicated)</MenuItem>
+                      <MenuItem value="awaiting_assessment">Form 1: Awaiting Assessment</MenuItem>
+                      <MenuItem value="unassessed_over_48h">Form 1: Unassessed &gt; 48 Hours</MenuItem>
+                      <MenuItem value="no_administration_recorded">Form 2: PEP Prescribed – No Admin</MenuItem>
+                      <MenuItem value="unresolved_review">Unresolved Review (Stage 1 &amp; 2)</MenuItem>
+                      <MenuItem value="unresolved_review_over_30_days">Unresolved Review (&gt;30 Days)</MenuItem>
+                      <MenuItem value="completed_no_pep">Form 2: Completed – No PEP Required</MenuItem>
+                      <MenuItem value="transferred_referred">Form 2: Transferred/Referred</MenuItem>
+                      <MenuItem value="treatment_recorded">Form 3: Nurse Treatment Recorded</MenuItem>
+                      <MenuItem value="active">Ongoing PEP Treatment</MenuItem>
+                      <MenuItem value="completed">Completed PEP Course</MenuItem>
+                    </Select>
+                  </FormControl>
+                </Box>
+
+                <Box>
+                  <Typography component="label" sx={{ display: 'block', fontSize: 11, fontWeight: 700, textTransform: 'uppercase', letterSpacing: '0.04em', color: 'var(--bc-text-secondary)', mb: 0.5 }}>
+                    Biting Animal
+                  </Typography>
+                  <FormControl size="small" fullWidth>
+                    <Select
+                      displayEmpty
+                      value={filters.animal}
+                      aria-label="Filter by Biting Animal"
+                      onChange={(e) => updateFilter('animal', e.target.value)}
+                      sx={{ height: 34, fontSize: 12.5, borderRadius: '8px' }}
+                    >
+                      <MenuItem value="">All Animals</MenuItem>
+                      <MenuItem value="dog">Dog</MenuItem>
+                      <MenuItem value="cat">Cat</MenuItem>
+                      <MenuItem value="other">Other Animal</MenuItem>
+                      <MenuItem value="species_unknown">Species Unknown</MenuItem>
+                      <MenuItem value="species_not_recorded">Species Not Recorded</MenuItem>
+                      <MenuItem value="unknown">Animal Unknown / Unspecified</MenuItem>
+                    </Select>
+                  </FormControl>
+                </Box>
+
+                <Box>
+                  <Typography component="label" sx={{ display: 'block', fontSize: 11, fontWeight: 700, textTransform: 'uppercase', letterSpacing: '0.04em', color: 'var(--bc-text-secondary)', mb: 0.5 }}>
+                    Ownership
+                  </Typography>
+                  <FormControl size="small" fullWidth>
+                    <Select
+                      displayEmpty
+                      value={filters.animalStatus}
+                      aria-label="Filter by Animal Ownership"
+                      onChange={(e) => updateFilter('animalStatus', e.target.value)}
+                      sx={{ height: 34, fontSize: 12.5, borderRadius: '8px' }}
+                    >
+                      <MenuItem value="">All Ownership</MenuItem>
+                      <MenuItem value="owned">Owned</MenuItem>
+                      <MenuItem value="stray">Stray</MenuItem>
+                      <MenuItem value="unknown">Ownership Unknown</MenuItem>
+                      <MenuItem value="not_recorded">Ownership Not Recorded</MenuItem>
+                    </Select>
+                  </FormControl>
+                </Box>
+
+                <Box>
+                  <Typography component="label" sx={{ display: 'block', fontSize: 11, fontWeight: 700, textTransform: 'uppercase', letterSpacing: '0.04em', color: 'var(--bc-text-secondary)', mb: 0.5 }}>
+                    Animal Condition
+                  </Typography>
+                  <FormControl size="small" fullWidth>
+                    <Select
+                      displayEmpty
+                      value={filters.animalCondition}
+                      aria-label="Filter by Animal Condition"
+                      onChange={(e) => updateFilter('animalCondition', e.target.value)}
+                      sx={{ height: 34, fontSize: 12.5, borderRadius: '8px' }}
+                    >
+                      <MenuItem value="">All Animal Conditions</MenuItem>
+                      <MenuItem value="healthy">Healthy</MenuItem>
+                      <MenuItem value="sick">Sick</MenuItem>
+                      <MenuItem value="died">Dead / Died</MenuItem>
+                      <MenuItem value="unknown">Condition Unknown</MenuItem>
+                      <MenuItem value="not_recorded">Condition Not Recorded</MenuItem>
+                    </Select>
+                  </FormControl>
+                </Box>
+
+                <Box>
+                  <Typography component="label" sx={{ display: 'block', fontSize: 11, fontWeight: 700, textTransform: 'uppercase', letterSpacing: '0.04em', color: 'var(--bc-text-secondary)', mb: 0.5 }}>
+                    Registration Channel
+                  </Typography>
+                  <FormControl size="small" fullWidth>
+                    <Select
+                      displayEmpty
+                      value={filters.channel}
+                      aria-label="Filter by Registration Channel"
+                      onChange={(e) => updateFilter('channel', e.target.value)}
+                      sx={{ height: 34, fontSize: 12.5, borderRadius: '8px' }}
+                    >
+                      <MenuItem value="">All Channels</MenuItem>
+                      <MenuItem value="walk_in">Walk-in</MenuItem>
+                      <MenuItem value="online">Online</MenuItem>
+                    </Select>
+                  </FormControl>
+                </Box>
+
+                <Box>
+                  <Typography component="label" sx={{ display: 'block', fontSize: 11, fontWeight: 700, textTransform: 'uppercase', letterSpacing: '0.04em', color: 'var(--bc-text-secondary)', mb: 0.5 }}>
+                    Age Group
+                  </Typography>
+                  <FormControl size="small" fullWidth>
+                    <Select
+                      displayEmpty
+                      value={filters.ageGroup}
+                      aria-label="Filter by Age Group"
+                      onChange={(e) => updateFilter('ageGroup', e.target.value)}
+                      sx={{ height: 34, fontSize: 12.5, borderRadius: '8px' }}
+                    >
+                      <MenuItem value="">All Age Groups</MenuItem>
+                      {BITE_SUMMARY_AGE_GROUPS.map((group) => (
+                        <MenuItem key={group.key} value={group.key}>
+                          {group.label} ({group.range})
+                        </MenuItem>
+                      ))}
+                    </Select>
+                  </FormControl>
+                </Box>
+              </Box>
+            </Collapse>
+          </>
+        )}
+
+        {/* Visible Active Filters Strip (makes active clinical drill-down filters transparent and dismissible) */}
+        {tab !== 'surveillance' && hasClinicalFilters && (
           <Box
             sx={{
               display: 'flex',
-              flexWrap: 'wrap',
-              gap: 1,
-              alignItems: 'center',
-              pt: 1.25,
-              mt: 1,
-              borderTop: BC_BORDER,
-            }}
-          >
-            <FormControl size="small" sx={{ minWidth: 180 }}>
-              <Select
-                displayEmpty
-                value={filters.severity}
-                aria-label="Filter by WHO Category or Unassessed State"
-                onChange={(e) => updateFilter('severity', e.target.value)}
-                sx={{ height: 34, fontSize: 12.5 }}
-              >
-                <MenuItem value="">All Categories (Incl. Unassessed)</MenuItem>
-                <MenuItem value="I">Category I</MenuItem>
-                <MenuItem value="II">Category II</MenuItem>
-                <MenuItem value="III">Category III</MenuItem>
-                <MenuItem value="not_yet_assessed">Not Yet Assessed (Form 1 Only)</MenuItem>
-                <MenuItem value="assessed_category_missing">Assessed – Category Missing</MenuItem>
-                <MenuItem value="unassessed">All Unassessed / Category Pending</MenuItem>
-              </Select>
-            </FormControl>
-
-            <FormControl size="small" sx={{ minWidth: 215 }}>
-              <Select
-                displayEmpty
-                value={filters.status}
-                aria-label="Filter by Stage or Status"
-                onChange={(e) => updateFilter('status', e.target.value)}
-                sx={{ height: 34, fontSize: 12.5 }}
-              >
-                <MenuItem value="">All Stages &amp; Statuses</MenuItem>
-                <MenuItem value="rig_pending">RIG Pending (Category III / Indicated)</MenuItem>
-                <MenuItem value="awaiting_assessment">Form 1: Awaiting Assessment</MenuItem>
-                <MenuItem value="unassessed_over_48h">Form 1: Unassessed &gt; 48 Hours</MenuItem>
-                <MenuItem value="no_administration_recorded">Form 2: PEP Prescribed – No Admin</MenuItem>
-                <MenuItem value="unresolved_review">Unresolved Review (Stage 1 &amp; 2)</MenuItem>
-                <MenuItem value="unresolved_review_over_30_days">Unresolved Review (&gt;30 Days)</MenuItem>
-                <MenuItem value="completed_no_pep">Form 2: Completed – No PEP Required</MenuItem>
-                <MenuItem value="transferred_referred">Form 2: Transferred/Referred</MenuItem>
-                <MenuItem value="treatment_recorded">Form 3: Nurse Treatment Recorded</MenuItem>
-                <MenuItem value="active">Ongoing PEP Treatment</MenuItem>
-                <MenuItem value="completed">Completed PEP Course</MenuItem>
-              </Select>
-            </FormControl>
-
-            <FormControl size="small" sx={{ minWidth: 145 }}>
-              <Select
-                displayEmpty
-                value={filters.animal}
-                aria-label="Filter by Biting Animal"
-                onChange={(e) => updateFilter('animal', e.target.value)}
-                sx={{ height: 34, fontSize: 12.5 }}
-              >
-                <MenuItem value="">All Animals</MenuItem>
-                <MenuItem value="dog">Dog</MenuItem>
-                <MenuItem value="cat">Cat</MenuItem>
-                <MenuItem value="other">Other Animal</MenuItem>
-                <MenuItem value="species_unknown">Species Unknown</MenuItem>
-                <MenuItem value="species_not_recorded">Species Not Recorded</MenuItem>
-                <MenuItem value="unknown">Animal Unknown / Unspecified</MenuItem>
-              </Select>
-            </FormControl>
-
-            <FormControl size="small" sx={{ minWidth: 155 }}>
-              <Select
-                displayEmpty
-                value={filters.animalStatus}
-                aria-label="Filter by Animal Ownership"
-                onChange={(e) => updateFilter('animalStatus', e.target.value)}
-                sx={{ height: 34, fontSize: 12.5 }}
-              >
-                <MenuItem value="">All Ownership</MenuItem>
-                <MenuItem value="owned">Owned</MenuItem>
-                <MenuItem value="stray">Stray</MenuItem>
-                <MenuItem value="unknown">Ownership Unknown</MenuItem>
-                <MenuItem value="not_recorded">Ownership Not Recorded</MenuItem>
-              </Select>
-            </FormControl>
-
-            <FormControl size="small" sx={{ minWidth: 165 }}>
-              <Select
-                displayEmpty
-                value={filters.animalCondition}
-                aria-label="Filter by Animal Condition"
-                onChange={(e) => updateFilter('animalCondition', e.target.value)}
-                sx={{ height: 34, fontSize: 12.5 }}
-              >
-                <MenuItem value="">All Animal Conditions</MenuItem>
-                <MenuItem value="healthy">Healthy</MenuItem>
-                <MenuItem value="sick">Sick</MenuItem>
-                <MenuItem value="died">Dead / Died</MenuItem>
-                <MenuItem value="unknown">Condition Unknown</MenuItem>
-                <MenuItem value="not_recorded">Condition Not Recorded</MenuItem>
-              </Select>
-            </FormControl>
-
-            <FormControl size="small" sx={{ minWidth: 145 }}>
-              <Select
-                displayEmpty
-                value={filters.channel}
-                aria-label="Filter by Registration Channel"
-                onChange={(e) => updateFilter('channel', e.target.value)}
-                sx={{ height: 34, fontSize: 12.5 }}
-              >
-                <MenuItem value="">All Channels</MenuItem>
-                <MenuItem value="walk_in">Walk-in</MenuItem>
-                <MenuItem value="online">Online</MenuItem>
-              </Select>
-            </FormControl>
-
-            <FormControl size="small" sx={{ minWidth: 190 }}>
-              <Select
-                displayEmpty
-                value={filters.ageGroup}
-                aria-label="Filter by Age Group"
-                onChange={(e) => updateFilter('ageGroup', e.target.value)}
-                sx={{ height: 34, fontSize: 12.5 }}
-              >
-                <MenuItem value="">All Age Groups</MenuItem>
-                {BITE_SUMMARY_AGE_GROUPS.map((group) => (
-                  <MenuItem key={group.key} value={group.key}>
-                    {group.label} ({group.range})
-                  </MenuItem>
-                ))}
-              </Select>
-            </FormControl>
-
-            {filters.range === 'custom' && (
-              <>
-                <TextField
-                  size="small"
-                  type="date"
-                  label="From"
-                  value={filters.customFrom}
-                  onChange={(e) => updateFilter('customFrom', e.target.value)}
-                  slotProps={{ inputLabel: { shrink: true } }}
-                  sx={{ width: 140, '& .MuiOutlinedInput-root': { height: 34, fontSize: 12 } }}
-                />
-                <TextField
-                  size="small"
-                  type="date"
-                  label="To"
-                  value={filters.customTo}
-                  onChange={(e) => updateFilter('customTo', e.target.value)}
-                  slotProps={{ inputLabel: { shrink: true } }}
-                  sx={{ width: 140, '& .MuiOutlinedInput-root': { height: 34, fontSize: 12 } }}
-                />
-              </>
-            )}
-
-            <TextField
-              size="small"
-              type="date"
-              label="Outcome Cutoff"
-              value={filters.cutoff}
-              onChange={(e) => updateFilter('cutoff', e.target.value)}
-              slotProps={{ inputLabel: { shrink: true } }}
-              sx={{ width: 150, '& .MuiOutlinedInput-root': { height: 34, fontSize: 12 } }}
-            />
-          </Box>
-        </Collapse>
-
-        {/* Visible Active Filters Strip (makes active filters transparent, readable, and dismissible) */}
-        {(Boolean(filters.severity) ||
-          Boolean(filters.status) ||
-          Boolean(filters.animal) ||
-          Boolean(filters.animalStatus) ||
-          Boolean(filters.animalCondition) ||
-          Boolean(filters.channel) ||
-          Boolean(filters.ageGroup) ||
-          Boolean(filters.search)) && (
-          <Box
-            sx={{
-              display: 'flex',
               alignItems: 'center',
               gap: 1,
               flexWrap: 'wrap',
-              pt: 1,
-              mt: 1,
+              px: { xs: 1.5, md: 2 },
+              py: 1,
               borderTop: '1px dashed var(--bc-border)',
+              bgcolor: 'var(--bc-surface)',
             }}
           >
             <Typography sx={{ fontSize: 11.5, fontWeight: 700, color: 'var(--bc-text-secondary)', textTransform: 'uppercase', letterSpacing: '0.03em' }}>
@@ -1245,10 +1490,10 @@ export default function BiteCaseRiskDashboard() {
             )}
             <Button
               size="small"
-              onClick={clearFilters}
+              onClick={clearClinicalFilters}
               sx={{ textTransform: 'none', fontSize: 12, fontWeight: 600, p: 0, minWidth: 'auto', color: 'var(--bc-amber-strong)' }}
             >
-              Clear filter
+              Clear filters
             </Button>
           </Box>
         )}
@@ -1348,7 +1593,31 @@ export default function BiteCaseRiskDashboard() {
           onClose={() => setPresentationOpen(false)}
           data={data}
           actions={actions}
+          loading={loading}
           periodLabel={periodSummaryText}
+          periodDisplayTitle={activeDateRange.label || periodSummaryText}
+          isPartialPeriod={isPartialPeriod}
+          activeRange={filters.range}
+          reportMonth={filters.reportMonth}
+          reportWeek={filters.reportWeek}
+          onSelectMonth={(yearMonth) =>
+            setFilters((current) => ({ ...current, range: 'specific_month', reportMonth: yearMonth }))
+          }
+          onSelectWeek={(weekStart) =>
+            setFilters((current) => ({ ...current, range: 'specific_week', reportWeek: weekStart }))
+          }
+          onSelectRange={(nextRange) =>
+            setFilters((current) => ({
+              ...current,
+              range: nextRange,
+              ...(nextRange === 'specific_month' && !current.reportMonth
+                ? { reportMonth: getCurrentYearMonth() }
+                : {}),
+              ...(nextRange === 'specific_week' && !current.reportWeek
+                ? { reportWeek: getMondayOfIsoWeek() }
+                : {}),
+            }))
+          }
           cutoffDate={cutoffLabel}
           onPrintPack={handlePrintMeetingPack}
         />

@@ -614,6 +614,8 @@ export type Filters = {
   channel: string;
   ageGroup: string;
   range: string;
+  reportMonth: string;
+  reportWeek: string;
   customFrom: string;
   customTo: string;
   cutoff: string;
@@ -639,14 +641,259 @@ export function formatLocalDate(date: Date): string {
   return `${year}-${month}-${day}`;
 }
 
+type TemporalLike = {
+  Now?: { plainDateISO?: () => { year: number; month: number; day: number; dayOfWeek: number; toString(): string } };
+  PlainYearMonth?: {
+    from(value: string | { year: number; month: number; calendar?: string }): {
+      year: number;
+      month: number;
+      daysInMonth: number;
+      add(duration: { months: number }): { year: number; month: number; toString(): string };
+      toString(): string;
+    };
+  };
+  PlainDate?: {
+    from(value: string | { year: number; month: number; day: number }): {
+      year: number;
+      month: number;
+      day: number;
+      dayOfWeek: number;
+      add(duration: { days: number }): { year: number; month: number; day: number; toString(): string };
+      toString(): string;
+    };
+  };
+};
+
+function getNativeTemporal(): TemporalLike | null {
+  const candidate = (globalThis as unknown as { Temporal?: TemporalLike }).Temporal;
+  return candidate?.PlainYearMonth && candidate?.PlainDate && candidate?.Now?.plainDateISO ? candidate : null;
+}
+
+const MONTH_NAMES = [
+  'January',
+  'February',
+  'March',
+  'April',
+  'May',
+  'June',
+  'July',
+  'August',
+  'September',
+  'October',
+  'November',
+  'December',
+] as const;
+
+const SHORT_MONTH_NAMES = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'] as const;
+
+export function getTodayIsoDate(): string {
+  const temporal = getNativeTemporal();
+  if (temporal?.Now?.plainDateISO) {
+    return temporal.Now.plainDateISO().toString();
+  }
+  return formatLocalDate(new Date());
+}
+
+export function getCurrentYearMonth(): string {
+  return getTodayIsoDate().slice(0, 7);
+}
+
+export function parseYearMonth(value: string): { year: number; month: number } | null {
+  const match = /^(\d{4})-(0[1-9]|1[0-2])$/.exec((value || '').trim());
+  if (!match) return null;
+  return { year: Number(match[1]), month: Number(match[2]) };
+}
+
+export function parseIsoDate(value: string): { year: number; month: number; day: number } | null {
+  const match = /^(\d{4})-(0[1-9]|1[0-2])-(0[1-9]|[12]\d|3[01])$/.exec((value || '').trim());
+  if (!match) return null;
+  return { year: Number(match[1]), month: Number(match[2]), day: Number(match[3]) };
+}
+
+export function getDaysInCalendarMonth(year: number, month: number): number {
+  const temporal = getNativeTemporal();
+  if (temporal?.PlainYearMonth) {
+    return temporal.PlainYearMonth.from({ year, month, calendar: 'iso8601' }).daysInMonth;
+  }
+  if (month === 2) {
+    const isLeap = (year % 4 === 0 && year % 100 !== 0) || year % 400 === 0;
+    return isLeap ? 29 : 28;
+  }
+  return [4, 6, 9, 11].includes(month) ? 30 : 31;
+}
+
+export function shiftYearMonth(yearMonth: string, deltaMonths: number): string {
+  const parsed = parseYearMonth(yearMonth) ?? parseYearMonth(getCurrentYearMonth())!;
+  const temporal = getNativeTemporal();
+  if (temporal?.PlainYearMonth) {
+    const ym = temporal.PlainYearMonth.from({ year: parsed.year, month: parsed.month, calendar: 'iso8601' });
+    const next = ym.add({ months: deltaMonths });
+    return `${String(next.year).padStart(4, '0')}-${String(next.month).padStart(2, '0')}`;
+  }
+  const totalMonths = parsed.year * 12 + (parsed.month - 1) + deltaMonths;
+  const nextYear = Math.floor(totalMonths / 12);
+  const nextMonth = ((totalMonths % 12) + 12) % 12 + 1;
+  return `${String(nextYear).padStart(4, '0')}-${String(nextMonth).padStart(2, '0')}`;
+}
+
+export function formatYearMonthLabel(yearMonth: string, short = false): string {
+  const parsed = parseYearMonth(yearMonth);
+  if (!parsed) return yearMonth;
+  const names = short ? SHORT_MONTH_NAMES : MONTH_NAMES;
+  return `${names[parsed.month - 1]} ${parsed.year}`;
+}
+
+export function shiftIsoDate(isoDate: string, deltaDays: number): string {
+  const parsed = parseIsoDate(isoDate) ?? parseIsoDate(getTodayIsoDate())!;
+  const temporal = getNativeTemporal();
+  if (temporal?.PlainDate) {
+    return temporal.PlainDate.from(parsed).add({ days: deltaDays }).toString();
+  }
+  const d = new Date(parsed.year, parsed.month - 1, parsed.day + deltaDays);
+  return formatLocalDate(d);
+}
+
+export function getMondayOfIsoWeek(isoDate?: string): string {
+  const target = parseIsoDate(isoDate || '') ? (isoDate as string) : getTodayIsoDate();
+  const temporal = getNativeTemporal();
+  if (temporal?.PlainDate) {
+    const pd = temporal.PlainDate.from(target);
+    return pd.add({ days: -(pd.dayOfWeek - 1) }).toString();
+  }
+  const parsed = parseIsoDate(target)!;
+  const d = new Date(parsed.year, parsed.month - 1, parsed.day);
+  const jsDay = d.getDay(); // 0 = Sun, 1 = Mon ... 6 = Sat
+  const diffToMonday = jsDay === 0 ? -6 : 1 - jsDay;
+  d.setDate(d.getDate() + diffToMonday);
+  return formatLocalDate(d);
+}
+
+export function formatShortIsoDate(isoDate: string): string {
+  const parsed = parseIsoDate(isoDate);
+  if (!parsed) return isoDate;
+  return `${SHORT_MONTH_NAMES[parsed.month - 1]} ${parsed.day}`;
+}
+
+export function getCalendarMonthBounds(yearMonth: string): {
+  yearMonth: string;
+  from: string;
+  to: string;
+  fullMonthEnd: string;
+  isPartialPeriod: boolean;
+  label: string;
+} {
+  const safeYm = parseYearMonth(yearMonth) ? yearMonth : getCurrentYearMonth();
+  const { year, month } = parseYearMonth(safeYm)!;
+  const mm = String(month).padStart(2, '0');
+  const lastDay = String(getDaysInCalendarMonth(year, month)).padStart(2, '0');
+  const from = `${year}-${mm}-01`;
+  const fullMonthEnd = `${year}-${mm}-${lastDay}`;
+  const todayIso = getTodayIsoDate();
+  const isPartialPeriod = fullMonthEnd >= todayIso;
+  const to = isPartialPeriod && from <= todayIso ? todayIso : fullMonthEnd;
+  return {
+    yearMonth: safeYm,
+    from,
+    to,
+    fullMonthEnd,
+    isPartialPeriod,
+    label: formatYearMonthLabel(safeYm),
+  };
+}
+
+export function getCalendarWeekBounds(weekStartIso: string): {
+  weekStart: string;
+  from: string;
+  to: string;
+  isPartialPeriod: boolean;
+  label: string;
+} {
+  const monday = getMondayOfIsoWeek(weekStartIso);
+  const sunday = shiftIsoDate(monday, 6);
+  const todayIso = getTodayIsoDate();
+  const isPartialPeriod = sunday >= todayIso;
+  const to = isPartialPeriod && monday <= todayIso ? todayIso : sunday;
+  const startYear = monday.slice(0, 4);
+  const endYear = to.slice(0, 4);
+  const label =
+    startYear === endYear
+      ? `${formatShortIsoDate(monday)} – ${formatShortIsoDate(to)}, ${endYear}`
+      : `${formatShortIsoDate(monday)}, ${startYear} – ${formatShortIsoDate(to)}, ${endYear}`;
+  return {
+    weekStart: monday,
+    from: monday,
+    to,
+    isPartialPeriod,
+    label,
+  };
+}
+
 export function computeDateRange(
   range: string,
   customFrom: string,
-  customTo: string
+  customTo: string,
+  reportMonth?: string,
+  reportWeek?: string
 ): { from?: string; to?: string; isPartialPeriod?: boolean; label?: string } {
-  const today = new Date();
-  const end = formatLocalDate(today);
+  const todayIso = getTodayIsoDate();
+  const todayParsed = parseIsoDate(todayIso)!;
+  const today = new Date(todayParsed.year, todayParsed.month - 1, todayParsed.day);
+  const end = todayIso;
   const start = new Date(today);
+  if (range === 'specific_month') {
+    const bounds = getCalendarMonthBounds(reportMonth || getCurrentYearMonth());
+    return {
+      from: bounds.from,
+      to: bounds.to,
+      isPartialPeriod: bounds.isPartialPeriod,
+      label: bounds.isPartialPeriod ? `${bounds.label} (Month-to-date)` : bounds.label,
+    };
+  }
+  if (range === 'this_month') {
+    const bounds = getCalendarMonthBounds(getCurrentYearMonth());
+    return {
+      from: bounds.from,
+      to: bounds.to,
+      isPartialPeriod: true,
+      label: `${bounds.label} (Month-to-date)`,
+    };
+  }
+  if (range === 'last_month') {
+    const bounds = getCalendarMonthBounds(shiftYearMonth(getCurrentYearMonth(), -1));
+    return {
+      from: bounds.from,
+      to: bounds.to,
+      isPartialPeriod: false,
+      label: bounds.label,
+    };
+  }
+  if (range === 'specific_week') {
+    const bounds = getCalendarWeekBounds(reportWeek || getMondayOfIsoWeek(todayIso));
+    return {
+      from: bounds.from,
+      to: bounds.to,
+      isPartialPeriod: bounds.isPartialPeriod,
+      label: `Week of ${bounds.label}`,
+    };
+  }
+  if (range === 'this_week') {
+    const bounds = getCalendarWeekBounds(getMondayOfIsoWeek(todayIso));
+    return {
+      from: bounds.from,
+      to: bounds.to,
+      isPartialPeriod: true,
+      label: `This Week (${bounds.label})`,
+    };
+  }
+  if (range === 'last_week') {
+    const bounds = getCalendarWeekBounds(shiftIsoDate(getMondayOfIsoWeek(todayIso), -7));
+    return {
+      from: bounds.from,
+      to: bounds.to,
+      isPartialPeriod: false,
+      label: `Last Week (${bounds.label})`,
+    };
+  }
   if (range === 'week' || range === '7d') {
     start.setDate(today.getDate() - 6);
     return { from: formatLocalDate(start), to: end, isPartialPeriod: true, label: 'Current 7-day rolling window' };
@@ -675,8 +922,7 @@ export function computeDateRange(
     };
   }
   if (range === 'custom') {
-    const todayStr = formatLocalDate(today);
-    const isPartial = Boolean(customTo && customTo >= todayStr);
+    const isPartial = Boolean(customTo && customTo >= todayIso);
     return {
       ...(customFrom ? { from: customFrom } : {}),
       ...(customTo ? { to: customTo } : {}),

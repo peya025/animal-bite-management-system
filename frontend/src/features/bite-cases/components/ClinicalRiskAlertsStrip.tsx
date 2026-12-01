@@ -1,11 +1,6 @@
+import type { ReactNode } from 'react';
 import { useNavigate } from 'react-router-dom';
-import {
-  Box,
-  Button,
-  Chip,
-  Paper,
-  Typography,
-} from '@mui/material';
+import { Box, Button, Chip, Typography } from '@mui/material';
 import {
   CheckCircleOutlined,
   ChevronRightOutlined,
@@ -34,6 +29,18 @@ interface ClinicalRiskAlertsStripProps {
   onNotify: (msg: string) => void;
 }
 
+type TriageAlertItem = {
+  key: string;
+  severity: 'critical' | 'warning';
+  icon: ReactNode;
+  title: string;
+  count: number;
+  unit: string;
+  detail: string;
+  actionLabel: string;
+  onClick: () => void;
+};
+
 export function ClinicalRiskAlertsStrip({
   alerts,
   onDrillDownFilter,
@@ -56,27 +63,19 @@ export function ClinicalRiskAlertsStrip({
   const unknownLocPct = alerts.data_completeness.unknown_location_pct;
   const vialReadiness = alerts.vial_readiness;
 
-  const triageCards: Array<{
-    key: string;
-    severity: 'critical' | 'warning';
-    icon: React.ReactNode;
-    title: string;
-    count: number;
-    detail: string;
-    actionLabel: string;
-    onClick: () => void;
-  }> = [];
+  const triageCards: TriageAlertItem[] = [];
 
   if (rigTotal > 0) {
     triageCards.push({
       key: 'rig_pending',
       severity: 'critical',
-      icon: <HealthAndSafetyOutlined aria-hidden="true" sx={{ fontSize: 18, color: '#dc2626' }} />,
-      title: 'RIG Pending (Category III / Indicated)',
+      icon: <HealthAndSafetyOutlined aria-hidden="true" sx={{ fontSize: 17 }} />,
+      title: 'RIG Pending (Category III)',
       count: rigTotal,
+      unit: rigTotal === 1 ? 'case' : 'cases',
       detail:
         rigUrgent > 0
-          ? `${rigUrgent} within critical 48-hour window · no verified RIG recorded`
+          ? `${rigUrgent} within critical 48h window · no verified RIG recorded`
           : 'No verified ERIG/HRIG administration recorded yet',
       actionLabel: 'Review RIG cases',
       onClick: () => onDrillDownFilter({ status: 'rig_pending' }),
@@ -87,14 +86,10 @@ export function ClinicalRiskAlertsStrip({
     triageCards.push({
       key: 'overdue_pep',
       severity: overdueCritical > 0 ? 'critical' : 'warning',
-      icon: (
-        <EventBusyOutlined
-          aria-hidden="true"
-          sx={{ fontSize: 18, color: overdueCritical > 0 ? '#dc2626' : '#d97706' }}
-        />
-      ),
+      icon: <EventBusyOutlined aria-hidden="true" sx={{ fontSize: 17 }} />,
       title: 'Overdue PEP Follow-Ups',
       count: overdueTotal,
+      unit: overdueTotal === 1 ? 'episode' : 'episodes',
       detail:
         overdueCritical > 0
           ? `${overdueCritical} overdue ≥ 3 days · ${alerts.overdue_pep.outstanding_dose_slots} missed dose slot(s)`
@@ -108,17 +103,13 @@ export function ClinicalRiskAlertsStrip({
     triageCards.push({
       key: 'high_risk_animals',
       severity: animalDied > 0 ? 'critical' : 'warning',
-      icon: (
-        <PetsOutlined
-          aria-hidden="true"
-          sx={{ fontSize: 18, color: animalDied > 0 ? '#dc2626' : '#d97706' }}
-        />
-      ),
+      icon: <PetsOutlined aria-hidden="true" sx={{ fontSize: 17 }} />,
       title: animalDied > 0 ? 'Biting Animal Died / Sick' : 'Biting Animal Reported Sick',
       count: animalTotal,
+      unit: animalTotal === 1 ? 'episode' : 'episodes',
       detail:
         animalDied > 0 && animalSick > 0
-          ? `${animalDied} dead/died · ${animalSick} sick — verify full PEP & RIG`
+          ? `${animalDied} dead · ${animalSick} sick — verify full PEP & RIG`
           : animalDied > 0
             ? `${animalDied} dead/died — verify mandatory full PEP & RIG`
             : `${animalSick} sick — monitor and verify PEP adherence`,
@@ -129,21 +120,29 @@ export function ClinicalRiskAlertsStrip({
 
   if (vialReadiness && vialReadiness.status !== 'ok') {
     const isShortfall = vialReadiness.status === 'shortfall';
+    const isRigShortfall = vialReadiness.rig_status === 'shortfall';
+    const displayCount = isRigShortfall ? vialReadiness.usable_rig_vials : vialReadiness.usable_arv_vials;
+    const displayUnit = isRigShortfall
+      ? displayCount === 1
+        ? 'RIG vial'
+        : 'RIG vials'
+      : displayCount === 1
+        ? 'ARV vial'
+        : 'ARV vials';
+
     triageCards.push({
       key: 'vial_readiness',
       severity: isShortfall ? 'critical' : 'warning',
-      icon: (
-        <VaccinesOutlined
-          aria-hidden="true"
-          sx={{ fontSize: 18, color: isShortfall ? '#dc2626' : '#d97706' }}
-        />
-      ),
-      title: isShortfall
-        ? '7-Day Follow-Up Vial Shortfall'
-        : vialReadiness.status === 'tight'
-          ? '7-Day Follow-Up Stock Tight'
-          : 'ARV Batch Expiry Watch',
-      count: vialReadiness.usable_arv_vials,
+      icon: <VaccinesOutlined aria-hidden="true" sx={{ fontSize: 17 }} />,
+      title: isRigShortfall
+        ? 'RIG Vial Shortfall'
+        : isShortfall
+          ? '7-Day ARV Vial Shortfall'
+          : vialReadiness.status === 'tight'
+            ? '7-Day Follow-Up Stock Tight'
+            : 'ARV Batch Expiry Watch',
+      count: displayCount,
+      unit: displayUnit,
       detail: vialReadiness.headline,
       actionLabel: 'Open supply forecast',
       onClick: () => navigate(`${ROUTES.INVENTORY.LIST}?tab=forecast`),
@@ -154,9 +153,10 @@ export function ClinicalRiskAlertsStrip({
     triageCards.push({
       key: 'unassessed_over_48h',
       severity: 'warning',
-      icon: <ScheduleOutlined aria-hidden="true" sx={{ fontSize: 18, color: '#d97706' }} />,
+      icon: <ScheduleOutlined aria-hidden="true" sx={{ fontSize: 17 }} />,
       title: 'Unassessed > 48 Hours (Form 1)',
       count: unassessedOver48h,
+      unit: unassessedOver48h === 1 ? 'case' : 'cases',
       detail: 'Registered >48h ago without finalized doctor assessment; verify RIG/PEP need',
       actionLabel: 'Review pending',
       onClick: () => onDrillDownFilter({ status: 'unassessed_over_48h' }),
@@ -167,29 +167,31 @@ export function ClinicalRiskAlertsStrip({
     triageCards.push({
       key: 'assessed_category_missing',
       severity: 'warning',
-      icon: <WarningAmberOutlined aria-hidden="true" sx={{ fontSize: 18, color: '#d97706' }} />,
+      icon: <WarningAmberOutlined aria-hidden="true" sx={{ fontSize: 17 }} />,
       title: 'Assessed Without WHO Category',
       count: catMissing,
+      unit: catMissing === 1 ? 'chart' : 'charts',
       detail: 'Finalized Form 2 chart missing Category I–III; required for DOH reporting & RIG check',
       actionLabel: 'Fix charts',
       onClick: () => onDrillDownFilter({ severity: 'assessed_category_missing' }),
     });
   }
 
+  const criticalAlerts = triageCards.filter((item) => item.severity === 'critical');
+  const warningAlerts = triageCards.filter((item) => item.severity === 'warning');
   const hasAnyAlert = triageCards.length > 0 || unknownLocWarn;
 
   if (!hasAnyAlert) {
     return (
-      <Paper
-        elevation={0}
+      <Box
         component="section"
         aria-label="Clinical risk alerts status"
         sx={{
-          border: '1px solid #a7f3d0',
+          border: '1px solid var(--bc-success-border)',
           borderRadius: '12px',
           px: 2,
-          py: 1.25,
-          bgcolor: '#ecfdf5',
+          py: 1.35,
+          bgcolor: 'var(--bc-success-bg)',
           display: 'flex',
           alignItems: 'center',
           justifyContent: 'space-between',
@@ -198,12 +200,12 @@ export function ClinicalRiskAlertsStrip({
         }}
       >
         <Box sx={{ display: 'flex', alignItems: 'center', gap: 1, flexWrap: 'wrap' }}>
-          <CheckCircleOutlined aria-hidden="true" sx={{ fontSize: 18, color: '#059669' }} />
-          <Typography sx={{ fontSize: 13, fontWeight: 700, color: '#065f46' }}>
+          <CheckCircleOutlined aria-hidden="true" sx={{ fontSize: 18, color: 'var(--bc-green-strong)' }} />
+          <Typography sx={{ fontSize: 13, fontWeight: 700, color: 'var(--bc-green-strong)' }}>
             All clinical safety checks clear
           </Typography>
-          <Typography sx={{ fontSize: 12.5, color: '#047857' }}>
-            No pending clinical care items in this summary. Review community reporting trends in Surveillance Insights.
+          <Typography sx={{ fontSize: 12.5, color: 'var(--bc-text-2)' }}>
+            No pending clinical care items in this summary.
             {vialReadiness
               ? ` Next 7d supply covered (${vialReadiness.usable_arv_vials} ARV vials for ${vialReadiness.next_7d_committed_followups} scheduled follow-ups).`
               : ''}
@@ -213,205 +215,236 @@ export function ClinicalRiskAlertsStrip({
           <Button
             size="small"
             variant="text"
-            endIcon={<ChevronRightOutlined sx={{ fontSize: 16 }} />}
+            endIcon={<ChevronRightOutlined aria-hidden="true" sx={{ fontSize: 16 }} />}
             onClick={() => navigate(`${ROUTES.INVENTORY.LIST}?tab=forecast`)}
             sx={{
               textTransform: 'none',
               fontSize: 12,
               fontWeight: 700,
-              color: '#065f46',
+              color: 'var(--bc-green-strong)',
               px: 1,
             }}
           >
             View 14d vial forecast
           </Button>
         )}
-      </Paper>
+      </Box>
     );
   }
 
+  // Tiering: Critical alerts occupy the primary card tier.
+  // Warning alerts render in compact secondary watch rows when critical alerts exist (preventing orphaned cards),
+  // or promote to the primary card tier when there are no critical alerts.
+  const primaryCards = criticalAlerts.length > 0 ? criticalAlerts : warningAlerts;
+  const secondaryWatchItems = criticalAlerts.length > 0 ? warningAlerts : [];
+  const totalWatchCount = secondaryWatchItems.length + (unknownLocWarn ? 1 : 0);
+
   return (
-    <>
-      <Paper
-        elevation={0}
-        component="section"
-        aria-label="Clinical risk alerts"
-        sx={{
-          border: alerts.has_critical_alerts ? '1px solid #fecaca' : '1px solid #fde68a',
-          borderRadius: '14px',
-          p: { xs: 1.75, md: 2 },
-          bgcolor: 'var(--bc-surface)',
-          display: 'flex',
-          flexDirection: 'column',
-          gap: 1.5,
-        }}
-      >
-        <Box sx={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 1 }}>
-          <Box sx={{ display: 'flex', alignItems: 'center', gap: 0.85 }}>
-            {alerts.has_critical_alerts ? (
-              <ErrorOutlineOutlined aria-hidden="true" sx={{ fontSize: 20, color: '#dc2626' }} />
+    <section aria-label="Clinical risk alerts and priority triage" className="bc-triage-shell">
+      {/* Clean Header Bar with Severity Breakdown */}
+      <div className="bc-triage-header">
+        <Box sx={{ display: 'flex', alignItems: 'center', gap: 1, flexWrap: 'wrap' }}>
+          <Box
+            aria-hidden="true"
+            sx={{
+              width: 28,
+              height: 28,
+              borderRadius: '8px',
+              display: 'inline-flex',
+              alignItems: 'center',
+              justifyContent: 'center',
+              bgcolor: criticalAlerts.length > 0 ? 'var(--bc-danger-bg-subtle)' : 'var(--bc-amber-bg)',
+              color: criticalAlerts.length > 0 ? 'var(--bc-red)' : 'var(--bc-amber-strong)',
+            }}
+          >
+            {criticalAlerts.length > 0 ? (
+              <ErrorOutlineOutlined sx={{ fontSize: 17 }} />
             ) : (
-              <WarningAmberOutlined aria-hidden="true" sx={{ fontSize: 20, color: '#d97706' }} />
+              <WarningAmberOutlined sx={{ fontSize: 17 }} />
             )}
-            <Typography component="h3" sx={{ fontSize: 14.5, fontWeight: 800, color: 'var(--bc-text)' }}>
-              Clinical Risk Alerts &amp; Priority Triage
-            </Typography>
+          </Box>
+
+          <Typography component="h3" sx={{ fontSize: 14.5, fontWeight: 800, color: 'var(--bc-text)' }}>
+            Clinical Risk Alerts &amp; Priority Triage
+          </Typography>
+
+          {criticalAlerts.length > 0 && (
             <Chip
               size="small"
-              label={alerts.has_critical_alerts ? 'Immediate review needed' : 'Attention recommended'}
+              label={`${criticalAlerts.length} Critical`}
               sx={{
                 height: 22,
                 fontSize: 11,
                 fontWeight: 700,
-                bgcolor: alerts.has_critical_alerts ? '#fef2f2' : '#fffbeb',
-                color: alerts.has_critical_alerts ? '#b91c1c' : '#b45309',
-                border: alerts.has_critical_alerts ? '1px solid #fecaca' : '1px solid #fde68a',
+                bgcolor: 'var(--bc-danger-bg-subtle)',
+                color: 'var(--bc-red)',
+                border: '1px solid var(--bc-danger-border)',
               }}
             />
-          </Box>
-          <Typography sx={{ fontSize: 12, color: 'var(--bc-text-secondary)' }}>
-            Select any alert to open the filtered patient list immediately.
-          </Typography>
+          )}
+
+          {(warningAlerts.length > 0 || unknownLocWarn) && (
+            <Chip
+              size="small"
+              label={`${warningAlerts.length + (unknownLocWarn ? 1 : 0)} Watch`}
+              sx={{
+                height: 22,
+                fontSize: 11,
+                fontWeight: 700,
+                bgcolor: 'var(--bc-amber-bg)',
+                color: 'var(--bc-amber-strong)',
+                border: '1px solid var(--bc-amber-border)',
+              }}
+            />
+          )}
         </Box>
 
-        {/* Triage Action Cards */}
-        {triageCards.length > 0 && (
-          <Box
-            sx={{
-              display: 'grid',
-              gridTemplateColumns: {
-                xs: '1fr',
-                sm: 'repeat(2, minmax(0, 1fr))',
-                lg: `repeat(${Math.min(triageCards.length, 4)}, minmax(0, 1fr))`,
-              },
-              gap: 1.25,
-            }}
-          >
-            {triageCards.map((card) => {
-              const isCritical = card.severity === 'critical';
-              return (
-                <Box
-                  key={card.key}
-                  component="button"
+        <Typography sx={{ fontSize: 12, color: 'var(--bc-text-secondary)' }}>
+          Select an alert to open affected cases immediately
+        </Typography>
+      </div>
+
+      {/* Tiered Triage Body */}
+      <div className="bc-triage-body">
+        {/* Tier 1: Primary Cards (Immediate Clinical Action or Promoted Warnings) */}
+        {primaryCards.length > 0 && (
+          <Box sx={{ display: 'flex', flexDirection: 'column', gap: 1 }}>
+            <div className="bc-triage-tier-label">
+              <span
+                className={`bc-triage-dot ${
+                  criticalAlerts.length > 0 ? 'bc-triage-dot--critical' : 'bc-triage-dot--warning'
+                }`}
+                aria-hidden="true"
+              />
+              <span>
+                {criticalAlerts.length > 0 ? 'Immediate Clinical Action' : 'Workflow Attention Needed'}
+              </span>
+            </div>
+
+            <div className="bc-triage-grid">
+              {primaryCards.map((card) => {
+                const isCritical = card.severity === 'critical';
+                return (
+                  <article key={card.key} className="bc-triage-card-wrap">
+                    <button
+                      type="button"
+                      onClick={card.onClick}
+                      className={`bc-triage-card ${
+                        isCritical ? 'bc-triage-card--critical' : 'bc-triage-card--warning'
+                      }`}
+                    >
+                      <div className="bc-triage-card-head">
+                        <div className="bc-triage-card-metric">
+                          <span
+                            className={`bc-triage-card-count ${
+                              isCritical ? 'bc-triage-card-count--critical' : 'bc-triage-card-count--warning'
+                            }`}
+                          >
+                            {card.count}
+                          </span>
+                          <span className="bc-triage-card-unit">{card.unit}</span>
+                        </div>
+                        <span
+                          className={`bc-triage-icon-badge ${
+                            isCritical ? 'bc-triage-icon-badge--critical' : 'bc-triage-icon-badge--warning'
+                          }`}
+                        >
+                          {card.icon}
+                        </span>
+                      </div>
+
+                      <div className="bc-triage-card-body">
+                        <h4 className="bc-triage-card-title">{card.title}</h4>
+                        <p className="bc-triage-card-detail">{card.detail}</p>
+                      </div>
+
+                      <div className="bc-triage-card-footer">
+                        <span className="bc-triage-card-cta">
+                          <span>{card.actionLabel}</span>
+                          <ChevronRightOutlined aria-hidden="true" sx={{ fontSize: 15 }} />
+                        </span>
+                      </div>
+                    </button>
+                  </article>
+                );
+              })}
+            </div>
+          </Box>
+        )}
+
+        {/* Tier 2: Secondary Workflow Watch & Data Completeness (Compact Full-Width Rows) */}
+        {totalWatchCount > 0 && (
+          <Box sx={{ display: 'flex', flexDirection: 'column', gap: 1 }}>
+            <div className="bc-triage-tier-label">
+              <span className="bc-triage-dot bc-triage-dot--warning" aria-hidden="true" />
+              <span>Workflow &amp; Data Watch</span>
+            </div>
+
+            <div className="bc-triage-watch-list">
+              {secondaryWatchItems.map((item) => (
+                <button
+                  key={item.key}
                   type="button"
-                  onClick={card.onClick}
-                  sx={{
-                    p: 1.5,
-                    borderRadius: '10px',
-                    border: isCritical ? '1px solid #fecaca' : '1px solid #fde68a',
-                    borderLeft: `4px solid ${isCritical ? '#dc2626' : '#d97706'}`,
-                    bgcolor: isCritical ? '#fef2f2' : '#fffbeb',
-                    textAlign: 'left',
-                    font: 'inherit',
-                    cursor: 'pointer',
-                    display: 'flex',
-                    flexDirection: 'column',
-                    justifyContent: 'space-between',
-                    gap: 0.75,
-                    transition: 'transform 0.15s ease, box-shadow 0.15s ease',
-                    '&:hover': {
-                      transform: 'translateY(-1px)',
-                      boxShadow: '0 4px 12px rgba(15, 23, 42, 0.08)',
-                    },
-                    '&:focus-visible': {
-                      outline: `2px solid ${isCritical ? '#b91c1c' : '#b45309'}`,
-                      outlineOffset: '2px',
-                    },
-                  }}
+                  onClick={item.onClick}
+                  className="bc-triage-watch-row"
                 >
-                  <Box sx={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: 1 }}>
-                    <Box sx={{ display: 'flex', alignItems: 'center', gap: 0.65, minWidth: 0 }}>
-                      {card.icon}
-                      <Typography
-                        sx={{
-                          fontSize: 12.5,
-                          fontWeight: 800,
-                          color: isCritical ? '#991b1b' : '#92400e',
-                          lineHeight: 1.25,
-                        }}
-                      >
-                        {card.title}
+                  <div className="bc-triage-watch-left">
+                    <span className="bc-triage-icon-badge bc-triage-icon-badge--warning">{item.icon}</span>
+                    <Box sx={{ minWidth: 0 }}>
+                      <Typography sx={{ fontSize: 13, fontWeight: 700, color: 'var(--bc-text)', lineHeight: 1.25 }}>
+                        {item.title}
+                      </Typography>
+                      <Typography sx={{ fontSize: 12, color: 'var(--bc-text-secondary)', lineHeight: 1.35 }}>
+                        {item.detail}
                       </Typography>
                     </Box>
-                    <Typography
-                      sx={{
-                        fontSize: 20,
-                        fontWeight: 900,
-                        color: isCritical ? '#b91c1c' : '#b45309',
-                        lineHeight: 1,
-                        flexShrink: 0,
-                      }}
-                    >
-                      {card.count}
-                    </Typography>
-                  </Box>
+                  </div>
+                  <div className="bc-triage-watch-right">
+                    <span className="bc-triage-watch-count">
+                      {item.count} {item.unit}
+                    </span>
+                    <span className="bc-triage-watch-cta">
+                      <span>{item.actionLabel}</span>
+                      <ChevronRightOutlined aria-hidden="true" sx={{ fontSize: 15 }} />
+                    </span>
+                  </div>
+                </button>
+              ))}
 
-                  <Typography sx={{ fontSize: 11.5, color: 'var(--bc-text-2)', lineHeight: 1.4 }}>
-                    {card.detail}
-                  </Typography>
-
-                  <Box
-                    sx={{
-                      display: 'inline-flex',
-                      alignItems: 'center',
-                      gap: 0.25,
-                      fontSize: 12,
-                      fontWeight: 700,
-                      color: isCritical ? '#b91c1c' : '#b45309',
-                      mt: 'auto',
-                    }}
-                  >
-                    <span>{card.actionLabel}</span>
-                    <ChevronRightOutlined aria-hidden="true" sx={{ fontSize: 16 }} />
-                  </Box>
-                </Box>
-              );
-            })}
+              {unknownLocWarn && (
+                <button
+                  type="button"
+                  onClick={() => onDrillDownFilter({ search: 'not recorded' })}
+                  className="bc-triage-watch-row"
+                >
+                  <div className="bc-triage-watch-left">
+                    <span className="bc-triage-icon-badge bc-triage-icon-badge--warning">
+                      <LocationOffOutlined aria-hidden="true" sx={{ fontSize: 17 }} />
+                    </span>
+                    <Box sx={{ minWidth: 0 }}>
+                      <Typography sx={{ fontSize: 13, fontWeight: 700, color: 'var(--bc-text)', lineHeight: 1.25 }}>
+                        Missing Exposure Location (Data Completeness)
+                      </Typography>
+                      <Typography sx={{ fontSize: 12, color: 'var(--bc-text-secondary)', lineHeight: 1.35 }}>
+                        {unknownLocCount} episode{unknownLocCount === 1 ? '' : 's'} ({unknownLocPct}%) have no place of incident recorded and are excluded from barangay surge alerts.
+                      </Typography>
+                    </Box>
+                  </div>
+                  <div className="bc-triage-watch-right">
+                    <span className="bc-triage-watch-count">
+                      {unknownLocCount} unmapped ({unknownLocPct}%)
+                    </span>
+                    <span className="bc-triage-watch-cta">
+                      <span>Review records</span>
+                      <ChevronRightOutlined aria-hidden="true" sx={{ fontSize: 15 }} />
+                    </span>
+                  </div>
+                </button>
+              )}
+            </div>
           </Box>
         )}
-
-        {/* Quiet Data Completeness Safeguard for Unknown Exposure Locations */}
-        {unknownLocWarn && (
-          <Box
-            sx={{
-              px: 1.5,
-              py: 1,
-              borderRadius: '8px',
-              bgcolor: '#fffbeb',
-              border: '1px solid #fde68a',
-              display: 'flex',
-              alignItems: 'center',
-              justifyContent: 'space-between',
-              flexWrap: 'wrap',
-              gap: 1,
-            }}
-          >
-            <Box sx={{ display: 'flex', alignItems: 'center', gap: 0.85 }}>
-              <LocationOffOutlined aria-hidden="true" sx={{ fontSize: 17, color: '#b45309', flexShrink: 0 }} />
-              <Typography sx={{ fontSize: 12.5, color: '#92400e' }}>
-                <strong>Data completeness notice:</strong> {unknownLocCount} episode{unknownLocCount === 1 ? '' : 's'} ({unknownLocPct}%) have no place of incident recorded and are excluded from barangay surge alerts.
-              </Typography>
-            </Box>
-            <Button
-              size="small"
-              variant="text"
-              onClick={() => onDrillDownFilter({ search: 'not recorded' })}
-              sx={{
-                textTransform: 'none',
-                fontSize: 12,
-                fontWeight: 700,
-                color: '#92400e',
-                p: 0,
-                minWidth: 'auto',
-              }}
-            >
-              Review records
-            </Button>
-          </Box>
-        )}
-      </Paper>
-
-
-    </>
+      </div>
+    </section>
   );
 }

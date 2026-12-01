@@ -1741,10 +1741,18 @@ class BiteCaseService
             ->where('patient_id', $patientId)
             ->with([
                 'treatmentRecords' => function ($q) {
-                    $q->orderByRaw('CASE WHEN dose_number IS NULL THEN 0 ELSE 1 END')
+                    $q->with(['administeredBy:id,name'])
+                        ->orderByRaw('CASE WHEN dose_number IS NULL THEN 0 ELSE 1 END')
                         ->orderBy('consultation_date')
                         ->orderBy('dose_number')
-                        ->orderBy('scheduled_date');
+                        ->orderBy('scheduled_date')
+                        ->orderBy('created_at')
+                        ->orderBy('treatment_id');
+                },
+                'appointments' => function ($q) {
+                    $q->select(['appointment_id', 'bite_id', 'dose_number', 'appointment_date', 'status', 'notes'])
+                        ->orderBy('dose_number')
+                        ->orderBy('appointment_date');
                 },
                 'treatmentPlan:treatment_plan_id,bite_id,plan_type,status,ordered_dose_days,doctor_decision_notes,decided_at',
                 'externalProofReviewer:id,name,role',

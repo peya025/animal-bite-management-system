@@ -53,6 +53,7 @@ export function useGeneralTreatmentForm({
   readOnly = false,
   inline = false,
   hideConsultationType,
+  historicalTreatmentId = null,
 }: GeneralTreatmentFormProps) {
   const { isFieldVisible, isFieldRequired, isSectionEnabled } = useClinicModuleConfig();
   const userRole = getCurrentUserRole();
@@ -72,7 +73,9 @@ export function useGeneralTreatmentForm({
     entry?.bite_incident?.bite_id ??
     entry?.biteIncident?.bite_id ??
     null;
-  const sessionKey = open && patientId ? `${patientId}-${biteId ?? 'active'}` : null;
+  const sessionKey = open && patientId
+    ? `${patientId}-${biteId ?? 'active'}-${historicalTreatmentId ?? 'latest'}`
+    : null;
   const loadedSessionKeyRef = useRef<string | null>(null);
 
   const draftKey =
@@ -300,17 +303,35 @@ export function useGeneralTreatmentForm({
     fetchPatientTreatmentRecord(pid, fetchBiteId)
       .then((data) => {
         const category = data?.exposure_category ?? data?.active_bite_incident?.exposure_category ?? '';
-        const record = data?.latest_treatment ? { ...data.latest_treatment, exposure_category: category } : null;
         const prevConsults = Array.isArray(data?.previous_consultations) ? data.previous_consultations : [];
-        const isReassessment = Boolean(data?.is_pending_treatment_reassessment);
+        const incidentRecords = Array.isArray(initialIncident?.treatment_records)
+          ? initialIncident.treatment_records
+          : Array.isArray(initialIncident?.treatmentRecords)
+            ? initialIncident.treatmentRecords
+            : [];
+
+        const matchedHistorical =
+          readOnly && historicalTreatmentId
+            ? [...prevConsults, data?.latest_treatment, ...incidentRecords].find(
+                (r: any) => r && Number(r.treatment_id) === Number(historicalTreatmentId),
+              ) || null
+            : null;
+
+        const targetRecord = matchedHistorical || data?.latest_treatment || null;
+        const targetOrders = targetRecord?.prophylaxis_orders && typeof targetRecord.prophylaxis_orders === 'object'
+          ? targetRecord.prophylaxis_orders
+          : {};
+        const effectiveRecordCategory = targetOrders.consultation_exposure_category || category;
+        const record = targetRecord ? { ...targetRecord, exposure_category: effectiveRecordCategory } : null;
+        const isReassessment = matchedHistorical ? false : Boolean(data?.is_pending_treatment_reassessment);
         setPreviousConsultations(prevConsults);
         setIsPendingTreatmentReassessment(isReassessment);
         setPendingTreatmentSummary(data?.pending_treatment_summary || null);
 
         setFormData(prev => ({
           ...prev,
-          exposure_category: category,
-          ...(category === 'I' ? { prescribed_vaccine_type: '', medication_treatment: 'No PEP vaccine prescribed' } : {}),
+          exposure_category: effectiveRecordCategory,
+          ...(effectiveRecordCategory === 'I' ? { prescribed_vaccine_type: '', medication_treatment: 'No PEP vaccine prescribed' } : {}),
         }));
         const isVaccinated = Boolean(data?.has_administered_vaccine);
         const isReturning = Boolean(data?.is_returning_new_bite);

@@ -77,17 +77,17 @@ This plan documents the verified baseline, tracks remaining **Medium / Low** har
 ---
 
 ### Phase 4 — File Uploads, PHI Privacy & Dependency Audit *(Priority: Medium)*
-- [ ] **4.1 File Upload Hardening**
+- [x] **4.1 File Upload Hardening**
   - Audit staff e-signature uploads (`StaffSignatureService.php`) and referral photo uploads:
     - Enforce strict MIME type + extension allowlist (`image/png`, `image/jpeg`, `image/webp` — block `image/svg+xml` to prevent SVG XSS).
     - Enforce max file size limits (e.g., 2–5 MB).
     - Store sensitive files on private disk and serve only through authenticated, clinic-scoped controller routes.
 
-- [ ] **4.2 Dependency Vulnerability Scan**
+- [x] **4.2 Dependency Vulnerability Scan**
   - Run `composer audit` in `backend/` and `npm audit --omit=dev` in `frontend/`.
   - Upgrade or patch any High/Critical CVEs and document accepted Low/dev-only advisories.
 
-- [ ] **4.3 Sensitive Data Redaction in Logs & API Responses**
+- [x] **4.3 Sensitive Data Redaction in Logs & API Responses**
   - Confirm `password`, `remember_token`, and secret keys are hidden on models (`$hidden`) and never written into `audit_logs.old_values` / `new_values` or Laravel error logs.
 
 ---
@@ -97,9 +97,9 @@ This plan documents the verified baseline, tracks remaining **Medium / Low** har
 - [ ] Verify unique, high-entropy `APP_KEY` and rotated third-party API keys (Brevo, Semaphore/Twilio, Firebase/Google SSO).
 - [ ] Enforce HTTPS (`APP_URL=https://...`, `SESSION_SECURE_COOKIE=true`, HSTS header).
 - [ ] Confirm `FRONTEND_URL` in production `.env` matches only the live frontend domain (no `*` wildcards or `localhost` origins).
-- [ ] Configure Sanctum token expiration (`config/sanctum.php` `'expiration' => ...`) so leaked tokens cannot remain valid indefinitely.
+- [x] Configure Sanctum token expiration (`config/sanctum.php` `'expiration' => ...`) so leaked tokens cannot remain valid indefinitely.
 - [ ] Verify automated daily database backups and test restore procedure.
-- [ ] Confirm `backend/.env`, storage keys, and Firebase service account JSON files are excluded from git (`git status` / `.gitignore`).
+- [x] Confirm `backend/.env`, storage keys, and Firebase service account JSON files are excluded from git (`git status` / `.gitignore`).
 
 ---
 

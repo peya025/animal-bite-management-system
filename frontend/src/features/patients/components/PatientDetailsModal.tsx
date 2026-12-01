@@ -27,7 +27,7 @@ import { validateTemperatureValue } from '../../../shared/utils/temperature';
 import ConfirmationDialog, { SuccessModal } from '../../../components/feedback/ConfirmationDialog';
 import PatientEditModal from './PatientEditModal';
 import TagoloanTreatmentCardModal from '../../vaccinations/components/TagoloanTreatmentCardModal';
-import PatientHistoryInlineView from './PatientHistoryInlineView';
+import EpisodeHistoryFolderTree, { type HistoricalOpenMeta } from '../../queue/components/EpisodeHistoryFolderTree';
 import api from '../../../shared/services/api';
 import { isValidFourDigitYearDate, sanitizeDateInput } from '../../../shared/utils/date';
 import { useAuth } from '../../../shared/contexts/AuthContext';
@@ -452,7 +452,7 @@ export default function PatientDetailsModal({
 
   const [printing, setPrinting] = useState(false);
   const [activeTab, setActiveTab] = useState('history');
-  const [cardData, setCardData] = useState<any>(null);
+  const [selectedForm2Meta, setSelectedForm2Meta] = useState<HistoricalOpenMeta | null>(null);
   const [fullPatient, setFullPatient] = useState<any>(null);
   const [loadingDetails, setLoadingDetails] = useState(false);
   const [episodes, setEpisodes] = useState<any[]>([]);
@@ -795,27 +795,11 @@ export default function PatientDetailsModal({
 
   useEffect(() => {
     if (!open || !patient) {
-      setCardData(null);
-      return;
-    }
-    const patientId = (patient as any).patient_id || (patient as any).id;
-    if (!patientId) return;
-    const url = selectedEpisodeId
-      ? `/tagoloan-treatment-cards/patient/${patientId}?bite_id=${selectedEpisodeId}`
-      : `/tagoloan-treatment-cards/patient/${patientId}`;
-    api.get(url).then((res) => {
-      if (res?.data) {
-        setCardData(res.data);
-      }
-    }).catch(() => {});
-  }, [open, patient, selectedEpisodeId]);
-
-  useEffect(() => {
-    if (!open || !patient) {
       setFullPatient(null);
       setEpisodes([]);
       setHistorySummary(null);
       setSelectedEpisodeId(null);
+      setSelectedForm2Meta(null);
       setActiveTab('history');
       setNewExposureOpen(false);
       setShowConfirmModal(false);
@@ -1000,13 +984,25 @@ export default function PatientDetailsModal({
     switch (activeTab) {
       case 'history':
         return (
-          <PatientHistoryInlineView
-            patient={p}
-            cardData={cardData}
-            loading={loadingDetails}
-            onOpenTab={(tabKey) => setActiveTab(tabKey)}
-            onOpenTreatmentCard={(assessmentId?: number) => { setSelectedTreatmentIdForCard(assessmentId || null); setShowTreatmentCardModal(true); }}
-          />
+          <Box sx={{ p: 3 }}>
+            <EpisodeHistoryFolderTree
+              patientId={p.patient_id || p.id}
+              currentBiteId={selectedEpisodeId || episodes[0]?.bite_id}
+              initialEpisodes={episodes}
+              title="Patient Treatment History"
+              subtitle="Organized by episode folder → doctor consultations (Form 2) → linked treatment history (Form 3). Print a treatment card for any episode."
+              onPrintCard={(episode) => {
+                setSelectedEpisodeId(episode.bite_id);
+                setSelectedTreatmentIdForCard(null);
+                setShowTreatmentCardModal(true);
+              }}
+              onOpenEpisode={(episode, form, meta) => {
+                setSelectedEpisodeId(episode.bite_id);
+                setSelectedForm2Meta(form === 'form2' ? (meta ?? null) : null);
+                setActiveTab(form);
+              }}
+            />
+          </Box>
         );
       case 'form1':
         return (
@@ -1024,7 +1020,29 @@ export default function PatientDetailsModal({
       case 'form2':
         return (
           <Box sx={{ p: 3 }}>
-            <ReadOnlyBanner />
+            {selectedForm2Meta?.consultationLabel ? (
+              <Box sx={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 1.5, mb: 2, px: 2, py: 1.25, border: '1px solid #fde68a', borderRadius: 2, bgcolor: '#fffbeb', flexWrap: 'wrap' }}>
+                <Box>
+                  <Typography sx={{ fontSize: 12.5, fontWeight: 700, color: '#92400e' }}>
+                    Viewing Episode #{currentEp?.episode_number || '—'} · {selectedForm2Meta.consultationLabel}
+                    {selectedForm2Meta.consultationDate ? ` (${selectedForm2Meta.consultationDate})` : ''}
+                  </Typography>
+                  <Typography sx={{ mt: 0.2, fontSize: 11.5, color: '#a16207' }}>
+                    Read-only historical consultation record.
+                  </Typography>
+                </Box>
+                <Button
+                  size="small"
+                  variant="outlined"
+                  onClick={() => setActiveTab('history')}
+                  sx={{ textTransform: 'none', fontWeight: 700, whiteSpace: 'nowrap' }}
+                >
+                  Back to Patient History
+                </Button>
+              </Box>
+            ) : (
+              <ReadOnlyBanner />
+            )}
             <GeneralTreatmentForm
               open={true}
               entry={fakeEntry as any}
@@ -1032,6 +1050,7 @@ export default function PatientDetailsModal({
               onSave={() => {}}
               readOnly={true}
               inline={true}
+              historicalTreatmentId={selectedForm2Meta?.treatmentId ?? null}
             />
           </Box>
         );
@@ -1095,9 +1114,15 @@ export default function PatientDetailsModal({
         <Icon name="patients" size={20} color="var(--text-m, #d1d5db)" />
       </DialogTitle>
 
-      <TabBar active={activeTab} onSelect={setActiveTab} />
+      <TabBar
+        active={activeTab}
+        onSelect={(key) => {
+          if (key !== 'form2') setSelectedForm2Meta(null);
+          setActiveTab(key);
+        }}
+      />
 
-      {episodes.length > 1 && (
+      {episodes.length > 1 && activeTab !== 'history' && (
         <Box sx={{ px: 3, py: 1.25, bgcolor: 'var(--card-bg, #f8fafc)', borderBottom: '1px solid var(--border-glow, #e2e8f0)', display: 'flex', alignItems: 'center', gap: 1.5, flexWrap: 'wrap' }}>
           <Typography sx={{ fontSize: 11.5, fontWeight: 700, color: 'var(--text-m, #475569)', textTransform: 'uppercase', letterSpacing: '0.4px' }}>
             Episodes / Incidents:
@@ -1108,7 +1133,10 @@ export default function PatientDetailsModal({
               <Chip
                 key={ep.bite_id}
                 label={`Episode #${ep.episode_number} (${ep.episode_type === 'pending_assessment' ? 'Awaiting Doctor Assessment' : ep.episode_type === 're_exposure' ? 'Doctor-Ordered Re-Exposure Plan' : 'Primary PEP'} • ${ep.status})`}
-                onClick={() => setSelectedEpisodeId(ep.bite_id)}
+                onClick={() => {
+                  setSelectedEpisodeId(ep.bite_id);
+                  setSelectedForm2Meta(null);
+                }}
                 color={isSelected ? 'success' : 'default'}
                 variant={isSelected ? 'filled' : 'outlined'}
                 size="small"

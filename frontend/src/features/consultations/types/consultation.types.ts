@@ -143,6 +143,7 @@ export interface GeneralTreatmentFormProps {
   readOnly?: boolean;
   inline?: boolean;
   hideConsultationType?: boolean;
+  historicalTreatmentId?: number | null;
 }
 
 export interface TreatmentRecordPayload {

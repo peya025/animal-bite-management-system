@@ -389,22 +389,21 @@ export default function GeneralTreatmentForm(props: GeneralTreatmentFormProps) {
                   },
                   {
                     value: 'discontinue' as const,
-                    title: 'Discontinue Previous Orders',
-                    desc: 'Cancel pending orders (e.g. animal remained healthy, exposure reclassified).',
+                    title: 'Discontinue / No Injection Required',
+                    desc: 'Cancel pending orders and close without injection (e.g. animal remained healthy, exposure reclassified, or no injection needed).',
                   },
-                  {
-                    value: 'no_injection_required' as const,
-                    title: 'No Injection Required',
-                    desc: 'Clinical evaluation confirms patient requires no injections today.',
-                  },
-                ].map((opt) => (
+                ].map((opt) => {
+                  const isSelected =
+                    formData.reassessment_decision === opt.value ||
+                    (opt.value === 'discontinue' && formData.reassessment_decision === 'no_injection_required');
+                  return (
                   <label
                     key={opt.value}
                     style={{
-                      border: formData.reassessment_decision === opt.value ? '2px solid #d97706' : '1px solid #cbd5e1',
+                      border: isSelected ? '2px solid #d97706' : '1px solid #cbd5e1',
                       borderRadius: 8,
                       padding: 10,
-                      backgroundColor: formData.reassessment_decision === opt.value ? '#fef3c7' : '#ffffff',
+                      backgroundColor: isSelected ? '#fef3c7' : '#ffffff',
                       cursor: isFormDisabled ? 'not-allowed' : 'pointer',
                       display: 'flex',
                       flexDirection: 'column',
@@ -416,7 +415,7 @@ export default function GeneralTreatmentForm(props: GeneralTreatmentFormProps) {
                         type="radio"
                         name="reassessment_decision"
                         value={opt.value}
-                        checked={formData.reassessment_decision === opt.value}
+                        checked={isSelected}
                         onChange={() => handleReassessmentDecisionChange(opt.value)}
                         disabled={isFormDisabled}
                         style={{ accentColor: '#d97706' }}
@@ -425,7 +424,8 @@ export default function GeneralTreatmentForm(props: GeneralTreatmentFormProps) {
                     </div>
                     <span style={{ fontSize: 11.5, color: '#64748b', paddingLeft: 22 }}>{opt.desc}</span>
                   </label>
-                ))}
+                  );
+                })}
               </div>
             </FormField>
 

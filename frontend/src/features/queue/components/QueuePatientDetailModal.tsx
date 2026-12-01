@@ -48,6 +48,7 @@ import ConfirmationDialog from '../../../components/feedback/ConfirmationDialog'
 import { CompleteDialog } from './CompleteDialog';
 import { getMembershipByType, getPatientMemberships } from '../../patients/utils/memberships';
 import StockLevelIndicator from '../../inventory/components/StockLevelIndicator/StockLevelIndicator';
+import EpisodeHistoryFolderTree, { type EpisodeSummary, type HistoricalOpenMeta } from './EpisodeHistoryFolderTree';
 
 export interface QueuePatientDetailModalProps {
   open: boolean;
@@ -583,123 +584,6 @@ export function PatientConsultationHistoryTab({ patientId }: { patientId?: numbe
   );
 }
 
-type EpisodeSummary = {
-  bite_id: number;
-  transferred_to_facility?: string;
-  transfer_reason?: string;
-  transferred_at?: string;
-  case_number?: string;
-  exposure_category?: string;
-  severity?: string;
-  exposure_type?: string;
-  diagnosis?: string;
-  episode_number?: number;
-  episode_type?: string;
-  bite_date?: string;
-  status?: string;
-  treatment_plan?: { plan_type?: string; status?: string } | null;
-  treatmentPlan?: { plan_type?: string; status?: string } | null;
-  treatment_records?: any[];
-  treatmentRecords?: any[];
-};
-
-function episodeLabel(episode: EpisodeSummary) {
-  if (episode.episode_type === 're_exposure') return 'Re-exposure';
-  if (episode.episode_type === 'pending_assessment') return 'Awaiting assessment';
-  return 'Primary exposure';
-}
-
-function EpisodeHistoryTab({
-  patientId,
-  currentBiteId,
-  onOpenEpisode,
-}: {
-  patientId?: number;
-  currentBiteId?: number | null;
-  onOpenEpisode: (episode: EpisodeSummary, form: 'form2' | 'form3') => void;
-}) {
-  const [loading, setLoading] = useState(false);
-  const [reprintEpisode, setReprintEpisode] = useState<EpisodeSummary | null>(null);
-  const [episodes, setEpisodes] = useState<EpisodeSummary[]>([]);
-
-  useEffect(() => {
-    if (!patientId) return;
-    setLoading(true);
-    api.get(`/cases/patient/${patientId}/episodes`)
-      .then((response) => setEpisodes(response.data?.episodes || []))
-      .catch((err) => console.error('Failed to load episode history:', err))
-      .finally(() => setLoading(false));
-  }, [patientId]);
-
-  if (loading) {
-    return <Box sx={{ textAlign: 'center', py: 6 }}><CircularProgress size={28} /><Typography sx={{ mt: 1, fontSize: 13, color: '#6b7280' }}>Loading episode history…</Typography></Box>;
-  }
-
-  if (!episodes.length) {
-    return <Box sx={{ textAlign: 'center', py: 6, color: '#6b7280' }}><HugeiconsIcon icon={Clock01Icon} size={36} strokeWidth={1.5} /><Typography sx={{ mt: 1, fontSize: 13, fontWeight: 500 }}>No previous episodes are on file.</Typography></Box>;
-  }
-
-  return (
-    <Box>
-      <Box sx={{ mb: 2.25 }}>
-        <Typography sx={{ fontSize: 15, fontWeight: 700, color: '#111827' }}>Episode history</Typography>
-        <Typography sx={{ mt: 0.35, fontSize: 12.5, color: '#64748b' }}>
-          Select an episode to review its original Form 2 or Form 3 layout. Historical records are read-only.
-        </Typography>
-      </Box>
-      <Stack spacing={1.25}>
-        {episodes.map((episode) => {
-          const isCurrent = Number(episode.bite_id) === Number(currentBiteId);
-          const records = episode.treatment_records || episode.treatmentRecords || [];
-          const completedDoses = records.filter((record: any) => record.dose_number !== null && record.dose_number !== undefined && record.status === 'completed').length;
-          const plan = episode.treatment_plan || episode.treatmentPlan;
-          const isTransferred = episode.status === 'transferred_out' || Boolean(episode.transferred_to_facility);
-          return (
-            <Paper key={episode.bite_id} elevation={0} sx={{ p: 2, border: isCurrent ? '1.5px solid #6ee7b7' : '1px solid #e2e8f0', borderRadius: 2.5, bgcolor: isCurrent ? '#f0fdf4' : '#fff' }}>
-              <Box sx={{ display: 'flex', alignItems: 'flex-start', justifyContent: 'space-between', gap: 2, flexWrap: 'wrap' }}>
-                <Box>
-                  <Box sx={{ display: 'flex', alignItems: 'center', gap: 0.75, flexWrap: 'wrap' }}>
-                    <Typography sx={{ fontWeight: 700, fontSize: 13.5, color: '#0f172a' }}>Episode #{episode.episode_number || '—'}</Typography>
-                    <Chip label={isCurrent ? 'Current episode' : (episode.status || 'recorded')} size="small" color={isCurrent ? 'success' : 'default'} sx={{ height: 20, fontSize: 10.5, fontWeight: 700 }} />
-                    {isTransferred && (
-                      <Chip label={`Transferred: ${episode.transferred_to_facility || 'External Facility'}`} size="small" sx={{ height: 20, fontSize: 10.5, fontWeight: 700, bgcolor: '#dbeafe', color: '#1e40af' }} />
-                    )}
-                  </Box>
-                  <Typography sx={{ mt: 0.55, fontSize: 12, color: '#475569' }}>
-                    {episodeLabel(episode)} · Bite date: {episode.bite_date || 'Not recorded'}
-                  </Typography>
-                  <Typography sx={{ mt: 0.35, fontSize: 11.5, color: '#64748b' }}>
-                    {plan?.plan_type ? `Plan: ${plan.plan_type.replaceAll('_', ' ')}` : 'Treatment plan not recorded'} · {completedDoses} completed dose{completedDoses === 1 ? '' : 's'}
-                  </Typography>
-                </Box>
-                <Box sx={{ display: 'flex', gap: 1, alignItems: 'center' }}>
-                  {isTransferred && (
-                    <Button size="small" variant="outlined" color="success" startIcon={<HugeiconsIcon icon={PrinterIcon} size={13} />} onClick={() => setReprintEpisode(episode)} sx={{ textTransform: 'none', fontWeight: 700 }}>Reprint Slip</Button>
-                  )}
-                  <Button size="small" variant="outlined" onClick={() => onOpenEpisode(episode, 'form2')} sx={{ textTransform: 'none', fontWeight: 700 }}>View Form 2</Button>
-                  <Button size="small" variant="outlined" onClick={() => onOpenEpisode(episode, 'form3')} sx={{ textTransform: 'none', fontWeight: 700 }}>View Form 3</Button>
-                </Box>
-              </Box>
-            </Paper>
-          );
-        })}
-      {reprintEpisode && (
-        <DohTransferSlipModal
-          open={Boolean(reprintEpisode)}
-          onClose={() => setReprintEpisode(null)}
-          patient={{ patient_id: patientId }}
-          incident={reprintEpisode}
-          treatmentRecords={reprintEpisode.treatment_records || reprintEpisode.treatmentRecords || []}
-          transferredToFacility={reprintEpisode.transferred_to_facility}
-          transferReason={reprintEpisode.transfer_reason}
-          transferDate={reprintEpisode.transferred_at}
-        />
-      )}
-      </Stack>
-    </Box>
-  );
-}
-
 // ─── Main Modal Component ──────────────────────────────────────────────────
 export default function QueuePatientDetailModal({
   open,
@@ -712,6 +596,7 @@ export default function QueuePatientDetailModal({
   const [userRole] = useState<string>(() => getStoredUserRole());
   const [activeTab, setActiveTab] = useState(() => getDefaultTabForRole(getStoredUserRole()));
   const [historicalEpisode, setHistoricalEpisode] = useState<EpisodeSummary | null>(null);
+  const [historicalMeta, setHistoricalMeta] = useState<HistoricalOpenMeta | null>(null);
 
   useEffect(() => {
     if (entry?.visit_type) {
@@ -723,6 +608,7 @@ export default function QueuePatientDetailModal({
 
   useEffect(() => {
     setHistoricalEpisode(null);
+    setHistoricalMeta(null);
   }, [queueId]);
 
   const [snackbar, setSnackbar] = useState<{ open: boolean; message: string; severity: 'success' | 'error' }>({
@@ -857,12 +743,36 @@ export default function QueuePatientDetailModal({
       : entry;
 
     const episodeContext = historicalEpisode ? (
-      <Box sx={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 1.5, mb: 2, px: 2, py: 1.25, border: '1px solid #fde68a', borderRadius: 2, bgcolor: '#fffbeb' }}>
+      <Box sx={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 1.5, mb: 2, px: 2, py: 1.25, border: '1px solid #fde68a', borderRadius: 2, bgcolor: '#fffbeb', flexWrap: 'wrap' }}>
         <Box>
-          <Typography sx={{ fontSize: 12.5, fontWeight: 700, color: '#92400e' }}>Viewing Episode #{historicalEpisode.episode_number || '—'} · historical record</Typography>
+          <Typography sx={{ fontSize: 12.5, fontWeight: 700, color: '#92400e' }}>
+            Viewing Episode #{historicalEpisode.episode_number || '—'}
+            {historicalMeta?.consultationLabel ? ` · ${historicalMeta.consultationLabel}` : ''}
+            {historicalMeta?.consultationDate ? ` (${historicalMeta.consultationDate})` : ''}
+            {' · historical record'}
+          </Typography>
           <Typography sx={{ mt: 0.2, fontSize: 11.5, color: '#a16207' }}>This is the original form layout. It cannot be edited from history.</Typography>
         </Box>
-        <Button size="small" onClick={() => setHistoricalEpisode(null)} sx={{ textTransform: 'none', fontWeight: 700, whiteSpace: 'nowrap' }}>Return to current episode</Button>
+        <Box sx={{ display: 'flex', alignItems: 'center', gap: 1 }}>
+          <Button
+            size="small"
+            variant="outlined"
+            onClick={() => setActiveTab('history')}
+            sx={{ textTransform: 'none', fontWeight: 700, whiteSpace: 'nowrap' }}
+          >
+            Back to Episode History
+          </Button>
+          <Button
+            size="small"
+            onClick={() => {
+              setHistoricalEpisode(null);
+              setHistoricalMeta(null);
+            }}
+            sx={{ textTransform: 'none', fontWeight: 700, whiteSpace: 'nowrap' }}
+          >
+            Return to current episode
+          </Button>
+        </Box>
       </Box>
     ) : (
       <Box sx={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 1, mb: 2, px: 2, py: 1.15, border: '1px solid #bbf7d0', borderRadius: 2, bgcolor: '#f0fdf4' }}>
@@ -909,6 +819,7 @@ export default function QueuePatientDetailModal({
               readOnly={!editable}
               inline={true}
               hideConsultationType={true}
+              historicalTreatmentId={historicalEpisode ? (historicalMeta?.treatmentId ?? null) : null}
             />
           </Box>
         );
@@ -960,11 +871,12 @@ export default function QueuePatientDetailModal({
       case 'history': {
         return (
           <Box sx={{ p: 2.5 }}>
-            <EpisodeHistoryTab
+            <EpisodeHistoryFolderTree
               patientId={entry.patient?.patient_id}
               currentBiteId={(entry as any).bite_id || (entry as any).incident?.bite_id || entry.biteIncident?.bite_id}
-              onOpenEpisode={(episode, form) => {
+              onOpenEpisode={(episode, form, meta) => {
                 setHistoricalEpisode(episode);
+                setHistoricalMeta(meta ?? null);
                 setActiveTab(form);
               }}
             />

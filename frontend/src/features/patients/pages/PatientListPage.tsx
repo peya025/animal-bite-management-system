@@ -173,7 +173,7 @@ export default function PatientList() {
   const canRegisterExposure = ['registration', 'admin', 'developer'].includes(userRole?.toLowerCase()) && registrationStationEnabled && triageStationEnabled;
   const canSendPortalInvite = ['registration', 'admin', 'developer'].includes(userRole?.toLowerCase());
 
-  const [tab,                  setTab]                  = useState<'today_queue' | 'all' | 'online' | 'pre_registered' | 'overdue'>('today_queue');
+  const [tab,                  setTab]                  = useState<'all' | 'today_queue' | 'online' | 'pre_registered' | 'overdue'>('all');
   const [tabCounts,            setTabCounts]            = useState({ today_queue: 0, all: 0, online: 0, pre_registered: 0, overdue: 0 });
 
   // Bulk patient selection (used for both Bulk Form Printing and Walk-in Portal Invites)
@@ -1405,20 +1405,20 @@ export default function PatientList() {
           {/* Unified Filter Tabs */}
           <div className="pm-tabs">
             <button
-              data-walkthrough="tab-today-queue"
-              className={`pm-tab-btn ${tab === 'today_queue' ? 'pm-tab-btn--active' : ''}`}
-              onClick={() => handleTabChange('today_queue')}
-            >
-              Today's Queue
-              <span className="pm-tab-badge">{tabCounts.today_queue}</span>
-            </button>
-            <button
               data-walkthrough="tab-all-patients"
               className={`pm-tab-btn ${tab === 'all' ? 'pm-tab-btn--active' : ''}`}
               onClick={() => handleTabChange('all')}
             >
               All Patients
               <span className="pm-tab-badge">{tabCounts.all}</span>
+            </button>
+            <button
+              data-walkthrough="tab-today-queue"
+              className={`pm-tab-btn ${tab === 'today_queue' ? 'pm-tab-btn--active' : ''}`}
+              onClick={() => handleTabChange('today_queue')}
+            >
+              Today's Queue
+              <span className="pm-tab-badge">{tabCounts.today_queue}</span>
             </button>
             <button
               data-walkthrough="tab-online-appointments"

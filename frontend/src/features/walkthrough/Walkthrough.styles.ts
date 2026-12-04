@@ -12,6 +12,7 @@ export const walkthroughStyles = `
   backdrop-filter: blur(8px);
   -webkit-backdrop-filter: blur(8px);
   pointer-events: auto;
+  cursor: pointer;
   transition: opacity 0.25s ease;
 }
 
@@ -23,6 +24,7 @@ export const walkthroughStyles = `
   height: 100vh;
   z-index: ${WALKTHROUGH_Z_INDEX};
   pointer-events: auto;
+  cursor: pointer;
   transition: opacity 0.2s ease;
 }
 

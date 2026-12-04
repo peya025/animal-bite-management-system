@@ -4,12 +4,31 @@ namespace App\Services\Messaging;
 
 use App\Jobs\DeliverOutboundMessage;
 use App\Models\Appointment;
+use App\Models\Clinic;
 use App\Models\OutboundMessage;
-use Illuminate\Support\Facades\DB;
+use App\Models\Patient;
 use Illuminate\Support\Str;
 
 class AppointmentEmailEvents
 {
+    private static bool $suppressCreatedObserver = false;
+
+    public static function withoutCreatedObserver(callable $callback): mixed
+    {
+        $previous = self::$suppressCreatedObserver;
+        self::$suppressCreatedObserver = true;
+        try {
+            return $callback();
+        } finally {
+            self::$suppressCreatedObserver = $previous;
+        }
+    }
+
+    public static function isCreatedObserverSuppressed(): bool
+    {
+        return self::$suppressCreatedObserver;
+    }
+
     public static function snapshot(Appointment $appointment): array
     {
         return ['status' => $appointment->status,
@@ -26,7 +45,10 @@ class AppointmentEmailEvents
         if (! $patient || $patient->clinic_id != $appointment->clinic_id) {
             return;
         }
-        $recipient = trim((string) $patient->email);
+        $recipient = PatientEmailResolver::resolve(
+            $patient,
+            $appointment->booked_by_account_id ? (int) $appointment->booked_by_account_id : null
+        );
         if (! CommunicationConsent::allows((int) $patient->patient_id, 'email')
             || app(DeliveryPolicy::class)->error('email', $recipient)) {
             return;
@@ -55,5 +77,76 @@ class AppointmentEmailEvents
             'context' => ['event' => $event, 'snapshot' => $snapshot, 'expires_at' => now()->addDay()->toIso8601String()],
         ]);
         DeliverOutboundMessage::dispatch($message->id);
+    }
+
+    /**
+     * Queue one consolidated next-dose schedule email when Form 3 auto-schedules follow-up doses.
+     *
+     * @param  list<array{appointment: Appointment, period: string, resolved_date: \Carbon\CarbonInterface, drift_days: int, adjustment_reason: ?string}>  $createdFollowUps
+     */
+    public function recordFollowUpSchedule(?Patient $patient, ?Clinic $clinic, array $createdFollowUps): ?OutboundMessage
+    {
+        if (! $patient || ! $clinic || $createdFollowUps === []) {
+            return null;
+        }
+        if (! config('messaging.appointment_events_enabled') || ! config('messaging.email_enabled')) {
+            return null;
+        }
+
+        /** @var Appointment $primaryAppt */
+        $primaryAppt = $createdFollowUps[0]['appointment']->fresh();
+        if (! $primaryAppt || $patient->clinic_id != $primaryAppt->clinic_id) {
+            return null;
+        }
+
+        $recipient = PatientEmailResolver::resolve(
+            $patient,
+            $primaryAppt->booked_by_account_id ? (int) $primaryAppt->booked_by_account_id : null
+        );
+        if (! CommunicationConsent::allows((int) $patient->patient_id, 'email')
+            || app(DeliveryPolicy::class)->error('email', $recipient)) {
+            return null;
+        }
+
+        $snapshot = self::snapshot($primaryAppt);
+        if (! $snapshot['date']) {
+            return null;
+        }
+
+        $scheduleParts = array_map(
+            fn (array $item) => $item['period'].': '.$item['resolved_date']->format('M j, Y'),
+            $createdFollowUps
+        );
+        $body = 'Hello '.$patient->first_name.'. Your next vaccination schedule has been set: '.implode('; ', $scheduleParts).'.';
+        if ($snapshot['time']) {
+            $body .= ' Clinic arrival time: '.$snapshot['time'].'.';
+        }
+        $body .= ' Please open your patient portal for schedule details or contact '.$clinic->name.' for assistance.';
+
+        $appointmentIds = array_map(fn (array $item) => (int) $item['appointment']->appointment_id, $createdFollowUps);
+
+        $message = OutboundMessage::create([
+            'clinic_id' => $primaryAppt->clinic_id,
+            'patient_id' => $patient->patient_id,
+            'appointment_id' => $primaryAppt->appointment_id,
+            'channel' => 'email',
+            'purpose' => 'appointment_update',
+            'provider' => DeliveryPolicy::emailProvider(),
+            'recipient' => $recipient,
+            'subject' => 'Your Next Dose Vaccination Schedule',
+            'body' => $body,
+            'status' => 'queued',
+            'idempotency_key' => hash('sha256', Str::uuid()->toString()),
+            'context' => [
+                'event' => 'follow_up_schedule',
+                'snapshot' => $snapshot,
+                'follow_up_appointment_ids' => $appointmentIds,
+                'expires_at' => now()->addDay()->toIso8601String(),
+            ],
+        ]);
+
+        DeliverOutboundMessage::dispatch($message->id);
+
+        return $message;
     }
 }

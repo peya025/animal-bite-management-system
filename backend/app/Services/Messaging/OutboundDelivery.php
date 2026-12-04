@@ -109,7 +109,7 @@ class OutboundDelivery
                             : (string) $patient->contact_number;
                         $current = SmsManager::normalize($rawContact);
                     } else {
-                        $current = trim((string) $patient->email);
+                        $current = PatientEmailResolver::resolve($patient, $appointment?->booked_by_account_id ? (int) $appointment->booked_by_account_id : null);
                     }
                 } catch (\InvalidArgumentException) {
                     $current = '';

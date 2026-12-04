@@ -583,7 +583,10 @@ class AppointmentReminderService
         foreach ($resolvedChannels as $selected) {
             $recipient = match ($selected) {
                 'sms' => (string) $patient->contact_number,
-                'email' => trim((string) $patient->email),
+                'email' => \App\Services\Messaging\PatientEmailResolver::resolve(
+                    $patient,
+                    $appointment->booked_by_account_id ? (int) $appointment->booked_by_account_id : null
+                ),
                 default => (string) $account?->id,
             };
             $provider = match ($selected) {

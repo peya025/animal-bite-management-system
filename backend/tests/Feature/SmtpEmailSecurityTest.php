@@ -413,4 +413,100 @@ class SmtpEmailSecurityTest extends TestCase
             'status' => 'accepted',
         ]);
     }
+
+    public function test_form3_day0_save_queues_one_consolidated_next_dose_email_using_mobile_account_fallback(): void
+    {
+        Queue::fake();
+        config(['messaging.appointment_events_enabled' => true]);
+
+        $clinic = Clinic::create(['name' => 'Tagoloan ABTC']);
+        $doctor = User::factory()->create(['clinic_id' => $clinic->id, 'role' => 'triage', 'is_active' => true]);
+        $nurse = User::factory()->create(['clinic_id' => $clinic->id, 'role' => 'treatment', 'is_active' => true]);
+
+        // Mobile patient with blank patients.email — email exists only on patient_accounts
+        $patient = Patient::create([
+            'clinic_id' => $clinic->id,
+            'patient_number' => 'PAT-MOB-01',
+            'first_name' => 'Hazel',
+            'last_name' => 'Nandong',
+            'gender' => 'female',
+            'email' => null,
+        ]);
+        $account = PatientAccount::create([
+            'name' => 'Hazel Nandong',
+            'email' => 'patient@example.test',
+            'password' => 'password123',
+            'is_active' => true,
+        ]);
+        $account->patients()->attach($patient->patient_id, [
+            'relationship' => 'self',
+            'is_primary' => true,
+            'status' => 'pending',
+        ]);
+
+        $incident = \App\Models\BiteIncident::create([
+            'clinic_id' => $clinic->id,
+            'patient_id' => $patient->patient_id,
+            'episode_number' => 1,
+            'episode_type' => 'primary',
+            'bite_date' => today()->subDay()->toDateString(),
+            'bite_place' => 'Poblacion, Tagoloan',
+            'exposure_type' => 'bite',
+            'exposure_category' => 'II',
+            'severity' => 'moderate',
+            'animal_type' => 'dog',
+            'status' => 'active',
+            'confirmed_by' => $doctor->id,
+            'confirmed_at' => now(),
+            'created_by' => $doctor->id,
+        ]);
+        \App\Models\TreatmentPlan::create([
+            'clinic_id' => $clinic->id,
+            'bite_id' => $incident->bite_id,
+            'patient_id' => $patient->patient_id,
+            'plan_type' => 'full_pep',
+            'status' => 'approved',
+            'decided_by' => $doctor->id,
+            'decided_at' => now(),
+        ]);
+        \App\Models\VaccineInventory::create([
+            'clinic_id' => $clinic->id,
+            'vaccine_type' => 'Verorab',
+            'brand_name' => 'Verorab',
+            'batch_number' => 'VER-2026-01',
+            'current_quantity' => 50,
+            'expiration_date' => today()->addYear()->toDateString(),
+            'status' => 'active',
+        ]);
+
+        $this->actingAs($nurse)->postJson('/api/vaccination-records', [
+            'patient_id' => $patient->patient_id,
+            'bite_id' => $incident->bite_id,
+            'mode_of_exposure' => ['transdermal_bite'],
+            'body_part_affected' => ['lower_extremities'],
+            'animal_type' => 'dog',
+            'doses' => [[
+                'period' => 'Day 0',
+                'date' => today()->toDateString(),
+                'route' => 'IM',
+                'vaccine_type' => 'Verorab',
+            ]],
+        ])->assertCreated();
+
+        // Exactly 1 consolidated email (not 2 separate generic emails for Day 3 & Day 7)
+        $emailMessages = OutboundMessage::where('channel', 'email')
+            ->where('purpose', 'appointment_update')
+            ->get();
+        $this->assertCount(1, $emailMessages);
+
+        $msg = $emailMessages->first();
+        $this->assertSame('patient@example.test', $msg->recipient);
+        $this->assertSame('Your Next Dose Vaccination Schedule', $msg->subject);
+        $this->assertStringContainsString('Day 3:', $msg->body);
+        $this->assertStringContainsString('Day 7:', $msg->body);
+
+        // Delivery succeeds (OutboundDelivery also resolves linked account email without false contact-changed skip)
+        app(OutboundDelivery::class)->deliver($msg->id);
+        $this->assertSame('accepted', $msg->fresh()->status, (string) $msg->fresh()->error_code);
+    }
 }

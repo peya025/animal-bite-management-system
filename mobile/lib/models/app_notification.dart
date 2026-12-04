@@ -2,7 +2,7 @@ import 'package:flutter/material.dart';
 
 import '../app/app_theme.dart';
 
-enum AppNotificationKind { vaccination, appointment, awareness, system }
+enum AppNotificationKind { vaccination, appointment, referral, awareness, system }
 
 class AppNotification {
   const AppNotification({
@@ -41,6 +41,9 @@ class AppNotification {
     'booking_cancelled' ||
     'missed_consultation_recall' =>
       AppNotificationKind.appointment,
+    'patient_referred' ||
+    'referral_issued' =>
+      AppNotificationKind.referral,
     'awareness' => AppNotificationKind.awareness,
     _ => AppNotificationKind.system,
   };
@@ -57,6 +60,7 @@ class AppNotification {
     'missed_appointment_recall' => 'Urgent: Missed Appointment Recall',
     'upcoming_appointment_reminder' => 'Upcoming Vaccination Reminder',
     'digital_card_updated' => 'Vaccination card updated',
+    'patient_referred' || 'referral_issued' => 'Referral Issued',
     'awareness' => 'Clinic health advisory',
     _ => 'Clinic update',
   };
@@ -104,6 +108,7 @@ extension AppNotificationStyle on AppNotificationKind {
   IconData get icon => switch (this) {
     AppNotificationKind.vaccination => Icons.vaccines_outlined,
     AppNotificationKind.appointment => Icons.event_available_outlined,
+    AppNotificationKind.referral => Icons.local_hospital_outlined,
     AppNotificationKind.awareness => Icons.campaign_outlined,
     AppNotificationKind.system => Icons.security_outlined,
   };
@@ -111,6 +116,7 @@ extension AppNotificationStyle on AppNotificationKind {
   Color get background => switch (this) {
     AppNotificationKind.vaccination => AppColors.primaryLight,
     AppNotificationKind.appointment => const Color(0xFFE8EEFF),
+    AppNotificationKind.referral => const Color(0xFFFEF3C7),
     AppNotificationKind.awareness => const Color(0xFFFFF1D6),
     AppNotificationKind.system => const Color(0xFFF0E9FA),
   };
@@ -118,6 +124,7 @@ extension AppNotificationStyle on AppNotificationKind {
   Color get foreground => switch (this) {
     AppNotificationKind.vaccination => AppColors.primaryDark,
     AppNotificationKind.appointment => const Color(0xFF4867B3),
+    AppNotificationKind.referral => const Color(0xFFB45309),
     AppNotificationKind.awareness => const Color(0xFFB86A00),
     AppNotificationKind.system => const Color(0xFF72519A),
   };

@@ -7,9 +7,10 @@ import '../../services/form_configuration_repository.dart';
 import '../../utils/configured_field_policy.dart';
 import '../../utils/configured_payload_builder.dart';
 import '../common/app_toast.dart';
+import '../vaccination/digital_referral_slip.dart';
 import 'history_filters.dart';
 
-enum HistoryStatus { completed, scheduled, missed }
+enum HistoryStatus { completed, scheduled, missed, referred, transferred }
 
 class HistoryRecord {
   const HistoryRecord({
@@ -29,7 +30,11 @@ class HistoryRecord {
     this.scheduledDate,
     this.timeSlot,
     this.notes,
+    this.cancellationReason,
     this.intake,
+    this.referredTo,
+    this.referralReason,
+    this.referralSlip,
     this.sortTimestamp,
     this.createdTimestamp,
   });
@@ -50,30 +55,46 @@ class HistoryRecord {
   final String? scheduledDate;
   final String? timeSlot;
   final String? notes;
+  final String? cancellationReason;
   final Map<String, dynamic>? intake;
+  final String? referredTo;
+  final String? referralReason;
+  final Map<String, dynamic>? referralSlip;
   final int? sortTimestamp;
   final int? createdTimestamp;
 
   factory HistoryRecord.fromJson(Map<String, dynamic> json) {
     final typeStr = json['type'] as String? ?? 'appointments';
-    final filterType = typeStr == 'vaccinations'
-        ? HistoryFilter.vaccinations
-        : HistoryFilter.appointments;
+    final filterType = switch (typeStr) {
+      'vaccinations' => HistoryFilter.vaccinations,
+      'referrals' => HistoryFilter.referrals,
+      _ => HistoryFilter.appointments,
+    };
 
     final statusStr = json['status'] as String? ?? 'scheduled';
     final status = switch (statusStr) {
       'completed' => HistoryStatus.completed,
       'missed' => HistoryStatus.missed,
+      'referred' => HistoryStatus.referred,
+      'transferred' => HistoryStatus.transferred,
       _ => HistoryStatus.scheduled,
     };
 
-    final icon = filterType == HistoryFilter.vaccinations
-        ? (status == HistoryStatus.completed
+    final icon = switch (filterType) {
+      HistoryFilter.referrals => LucideIcons.fileOutput,
+      HistoryFilter.vaccinations =>
+        status == HistoryStatus.completed
             ? LucideIcons.syringe
-            : LucideIcons.calendar)
-        : (status == HistoryStatus.completed
+            : (status == HistoryStatus.transferred
+                ? LucideIcons.arrowUpRight
+                : LucideIcons.calendar),
+      _ =>
+        status == HistoryStatus.completed
             ? LucideIcons.contact
-            : LucideIcons.calendarClock);
+            : (status == HistoryStatus.transferred
+                ? LucideIcons.arrowUpRight
+                : LucideIcons.calendarClock),
+    };
 
     int? apptId;
     if (json['appointment_id'] != null) {
@@ -85,6 +106,7 @@ class HistoryRecord {
     }
 
     final intakeRaw = json['intake'] as Map<String, dynamic>?;
+    final referralSlipRaw = json['referral_slip'] as Map<String, dynamic>?;
 
     return HistoryRecord(
       type: filterType,
@@ -103,7 +125,11 @@ class HistoryRecord {
       scheduledDate: json['scheduled_date'] as String?,
       timeSlot: json['time_slot'] as String?,
       notes: json['notes'] as String?,
+      cancellationReason: json['cancellation_reason'] as String?,
       intake: intakeRaw,
+      referredTo: json['referred_to'] as String?,
+      referralReason: json['referral_reason'] as String?,
+      referralSlip: referralSlipRaw,
       sortTimestamp: json['sort_timestamp'] as int?,
       createdTimestamp: json['created_timestamp'] as int?,
     );
@@ -148,12 +174,18 @@ class _HistoryTimelineItemState extends State<HistoryTimelineItem> {
         bg: const Color(0xFFFEF2F2),
         icon: const Color(0xFFEF4444),
       ),
+      HistoryStatus.referred || HistoryStatus.transferred => (
+        bg: const Color(0xFFFEF3C7),
+        icon: const Color(0xFFB45309),
+      ),
     };
 
     final cardBorderColor = switch (record.status) {
       HistoryStatus.completed => const Color(0xFFE5E7EB),
       HistoryStatus.scheduled => const Color(0xFFBFDBFE),
       HistoryStatus.missed => const Color(0xFFFECACA),
+      HistoryStatus.referred || HistoryStatus.transferred =>
+        const Color(0xFFFDE68A),
     };
 
     final hasIntakeOrAppointment = record.intake != null ||
@@ -359,6 +391,90 @@ class _HistoryTimelineItemState extends State<HistoryTimelineItem> {
                                   ],
                                 ),
                               ],
+                            ),
+                          ),
+                        ],
+
+                        // Referral details & Digital Referral Slip button
+                        if (record.type == HistoryFilter.referrals) ...[
+                          const SizedBox(height: 8),
+                          Container(
+                            padding: const EdgeInsets.all(10),
+                            decoration: BoxDecoration(
+                              color: const Color(0xFFFFFBEB),
+                              borderRadius: BorderRadius.circular(12),
+                              border: Border.all(
+                                color: const Color(0xFFFDE68A),
+                                width: 0.8,
+                              ),
+                            ),
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                if (record.referralReason != null &&
+                                    record.referralReason!.isNotEmpty) ...[
+                                  Text(
+                                    'Reason: ${record.referralReason}',
+                                    style: const TextStyle(
+                                      fontSize: 11,
+                                      color: Color(0xFF92400E),
+                                      height: 1.35,
+                                    ),
+                                  ),
+                                  const SizedBox(height: 8),
+                                ],
+                                SizedBox(
+                                  width: double.infinity,
+                                  height: 34,
+                                  child: OutlinedButton.icon(
+                                    onPressed: () {
+                                      if (record.referralSlip != null) {
+                                        showDigitalReferralSlip(
+                                          context,
+                                          referralSlip: record.referralSlip!,
+                                        );
+                                      } else {
+                                        widget.onTap?.call();
+                                      }
+                                    },
+                                    icon: const Icon(
+                                      LucideIcons.fileOutput,
+                                      size: 13,
+                                      color: Color(0xFF92400E),
+                                    ),
+                                    label: const Text(
+                                      'View Digital Referral Slip',
+                                      style: TextStyle(
+                                        fontSize: 11.5,
+                                        fontWeight: FontWeight.w700,
+                                        color: Color(0xFF92400E),
+                                      ),
+                                    ),
+                                    style: OutlinedButton.styleFrom(
+                                      backgroundColor: Colors.white,
+                                      side: const BorderSide(
+                                        color: Color(0xFFFCD34D),
+                                        width: 1,
+                                      ),
+                                      shape: RoundedRectangleBorder(
+                                        borderRadius: BorderRadius.circular(8),
+                                      ),
+                                    ),
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                        ] else if (record.status == HistoryStatus.transferred &&
+                            record.cancellationReason != null &&
+                            record.cancellationReason!.isNotEmpty) ...[
+                          const SizedBox(height: 6),
+                          Text(
+                            record.cancellationReason!,
+                            style: const TextStyle(
+                              fontSize: 11,
+                              color: Color(0xFF92400E),
+                              fontWeight: FontWeight.w500,
                             ),
                           ),
                         ],
@@ -1659,6 +1775,16 @@ class _TimelineStatusBadge extends StatelessWidget {
         bg: const Color(0xFFFEF2F2),
         text: const Color(0xFFB91C1C),
         label: 'Missed',
+      ),
+      HistoryStatus.referred => (
+        bg: const Color(0xFFFEF3C7),
+        text: const Color(0xFF92400E),
+        label: 'Referred',
+      ),
+      HistoryStatus.transferred => (
+        bg: const Color(0xFFFEF3C7),
+        text: const Color(0xFF92400E),
+        label: 'Transferred',
       ),
     };
 

@@ -3,9 +3,11 @@
 namespace App\Services;
 
 use App\Models\Appointment;
+use App\Models\BiteIncidentIntake;
 use App\Models\Clinic;
 use App\Models\Patient;
 use App\Models\TagoloanTreatmentCard;
+use App\Services\Clinical\PatientReferralSyncService;
 use Carbon\Carbon;
 use Illuminate\Support\Str;
 
@@ -34,26 +36,76 @@ class MobileVaccinationCardService
 
         $clinic = $patientObj->clinic ?? Clinic::find($patientObj->clinic_id);
 
-        // Fetch Treatment Card details (Form 3)
-        $treatmentCard = TagoloanTreatmentCard::where('patient_id', $patientObj->patient_id)
-            ->latest()
+        // Fetch the most recent non-voided bite incident (tie-break by bite_id desc for same-day episodes)
+        $incident = $patientObj->biteIncidents()
+            ->whereNotIn('status', ['void', 'voided', 'duplicate', 'cancelled'])
+            ->orderByDesc('bite_date')
+            ->orderByDesc('bite_id')
             ->first();
 
-        // Fetch the most recent bite incident
-        $incident = $patientObj->biteIncidents()->latest('bite_date')->first();
+        $isTransferredOut = $incident && $incident->isTransferredOut();
 
-        // Latest treatment / dose records (one per dose_number)
-        $treatmentRecords = $patientObj->treatmentRecords()
+        // Fetch Treatment Card details (Form 3), scoped to the referred episode when transferred out
+        $treatmentCard = $isTransferredOut
+            ? TagoloanTreatmentCard::where('patient_id', $patientObj->patient_id)
+                ->where('bite_id', $incident->bite_id)
+                ->latest()
+                ->first()
+            : TagoloanTreatmentCard::where('patient_id', $patientObj->patient_id)
+                ->latest()
+                ->first();
+
+        $referralService = app(PatientReferralSyncService::class);
+        $activeReferralSlip = $isTransferredOut
+            ? $referralService->buildReferralSlip($patientObj, $incident, null, null, $treatmentCard)
+            : null;
+
+        // Also include any historical referral slips for this patient (excluding void/cancelled),
+        // reusing $activeReferralSlip when matching the latest incident to avoid duplicate queries.
+        $allReferrals = $patientObj->biteIncidents()
+            ->whereNotIn('status', ['void', 'voided', 'duplicate', 'cancelled'])
+            ->where(function ($q) {
+                $q->where('status', 'transferred_out')
+                  ->orWhere(function ($sub) {
+                      $sub->whereNotNull('transferred_to_facility')
+                          ->where('transferred_to_facility', '!=', '');
+                  });
+            })
+            ->orderByRaw('COALESCE(transferred_at, updated_at, bite_date) desc')
+            ->get()
+            ->map(function ($refIncident) use ($patientObj, $incident, $activeReferralSlip, $referralService) {
+                if ($activeReferralSlip && $incident && (int) $refIncident->bite_id === (int) $incident->bite_id) {
+                    return $activeReferralSlip;
+                }
+
+                return $referralService->buildReferralSlip($patientObj, $refIncident);
+            })
+            ->values()
+            ->all();
+
+        // Latest treatment / dose records (one per dose_number).
+        // When the latest episode is transferred out, scope strictly to that episode so prior-episode
+        // doses do not contradict the current episode's referral slip.
+        $treatmentRecordsQuery = $patientObj->treatmentRecords()
             ->whereNotNull('dose_number')
+            ->whereNull('voided_at');
+        if ($isTransferredOut) {
+            $treatmentRecordsQuery->where('bite_id', $incident->bite_id);
+        }
+        $treatmentRecords = $treatmentRecordsQuery
             ->latest('treatment_id')
             ->get()
             ->unique('dose_number')
             ->keyBy('dose_number');
 
         // Latest follow-up appointments (one per dose_number)
-        $appointments = Appointment::where('patient_id', $patientObj->patient_id)
+        $appointmentsQuery = Appointment::where('patient_id', $patientObj->patient_id)
             ->whereNotNull('dose_number')
-            ->where('status', '!=', 'cancelled')
+            ->where('status', '!=', 'cancelled');
+        if ($isTransferredOut) {
+            $appointmentsQuery->where('bite_id', $incident->bite_id);
+        }
+        $appointments = $appointmentsQuery
             ->latest('appointment_id')
             ->get()
             ->unique('dose_number')
@@ -169,11 +221,15 @@ class MobileVaccinationCardService
                 $status        = 'pending';
             }
 
+            if ($isTransferredOut && !$isCompleted) {
+                $status = 'transferred';
+            }
+
             if ($isCompleted) {
                 $completedDosesCount++;
             }
 
-            if (!$isCompleted && !$nextScheduledDose && $scheduledDate) {
+            if (!$isTransferredOut && !$isCompleted && !$nextScheduledDose && $scheduledDate) {
                 $schedCarbon = Carbon::parse($scheduledDate);
                 if ($schedCarbon->isFuture() || $schedCarbon->isToday()) {
                     $nextScheduledDose = [
@@ -202,9 +258,11 @@ class MobileVaccinationCardService
 
         $totalDoses     = count($standardDoses);
         $isAllCompleted = $completedDosesCount >= $totalDoses && $totalDoses > 0;
-        $cardStatus     = $isAllCompleted
-            ? 'COMPLETED'
-            : (($completedDosesCount > 0 || $nextScheduledDose) ? 'ACTIVE' : 'PENDING');
+        $cardStatus     = $isTransferredOut
+            ? 'TRANSFERRED'
+            : ($isAllCompleted
+                ? 'COMPLETED'
+                : (($completedDosesCount > 0 || $nextScheduledDose) ? 'ACTIVE' : 'PENDING'));
 
         $exposureCategory   = $treatmentCard?->exposure_category ?: ($incident?->exposure_category ?: '—');
         $animalType         = $treatmentCard?->animal_type ?: ($incident?->animal_type ?: '—');
@@ -219,9 +277,13 @@ class MobileVaccinationCardService
                 ? Carbon::parse($treatmentCard->card_date)->format('F j, Y')
                 : '—');
 
-        $doseLabel = $completedDosesCount > 0
-            ? "{$completedDosesCount} of {$totalDoses} doses"
-            : ($day0Date ? "0 of {$totalDoses} doses" : 'Pending Day 0');
+        $doseLabel = $isTransferredOut
+            ? ($completedDosesCount > 0
+                ? "{$completedDosesCount} of {$totalDoses} doses · Referred"
+                : 'Referred prior to vaccination')
+            : ($completedDosesCount > 0
+                ? "{$completedDosesCount} of {$totalDoses} doses"
+                : ($day0Date ? "0 of {$totalDoses} doses" : 'Pending Day 0'));
 
         $qrPayload = url("/verify/card/{$patientObj->card_token}");
 
@@ -270,12 +332,15 @@ class MobileVaccinationCardService
                 'has_booster'     => $hasBooster,
             ],
             'doses' => $dosesList,
+            'referral' => $activeReferralSlip,
+            'referrals' => $allReferrals,
         ];
     }
 
     /**
      * Attempt to auto-verify the patient account linkage when a completed
-     * treatment dose exists (implicit identity confirmation by the clinic).
+     * clinical treatment/referral exists AND this account has explicit ownership
+     * proof (booked appointment or submitted intake for this patient).
      * Returns the resolved pivot status string after the attempt.
      */
     public function attemptAutoVerify(Patient $patientObj): string
@@ -286,14 +351,40 @@ class MobileVaccinationCardService
             return $pivotStatus;
         }
 
-        $hasAdministeredDose = $patientObj->treatmentRecords()
+        if ($pivotStatus !== 'pending' || !$patientObj->pivot) {
+            return $pivotStatus;
+        }
+
+        $accountId = (int) ($patientObj->pivot->patient_account_id ?? 0);
+        if (
+            $accountId <= 0
+            || $patientObj->pivot->verified_at !== null
+            || $patientObj->pivot->verified_by !== null
+        ) {
+            return $pivotStatus;
+        }
+
+        // Prevent unowned lookalike pending links from self-verifying on another patient's clinical record
+        $ownsEpisode = BiteIncidentIntake::where('patient_id', $patientObj->patient_id)
+            ->where('patient_account_id', $accountId)
+            ->exists()
+            || Appointment::where('patient_id', $patientObj->patient_id)
+                ->where('booked_by_account_id', $accountId)
+                ->exists();
+
+        if (!$ownsEpisode) {
+            return $pivotStatus;
+        }
+
+        $hasCompletedTreatment = $patientObj->treatmentRecords()
+            ->whereNull('voided_at')
             ->where(function ($q) {
                 $q->where('status', 'completed')
                   ->orWhereNotNull('treatment_date');
             })
             ->exists();
 
-        if ($hasAdministeredDose && $patientObj->pivot) {
+        if ($hasCompletedTreatment) {
             $patientObj->pivot->update([
                 'status'      => 'verified',
                 'verified_at' => now(),

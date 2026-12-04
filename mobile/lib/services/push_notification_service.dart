@@ -337,10 +337,14 @@ class PushNotificationService {
       debugPrint('🧭 Navigating from notification tap to: $targetRoute');
       final category =
           (data['category'] ?? data['type'] ?? '').toString().toLowerCase();
+      final isReferral = category == 'patient_referred' ||
+          category == 'referral_issued' ||
+          category == 'referral';
       final isDigitalCard = category == 'digital_card' ||
           category == 'digital_card_updated' ||
           category == 'vaccination_card' ||
-          category == 'card';
+          category == 'card' ||
+          isReferral;
       final advisoryId = int.tryParse((data['advisory_id'] ?? '').toString());
       final patientId = int.tryParse((data['patient_id'] ?? '').toString());
 
@@ -363,6 +367,7 @@ class PushNotificationService {
               ctx,
               initialPatientId:
                   patientId != null && patientId > 0 ? patientId : null,
+              initialShowReferral: isReferral,
             );
           }
         });
@@ -435,7 +440,10 @@ class PushNotificationService {
       case 'digital_card_updated':
       case 'vaccination_card':
       case 'card':
-        // Routed to menu where the digital vaccination card opens automatically
+      case 'patient_referred':
+      case 'referral_issued':
+      case 'referral':
+        // Routed to menu where the digital vaccination card / referral slip opens automatically
         return AppRoutes.menu;
 
       case 'community_advisory':

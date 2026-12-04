@@ -1,6 +1,7 @@
 import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 import 'package:qr_flutter/qr_flutter.dart';
 
@@ -8,10 +9,12 @@ import '../../app/app_theme.dart';
 import '../../models/patient_profile.dart';
 import '../../services/api.dart';
 import '../common/app_toast.dart';
+import 'digital_referral_slip.dart';
 
 Future<void> showDigitalVaccinationCard(
   BuildContext context, {
   int? initialPatientId,
+  bool initialShowReferral = false,
 }) {
   return showModalBottomSheet<void>(
     context: context,
@@ -21,7 +24,10 @@ Future<void> showDigitalVaccinationCard(
       constraints: BoxConstraints(
         maxHeight: MediaQuery.of(context).size.height * 0.92,
       ),
-      child: DigitalVaccinationCardSheet(initialPatientId: initialPatientId),
+      child: DigitalVaccinationCardSheet(
+        initialPatientId: initialPatientId,
+        initialShowReferral: initialShowReferral,
+      ),
     ),
   );
 }
@@ -141,9 +147,14 @@ Future<void> showEnlargedQrDialog(
 }
 
 class DigitalVaccinationCardSheet extends StatefulWidget {
-  const DigitalVaccinationCardSheet({super.key, this.initialPatientId});
+  const DigitalVaccinationCardSheet({
+    super.key,
+    this.initialPatientId,
+    this.initialShowReferral = false,
+  });
 
   final int? initialPatientId;
+  final bool initialShowReferral;
 
   @override
   State<DigitalVaccinationCardSheet> createState() =>
@@ -155,6 +166,7 @@ class _DigitalVaccinationCardSheetState
   List<PatientProfile> _patients = const [];
   PatientProfile? _selectedPatient;
   Map<String, dynamic>? _cardData;
+  int _activeSlideIndex = 0;
   bool _loading = true;
   String? _error;
 
@@ -215,8 +227,11 @@ class _DigitalVaccinationCardSheetState
       final dynamic data = await api.vaccinationCard(patientId);
       if (mounted) {
         if (data is Map<String, dynamic>) {
+          final hasReferral = _resolveReferralSlip(data) != null;
           setState(() {
             _cardData = data;
+            _activeSlideIndex =
+                (widget.initialShowReferral && hasReferral) ? 2 : 0;
             _loading = false;
           });
         } else {
@@ -247,11 +262,48 @@ class _DigitalVaccinationCardSheetState
     _loadCard(p.id);
   }
 
-  void _shareCard() {
-    AppToast.success(
-      context,
-      'Vaccination certificate link copied to clipboard.',
-    );
+  Future<void> _shareCard() async {
+    final referral = _resolveReferralSlip(_cardData);
+    final qrPayload = _cardData?['qr_payload']?.toString() ?? '';
+    final isViewingReferral = referral != null &&
+        (_activeSlideIndex == 2 ||
+            _cardData?['status']?.toString().toUpperCase() == 'TRANSFERRED');
+
+    if (isViewingReferral) {
+      await Clipboard.setData(
+        ClipboardData(
+          text: formatReferralSlipSummaryText(referral, qrPayload: qrPayload),
+        ),
+      );
+      if (mounted) {
+        AppToast.success(
+          context,
+          'Digital referral slip details copied to clipboard.',
+        );
+      }
+      return;
+    }
+
+    if (qrPayload.isNotEmpty) {
+      await Clipboard.setData(ClipboardData(text: qrPayload));
+    }
+    if (mounted) {
+      AppToast.success(
+        context,
+        'Vaccination certificate link copied to clipboard.',
+      );
+    }
+  }
+
+  Map<String, dynamic>? _resolveReferralSlip(Map<String, dynamic>? cardData) {
+    if (cardData == null) return null;
+    final direct = cardData['referral'];
+    if (direct is Map<String, dynamic>) return direct;
+    final list = cardData['referrals'];
+    if (list is List && list.isNotEmpty && list.first is Map<String, dynamic>) {
+      return list.first as Map<String, dynamic>;
+    }
+    return null;
   }
 
   @override
@@ -426,7 +478,18 @@ class _DigitalVaccinationCardSheetState
                 else if (_error != null && _error!.isNotEmpty)
                   _VaccinationCardErrorNotice(error: _error!)
                 else if (_cardData != null)
-                  InteractiveVaccinationCardDeck(cardData: _cardData!),
+                  InteractiveVaccinationCardDeck(
+                    key: ValueKey(
+                      'deck-${_selectedPatient?.id ?? 'none'}-${_cardData?['status'] ?? ''}',
+                    ),
+                    cardData: _cardData!,
+                    initialShowReferral: widget.initialShowReferral,
+                    onSlideChanged: (index) {
+                      if (_activeSlideIndex != index) {
+                        setState(() => _activeSlideIndex = index);
+                      }
+                    },
+                  ),
 
                 const SizedBox(height: 14),
 
@@ -434,14 +497,59 @@ class _DigitalVaccinationCardSheetState
                 Column(
                   children: [
                     if (_cardData != null) ...[
+                      if (_resolveReferralSlip(_cardData) != null) ...[
+                        SizedBox(
+                          width: double.infinity,
+                          child: OutlinedButton.icon(
+                            onPressed: () {
+                              final slip = _resolveReferralSlip(_cardData);
+                              if (slip != null) {
+                                showDigitalReferralSlip(
+                                  context,
+                                  referralSlip: slip,
+                                  qrPayload:
+                                      _cardData?['qr_payload']?.toString(),
+                                );
+                              }
+                            },
+                            icon: const Icon(LucideIcons.fileOutput, size: 15),
+                            label: const Text(
+                              'Open Full Digital Referral Slip',
+                              style: TextStyle(
+                                fontSize: 12,
+                                fontWeight: FontWeight.w700,
+                              ),
+                            ),
+                            style: OutlinedButton.styleFrom(
+                              foregroundColor: const Color(0xFF92400E),
+                              backgroundColor: const Color(0xFFFFFBEB),
+                              side: const BorderSide(
+                                color: Color(0xFFFCD34D),
+                                width: 1,
+                              ),
+                              padding: const EdgeInsets.symmetric(vertical: 10),
+                              shape: RoundedRectangleBorder(
+                                borderRadius: BorderRadius.circular(8),
+                              ),
+                            ),
+                          ),
+                        ),
+                        const SizedBox(height: 8),
+                      ],
                       SizedBox(
                         width: double.infinity,
                         child: ElevatedButton.icon(
                           onPressed: _shareCard,
                           icon: const Icon(LucideIcons.share2, size: 15),
-                          label: const Text(
-                            'Export / Share Certificate',
-                            style: TextStyle(
+                          label: Text(
+                            (_activeSlideIndex == 2 ||
+                                    _cardData?['status']
+                                            ?.toString()
+                                            .toUpperCase() ==
+                                        'TRANSFERRED')
+                                ? 'Copy / Share Referral Details'
+                                : 'Export / Share Certificate',
+                            style: const TextStyle(
                               fontSize: 12,
                               fontWeight: FontWeight.w700,
                             ),
@@ -554,10 +662,14 @@ class InteractiveVaccinationCardDeck extends StatefulWidget {
     super.key,
     required this.cardData,
     this.onEnlargeCard,
+    this.initialShowReferral = false,
+    this.onSlideChanged,
   });
 
   final Map<String, dynamic> cardData;
   final VoidCallback? onEnlargeCard;
+  final bool initialShowReferral;
+  final ValueChanged<int>? onSlideChanged;
 
   @override
   State<InteractiveVaccinationCardDeck> createState() =>
@@ -566,9 +678,41 @@ class InteractiveVaccinationCardDeck extends StatefulWidget {
 
 class _InteractiveVaccinationCardDeckState
     extends State<InteractiveVaccinationCardDeck> {
-  int _currentIndex = 0;
+  late int _currentIndex;
   int _slideDirection = 1; // 1 = slide left (next), -1 = slide right (prev)
   final Map<int, bool> _flippedByIndex = {};
+
+  Map<String, dynamic>? _resolveReferralSlip() {
+    final direct = widget.cardData['referral'];
+    if (direct is Map<String, dynamic>) return direct;
+    final list = widget.cardData['referrals'];
+    if (list is List && list.isNotEmpty && list.first is Map<String, dynamic>) {
+      return list.first as Map<String, dynamic>;
+    }
+    return null;
+  }
+
+  @override
+  void initState() {
+    super.initState();
+    _currentIndex =
+        (widget.initialShowReferral && _resolveReferralSlip() != null) ? 2 : 0;
+  }
+
+  @override
+  void didUpdateWidget(covariant InteractiveVaccinationCardDeck oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    final oldPatientId =
+        (oldWidget.cardData['patient'] as Map<String, dynamic>?)?['patient_id'];
+    final newPatientId =
+        (widget.cardData['patient'] as Map<String, dynamic>?)?['patient_id'];
+    if (oldPatientId != newPatientId || oldWidget.cardData != widget.cardData) {
+      final hasReferral = _resolveReferralSlip() != null;
+      _flippedByIndex.clear();
+      _slideDirection = 1;
+      _currentIndex = (widget.initialShowReferral && hasReferral) ? 2 : 0;
+    }
+  }
 
   bool _isFlipped(int index) => _flippedByIndex[index] ?? false;
 
@@ -586,6 +730,7 @@ class _InteractiveVaccinationCardDeckState
       _slideDirection = clamped > _currentIndex ? 1 : -1;
       _currentIndex = clamped;
     });
+    widget.onSlideChanged?.call(clamped);
   }
 
   @override
@@ -605,20 +750,33 @@ class _InteractiveVaccinationCardDeckState
     final patientName =
         (patient['full_name']?.toString() ?? 'PATIENT NAME').toUpperCase();
     final patientNumber = patient['patient_number']?.toString() ?? '—';
+    final referralSlip = _resolveReferralSlip();
+    final isTransferred = cardStatus.toUpperCase() == 'TRANSFERRED';
 
     final cardSlides = <_VaccinationSlideMeta>[
       _VaccinationSlideMeta(
-        badgeText: cardStatus == 'COMPLETED' ? 'Verified · Completed' : 'Verified · Active',
-        badgeColor: const Color(0xFFE1F5EE),
-        badgeTextColor: const Color(0xFF085041),
+        badgeText: isTransferred
+            ? 'Verified · Referred'
+            : (cardStatus == 'COMPLETED'
+                ? 'Verified · Completed'
+                : 'Verified · Active'),
+        badgeColor:
+            isTransferred ? const Color(0xFFFEF3C7) : const Color(0xFFE1F5EE),
+        badgeTextColor:
+            isTransferred ? const Color(0xFF92400E) : const Color(0xFF085041),
         title: 'Official Rabies PEP Card',
         subtitle: _isFlipped(0)
             ? 'Showing Back (Clinical Dose Ledger) · Tap to flip'
-            : 'Swipe left for past history · Tap card to flip',
-        accentColor: AppColors.primaryDark,
+            : (referralSlip != null
+                ? 'Swipe for history & referral slip · Tap card to flip'
+                : 'Swipe left for past history · Tap card to flip'),
+        accentColor: isTransferred ? const Color(0xFFB45309) : AppColors.primaryDark,
         front: _OfficialVaccinationCard(
           cardData: widget.cardData,
           onFlip: () => _toggleFlip(0),
+          onOpenReferral: referralSlip != null
+              ? () => _goToPage(2, 3)
+              : null,
         ),
         back: _OfficialVaccinationCardBack(
           cardData: widget.cardData,
@@ -632,7 +790,7 @@ class _InteractiveVaccinationCardDeckState
         title: 'Past Vaccination & Dose History',
         subtitle: _isFlipped(1)
             ? 'Showing Back (Protocol Reference) · Tap to flip'
-            : 'Swipe right for current card · Tap card to flip',
+            : 'Swipe to switch cards · Tap card to flip',
         accentColor: const Color(0xFF1E3A5F),
         front: _HistoryVaccinationCardFront(
           cardData: widget.cardData,
@@ -643,9 +801,32 @@ class _InteractiveVaccinationCardDeckState
           onFlip: () => _toggleFlip(1),
         ),
       ),
+      if (referralSlip != null)
+        _VaccinationSlideMeta(
+          badgeText: 'DOH Digital Referral Copy',
+          badgeColor: const Color(0xFFFEF3C7),
+          badgeTextColor: const Color(0xFF92400E),
+          title: 'Official Digital Referral Slip',
+          subtitle: _isFlipped(2)
+              ? 'Showing Back (Doses & Instructions) · Tap to flip'
+              : 'Present to receiving hospital · Tap card to flip',
+          accentColor: const Color(0xFF92400E),
+          front: DigitalReferralCardFront(
+            referralSlip: referralSlip,
+            qrPayload: qrPayload,
+            onFlip: () => _toggleFlip(2),
+          ),
+          back: DigitalReferralCardBack(
+            referralSlip: referralSlip,
+            onFlip: () => _toggleFlip(2),
+          ),
+        ),
     ];
 
-    final activeSlide = cardSlides[_currentIndex];
+    final safeIndex = _currentIndex.clamp(0, cardSlides.length - 1);
+    final activeSlide = cardSlides[safeIndex];
+    final nextSlideIndex = (safeIndex + 1) % cardSlides.length;
+    final nextSlide = cardSlides[nextSlideIndex];
 
     return Column(
       mainAxisSize: MainAxisSize.min,
@@ -681,7 +862,7 @@ class _InteractiveVaccinationCardDeckState
               right: 14,
               child: GestureDetector(
                 onTap: () => _goToPage(
-                  _currentIndex == 0 ? 1 : 0,
+                  nextSlideIndex,
                   cardSlides.length,
                 ),
                 child: AnimatedContainer(
@@ -689,9 +870,7 @@ class _InteractiveVaccinationCardDeckState
                   height: 28,
                   padding: const EdgeInsets.symmetric(horizontal: 14),
                   decoration: BoxDecoration(
-                    color: _currentIndex == 0
-                        ? const Color(0xFF1E3A5F)
-                        : AppColors.primaryDark,
+                    color: nextSlide.accentColor,
                     borderRadius:
                         const BorderRadius.vertical(top: Radius.circular(14)),
                     boxShadow: const [
@@ -708,18 +887,18 @@ class _InteractiveVaccinationCardDeckState
                     child: Row(
                       children: [
                         Icon(
-                          _currentIndex == 0
-                              ? Icons.history_rounded
-                              : LucideIcons.shieldCheck,
+                          nextSlideIndex == 2
+                              ? LucideIcons.fileOutput
+                              : (nextSlideIndex == 1
+                                  ? Icons.history_rounded
+                                  : LucideIcons.shieldCheck),
                           size: 10,
                           color: Colors.white70,
                         ),
                         const SizedBox(width: 5),
                         Expanded(
                           child: Text(
-                            _currentIndex == 0
-                                ? 'PAST VACCINATION & DOSE HISTORY CARD'
-                                : 'OFFICIAL RABIES PEP VACCINATION CARD',
+                            nextSlide.title.toUpperCase(),
                             maxLines: 1,
                             overflow: TextOverflow.ellipsis,
                             style: const TextStyle(
@@ -749,7 +928,7 @@ class _InteractiveVaccinationCardDeckState
             Padding(
               padding: const EdgeInsets.only(top: 18),
               child: ExpandablePageView(
-                currentIndex: _currentIndex,
+                currentIndex: safeIndex,
                 slideDirection: _slideDirection,
                 itemCount: cardSlides.length,
                 onPageChanged: (idx) => _goToPage(idx, cardSlides.length),
@@ -777,8 +956,8 @@ class _InteractiveVaccinationCardDeckState
           children: [
             _CardActionPillButton(
               icon: Icons.flip_rounded,
-              label: _isFlipped(_currentIndex) ? 'Flip to Front' : 'Flip Card',
-              onTap: () => _toggleFlip(_currentIndex),
+              label: _isFlipped(safeIndex) ? 'Flip to Front' : 'Flip Card',
+              onTap: () => _toggleFlip(safeIndex),
             ),
             if (widget.onEnlargeCard != null)
               _CardActionPillButton(
@@ -841,7 +1020,7 @@ class _InteractiveVaccinationCardDeckState
                         Row(
                           mainAxisSize: MainAxisSize.min,
                           children: List.generate(cardSlides.length, (i) {
-                            final selected = i == _currentIndex;
+                            final selected = i == safeIndex;
                             return AnimatedContainer(
                               duration: const Duration(milliseconds: 200),
                               margin: const EdgeInsets.only(right: 4),
@@ -882,12 +1061,12 @@ class _InteractiveVaccinationCardDeckState
               // Mini card switcher button on the right
               InkWell(
                 onTap: () => _goToPage(
-                  _currentIndex == 0 ? 1 : 0,
+                  nextSlideIndex,
                   cardSlides.length,
                 ),
                 borderRadius: BorderRadius.circular(10),
                 child: Container(
-                  width: 58,
+                  width: 62,
                   height: 46,
                   decoration: BoxDecoration(
                     color: const Color(0xFFF9FAFB),
@@ -902,17 +1081,23 @@ class _InteractiveVaccinationCardDeckState
                     mainAxisSize: MainAxisSize.min,
                     children: [
                       Icon(
-                        _currentIndex == 0
-                            ? Icons.history_rounded
-                            : LucideIcons.shieldCheck,
+                        nextSlideIndex == 2
+                            ? LucideIcons.fileOutput
+                            : (nextSlideIndex == 1
+                                ? Icons.history_rounded
+                                : LucideIcons.shieldCheck),
                         size: 16,
-                        color: _currentIndex == 0
-                            ? const Color(0xFF1E3A5F)
-                            : const Color(0xFF1D9E75),
+                        color: nextSlideIndex == 2
+                            ? const Color(0xFFB45309)
+                            : (nextSlideIndex == 1
+                                ? const Color(0xFF1E3A5F)
+                                : const Color(0xFF1D9E75)),
                       ),
                       const SizedBox(height: 2),
                       Text(
-                        _currentIndex == 0 ? 'History' : 'Current',
+                        nextSlideIndex == 2
+                            ? 'Referral'
+                            : (nextSlideIndex == 1 ? 'History' : 'Current'),
                         style: const TextStyle(
                           fontSize: 8.5,
                           fontWeight: FontWeight.w700,
@@ -1105,10 +1290,12 @@ class _OfficialVaccinationCard extends StatelessWidget {
   const _OfficialVaccinationCard({
     required this.cardData,
     this.onFlip,
+    this.onOpenReferral,
   });
 
   final Map<String, dynamic> cardData;
   final VoidCallback? onFlip;
+  final VoidCallback? onOpenReferral;
 
   @override
   Widget build(BuildContext context) {
@@ -1117,9 +1304,11 @@ class _OfficialVaccinationCard extends StatelessWidget {
     final card = (cardData['card'] as Map<String, dynamic>?) ?? {};
     final progress = (cardData['progress'] as Map<String, dynamic>?) ?? {};
     final doses = (cardData['doses'] as List<dynamic>?) ?? const [];
+    final referral = cardData['referral'] as Map<String, dynamic>?;
     final qrPayload =
         cardData['qr_payload']?.toString() ?? 'https://clinic.gov.ph';
     final cardStatus = cardData['status']?.toString() ?? 'ACTIVE';
+    final isTransferred = cardStatus.toUpperCase() == 'TRANSFERRED';
 
     final vaccineBrand = doses.isNotEmpty &&
             doses.first['vaccine_brand'] != null &&
@@ -1135,11 +1324,17 @@ class _OfficialVaccinationCard extends StatelessWidget {
             : '—';
 
     final nextDose = progress['next_dose'] as Map<String, dynamic>?;
-    final nextScheduleText = nextDose != null
-        ? '${nextDose['name']} · ${nextDose['scheduled_date']} (${nextDose['due_text']})'
-        : (cardStatus == 'COMPLETED'
-            ? 'All PEP doses completed'
-            : 'Pending Day 0 Schedule');
+    final referredFacility =
+        referral?['transferred_to_facility']?.toString() ?? '';
+    final nextScheduleText = isTransferred
+        ? (referredFacility.isNotEmpty
+            ? 'Referred to $referredFacility'
+            : 'Referred to External Facility')
+        : (nextDose != null
+            ? '${nextDose['name']} · ${nextDose['scheduled_date']} (${nextDose['due_text']})'
+            : (cardStatus == 'COMPLETED'
+                ? 'All PEP doses completed'
+                : 'Pending Day 0 Schedule'));
 
     final dohAcc = clinic['doh_accreditation_no']?.toString() ?? '—';
     final philHealthAcc =
@@ -1290,6 +1485,50 @@ class _OfficialVaccinationCard extends StatelessWidget {
               ],
             ),
           ),
+
+          // Referral notice banner inside PEP card when transferred out
+          if (isTransferred && referral != null)
+            InkWell(
+              onTap: onOpenReferral,
+              child: Container(
+                width: double.infinity,
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 14,
+                  vertical: 9,
+                ),
+                decoration: const BoxDecoration(
+                  color: Color(0xFFFFFBEB),
+                  border: Border(
+                    top: BorderSide(color: Color(0xFFFDE68A), width: 0.8),
+                  ),
+                ),
+                child: Row(
+                  children: [
+                    const Icon(
+                      LucideIcons.fileOutput,
+                      size: 15,
+                      color: Color(0xFFB45309),
+                    ),
+                    const SizedBox(width: 8),
+                    Expanded(
+                      child: Text(
+                        'Referred to ${referredFacility.isNotEmpty ? referredFacility : 'External Facility'} (${referral['transfer_date'] ?? '—'}) · Tap for Digital Slip',
+                        style: const TextStyle(
+                          fontSize: 10.5,
+                          fontWeight: FontWeight.w700,
+                          color: Color(0xFF92400E),
+                        ),
+                      ),
+                    ),
+                    const Icon(
+                      Icons.chevron_right_rounded,
+                      size: 16,
+                      color: Color(0xFFB45309),
+                    ),
+                  ],
+                ),
+              ),
+            ),
 
           // 4-Step Dose Progress Tracker
           _LiveDoseProgress(doses: doses),
@@ -1931,13 +2170,18 @@ class _VerifiedStatusBadge extends StatelessWidget {
     final upper = status.toUpperCase();
     final isCompleted = upper == 'COMPLETED';
     final isPending = upper == 'PENDING';
+    final isTransferred = upper == 'TRANSFERRED' || upper == 'REFERRED';
 
-    final badgeColor = isCompleted
-        ? const Color(0xFF10B981)
-        : (isPending ? const Color(0xFFF59E0B) : const Color(0xFF1D9E75));
-    final icon = isCompleted
-        ? LucideIcons.badgeCheck
-        : (isPending ? LucideIcons.clock : LucideIcons.calendarCheck);
+    final badgeColor = isTransferred
+        ? const Color(0xFFD97706)
+        : (isCompleted
+            ? const Color(0xFF10B981)
+            : (isPending ? const Color(0xFFF59E0B) : const Color(0xFF1D9E75)));
+    final icon = isTransferred
+        ? LucideIcons.fileOutput
+        : (isCompleted
+            ? LucideIcons.badgeCheck
+            : (isPending ? LucideIcons.clock : LucideIcons.calendarCheck));
 
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
@@ -2205,15 +2449,24 @@ class _LiveDoseProgress extends StatelessWidget {
     for (int i = 0; i < doseList.length; i++) {
       final dose = doseList[i] as Map<String, dynamic>;
       final period = dose['period']?.toString() ?? 'Dose ${i + 1}';
-      final isComplete =
-          dose['status']?.toString().toUpperCase() == 'COMPLETED';
-      final isMissed = dose['status']?.toString().toUpperCase() == 'MISSED';
+      final statusUpper = dose['status']?.toString().toUpperCase() ?? '';
+      final isComplete = statusUpper == 'COMPLETED';
+      final isMissed = statusUpper == 'MISSED';
+      final isTransferred = statusUpper == 'TRANSFERRED';
       final date =
           (dose['administered_date'] ?? dose['scheduled_date'] ?? '')
                   ?.toString() ??
               '';
 
-      items.add(_buildDoseItem(period, isComplete, isMissed, date));
+      items.add(
+        _buildDoseItem(
+          period,
+          isComplete,
+          isMissed,
+          isTransferred,
+          date,
+        ),
+      );
 
       if (i < doseList.length - 1) {
         final nextDose = doseList[i + 1] as Map<String, dynamic>;
@@ -2229,14 +2482,21 @@ class _LiveDoseProgress extends StatelessWidget {
     String label,
     bool complete,
     bool isMissed,
+    bool isTransferred,
     String date,
   ) {
     final color = complete
         ? const Color(0xFF1D9E75)
-        : (isMissed ? const Color(0xFFEF4444) : const Color(0xFFBBC8C5));
+        : (isMissed
+            ? const Color(0xFFEF4444)
+            : (isTransferred
+                ? const Color(0xFFD97706)
+                : const Color(0xFFBBC8C5)));
     final textColor = complete
         ? const Color(0xFF065F46)
-        : (isMissed ? const Color(0xFFDC2626) : AppColors.gray500);
+        : (isMissed
+            ? const Color(0xFFDC2626)
+            : (isTransferred ? const Color(0xFF92400E) : AppColors.gray500));
 
     return Column(
       mainAxisSize: MainAxisSize.min,
@@ -2247,7 +2507,11 @@ class _LiveDoseProgress extends StatelessWidget {
           decoration: BoxDecoration(
             color: complete
                 ? const Color(0xFF1D9E75)
-                : (isMissed ? const Color(0xFFFEE2E2) : AppColors.white),
+                : (isMissed
+                    ? const Color(0xFFFEE2E2)
+                    : (isTransferred
+                        ? const Color(0xFFFEF3C7)
+                        : AppColors.white)),
             shape: BoxShape.circle,
             border: Border.all(
               color: color,
@@ -2266,7 +2530,13 @@ class _LiveDoseProgress extends StatelessWidget {
                       color: Color(0xFFDC2626),
                       size: 12,
                     )
-                  : null),
+                  : (isTransferred
+                      ? const Icon(
+                          LucideIcons.arrowUpRight,
+                          color: Color(0xFFB45309),
+                          size: 12,
+                        )
+                      : null)),
         ),
         const SizedBox(height: 3),
         Text(

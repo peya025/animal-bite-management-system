@@ -156,6 +156,13 @@ class _NotificationsViewState extends State<NotificationsView> {
           context,
           initialPatientId: notification.patientId,
         );
+      case 'patient_referred':
+      case 'referral_issued':
+        showDigitalVaccinationCard(
+          context,
+          initialPatientId: notification.patientId,
+          initialShowReferral: true,
+        );
       case 'awareness':
         Navigator.of(context).pushNamed(AppRoutes.menu);
       default:

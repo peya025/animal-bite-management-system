@@ -8,6 +8,7 @@ import '../widgets/history/history_record_card.dart';
 import '../widgets/history/history_summary.dart';
 import '../widgets/menu/menu_navigation.dart';
 import '../widgets/menu/patient_action_button.dart';
+import '../widgets/vaccination/digital_referral_slip.dart';
 import '../widgets/vaccination/digital_vaccination_card.dart';
 import '../widgets/walkthrough/app_walkthrough_sheet.dart';
 
@@ -152,9 +153,29 @@ class _HistoryViewState extends State<HistoryView> {
     final visibleList = _visibleRecords;
     final totalVisits = _summary['total_visits'] ?? _records.length;
     final totalVaccinations = _summary['total_vaccinations'] ?? 0;
-    final activeCases = _summary['active_cases'] ?? (_activeCase != null ? 1 : 0);
+    final totalReferrals = _summary['total_referrals'] ??
+        _records.where((r) => r.type == HistoryFilter.referrals).length;
+    final activeCases = _summary['active_cases'] ??
+        (_activeCase != null && _activeCase!['case_status'] != 'transferred_out'
+            ? 1
+            : 0);
 
-    final summaryText = '$totalVisits visit${totalVisits == 1 ? '' : 's'} · $totalVaccinations vaccination${totalVaccinations == 1 ? '' : 's'} · $activeCases active case${activeCases == 1 ? '' : 's'}';
+    final summaryParts = <String>[
+      '$totalVisits visit${totalVisits == 1 ? '' : 's'}',
+      '$totalVaccinations vaccination${totalVaccinations == 1 ? '' : 's'}',
+      if (totalReferrals > 0)
+        '$totalReferrals referral${totalReferrals == 1 ? '' : 's'}',
+      '$activeCases active case${activeCases == 1 ? '' : 's'}',
+    ];
+    final summaryText = summaryParts.join(' · ');
+
+    final activeCasePatientId = _activeCase?['patient_id'] is int
+        ? _activeCase!['patient_id'] as int
+        : int.tryParse((_activeCase?['patient_id'] ?? '').toString());
+    final showActiveCaseBanner = _activeCase != null &&
+        (_selectedPatientId == null ||
+            activeCasePatientId == null ||
+            activeCasePatientId == _selectedPatientId);
 
     return Scaffold(
       backgroundColor: const Color(0xFFF4F6F5),
@@ -296,13 +317,55 @@ class _HistoryViewState extends State<HistoryView> {
                                   ),
                                 ],
 
-                                // 2. Active Case Banner
-                                if (_activeCase != null) ...[
-                                  ActiveCaseBanner(
-                                    caseNumber: _activeCase!['case_number']?.toString() ?? 'Active Case',
-                                    nextDoseText: _activeCase!['next_dose_text']?.toString() ?? '',
-                                    dueBadgeText: _activeCase!['due_badge_text']?.toString() ?? 'Active',
-                                    onTap: () => showDigitalVaccinationCard(context),
+                                // 2. Active / Referred Case Banner (filtered to selected profile)
+                                if (showActiveCaseBanner) ...[
+                                  Builder(
+                                    builder: (context) {
+                                      final isReferred =
+                                          _activeCase!['case_status'] ==
+                                          'transferred_out';
+                                      final referralSlip =
+                                          _activeCase!['referral_slip']
+                                              as Map<String, dynamic>?;
+                                      final casePatientId =
+                                          _activeCase!['patient_id'] is int
+                                              ? _activeCase!['patient_id'] as int
+                                              : int.tryParse(
+                                                  (_activeCase!['patient_id'] ??
+                                                          '')
+                                                      .toString(),
+                                                );
+                                      return ActiveCaseBanner(
+                                        caseNumber:
+                                            _activeCase!['case_number']
+                                                ?.toString() ??
+                                            'Active Case',
+                                        nextDoseText:
+                                            _activeCase!['next_dose_text']
+                                                ?.toString() ??
+                                            '',
+                                        dueBadgeText:
+                                            _activeCase!['due_badge_text']
+                                                ?.toString() ??
+                                            (isReferred ? 'Referred' : 'Active'),
+                                        isReferred: isReferred,
+                                        onTap: () {
+                                          if (isReferred &&
+                                              referralSlip != null) {
+                                            showDigitalReferralSlip(
+                                              context,
+                                              referralSlip: referralSlip,
+                                            );
+                                          } else {
+                                            showDigitalVaccinationCard(
+                                              context,
+                                              initialPatientId: casePatientId,
+                                              initialShowReferral: isReferred,
+                                            );
+                                          }
+                                        },
+                                      );
+                                    },
                                   ),
                                   const SizedBox(height: 14),
                                 ],
@@ -343,8 +406,13 @@ class _HistoryViewState extends State<HistoryView> {
                                                           HistoryFilter
                                                               .vaccinations
                                                       ? Icons.vaccines_outlined
-                                                      : Icons
-                                                          .calendar_today_outlined,
+                                                      : _filter ==
+                                                              HistoryFilter
+                                                                  .referrals
+                                                          ? Icons
+                                                              .local_hospital_outlined
+                                                          : Icons
+                                                              .calendar_today_outlined,
                                                   size: 36,
                                                   color: const Color(
                                                     0xFFD1D5DB,
@@ -360,7 +428,11 @@ class _HistoryViewState extends State<HistoryView> {
                                                               HistoryFilter
                                                                   .appointments
                                                           ? 'No appointment records yet'
-                                                          : 'No records found',
+                                                          : _filter ==
+                                                                  HistoryFilter
+                                                                      .referrals
+                                                              ? 'No referral records yet'
+                                                              : 'No records found',
                                                   style: const TextStyle(
                                                     fontSize: 14,
                                                     fontWeight:
@@ -392,10 +464,30 @@ class _HistoryViewState extends State<HistoryView> {
                                                 record: visibleList[i],
                                                 isLast:
                                                     i == visibleList.length - 1,
-                                                onTap: () =>
+                                                onTap: () {
+                                                  final rec = visibleList[i];
+                                                  if (rec.type ==
+                                                          HistoryFilter
+                                                              .referrals &&
+                                                      rec.referralSlip !=
+                                                          null) {
+                                                    showDigitalReferralSlip(
+                                                      context,
+                                                      referralSlip:
+                                                          rec.referralSlip!,
+                                                    );
+                                                  } else {
                                                     showDigitalVaccinationCard(
                                                       context,
-                                                    ),
+                                                      initialPatientId:
+                                                          rec.patientId,
+                                                      initialShowReferral:
+                                                          rec.type ==
+                                                          HistoryFilter
+                                                              .referrals,
+                                                    );
+                                                  }
+                                                },
                                                 onIntakeUpdated: _loadHistory,
                                               ),
                                           ],

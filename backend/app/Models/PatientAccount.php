@@ -89,7 +89,7 @@ class PatientAccount extends Authenticatable
                 => (bool) ($prefs['appointment_updates'] ?? true),
             'appointment_reminder', 'vaccination_due', 'dose_reminder', 'vaccination_schedule', 'pep_reminder', 'pep_schedule', 'vaccination_reminder', 'upcoming_appointment_reminder', 'missed_appointment_recall', 'missed_triage_recall', 'missed_treatment_recall'
                 => (bool) ($prefs['reminders'] ?? true),
-            'digital_card'
+            'digital_card', 'patient_referred', 'referral'
                 => (bool) ($prefs['digital_card'] ?? true),
             'announcement'
                 => (bool) ($prefs['announcements'] ?? true),

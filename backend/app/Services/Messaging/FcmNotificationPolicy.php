@@ -40,13 +40,20 @@ class FcmNotificationPolicy
             $patient = $appointment->patient;
             $state[] = $appointment->only(['patient_id', 'clinic_id', 'bite_id', 'booked_by_account_id',
                 'status', 'scheduled_date', 'appointment_date', 'appointment_time', 'dose_number', 'cancelled_at']);
-        } elseif ($category === 'digital_card') {
+        } elseif (in_array($category, ['digital_card', 'patient_referred'], true)) {
             $patient = Patient::find($data['patient_id'] ?? 0);
             if (!$patient) {
                 return null;
             }
             // Hash record content as well as timestamps: same-second edits must invalidate old jobs.
             $state[] = $patient->treatmentRecords()->orderBy('treatment_id')->get()->map->getAttributes()->all();
+            if ($category === 'patient_referred') {
+                $state[] = $patient->biteIncidents()
+                    ->orderBy('bite_id')
+                    ->get(['bite_id', 'status', 'transferred_to_facility', 'transferred_at', 'transfer_reason', 'updated_at'])
+                    ->map->getAttributes()
+                    ->all();
+            }
             $state[] = $patient->clinic_id;
         } elseif ($category === 'announcement') {
             $announcement = Announcement::find($data['announcement_id'] ?? 0);
@@ -106,12 +113,12 @@ class FcmNotificationPolicy
         $result['route'] = match ($category) {
             'appointment', 'appointment_cancelled', 'appointment_rescheduled' => '/appointments',
             'appointment_reminder', 'vaccination_due', 'dose_reminder', 'vaccination_schedule' => '/calendar',
-            'digital_card' => '/menu',
+            'digital_card', 'patient_referred' => '/menu',
             'announcement' => '/notifications',
             default => '/settings',
         };
         $keys = match ($category) {
-            'digital_card' => ['patient_id'],
+            'digital_card', 'patient_referred' => ['patient_id'],
             'announcement' => ['announcement_id'],
             'appointment', 'appointment_cancelled', 'appointment_rescheduled', 'appointment_reminder',
             'vaccination_due', 'dose_reminder', 'vaccination_schedule' => ['appointment_id'],
@@ -151,6 +158,7 @@ class FcmNotificationPolicy
             'appointment_cancelled' => ['Appointment Cancelled', 'Your appointment has been cancelled. Open the app for more information.'],
             'appointment_rescheduled' => ['Appointment Updated', 'Your appointment schedule has changed. Open the app to view your updated schedule.'],
             'digital_card' => ['Vaccination Card Updated', 'Your digital vaccination card has been updated. Open the app to view your record.'],
+            'patient_referred' => ['Referral Issued', 'Your doctor has issued a referral slip. Open the app to view your digital copy.'],
             'announcement' => ['Clinic Announcement', 'A new clinic announcement has been posted. Open the app to view details.'],
             'appointment_reminder', 'vaccination_due', 'dose_reminder', 'vaccination_schedule' => ['Vaccination Reminder',
                 match ($body) {

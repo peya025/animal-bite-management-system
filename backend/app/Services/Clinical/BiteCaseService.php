@@ -1949,9 +1949,9 @@ class BiteCaseService
     /**
      * Transfer patient case out to external facility.
      */
-    public function transferOut(int $clinicId, int $id, array $validated): BiteIncident
+    public function transferOut(int $clinicId, int $id, array $validated, ?User $actor = null): BiteIncident
     {
-        return DB::transaction(function () use ($clinicId, $id, $validated) {
+        return DB::transaction(function () use ($clinicId, $id, $validated, $actor) {
             $incident = BiteIncident::where('clinic_id', $clinicId)->findOrFail($id);
             $transferDate = !empty($validated['transfer_date']) ? Carbon::parse($validated['transfer_date']) : now();
 
@@ -1962,13 +1962,12 @@ class BiteCaseService
                 'transfer_reason' => $validated['transfer_reason'] ?? null,
             ]);
 
-            Appointment::where('bite_id', $incident->bite_id)
-                ->where('status', 'scheduled')
-                ->where('appointment_date', '>=', $transferDate->toDateString())
-                ->update([
-                    'status' => 'cancelled',
-                    'cancellation_reason' => "Patient transferred to {$validated['transferred_to_facility']}",
-                ]);
+            app(PatientReferralSyncService::class)->handleExternalReferral(
+                $clinicId,
+                $incident->fresh(),
+                null,
+                $actor
+            );
 
             $incident->load([
                 'patient.details',

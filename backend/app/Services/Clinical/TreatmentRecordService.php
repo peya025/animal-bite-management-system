@@ -689,13 +689,12 @@ class TreatmentRecordService
             $activeIncident->update($incidentUpdates);
 
             if ($isReferralOut) {
-                Appointment::where('bite_id', $activeIncident->bite_id)
-                    ->where('status', 'scheduled')
-                    ->where('appointment_date', '>=', $transferDate->toDateString())
-                    ->update([
-                        'status' => 'cancelled',
-                        'cancellation_reason' => "Patient Transferred/Referred to {$referredToFacility}",
-                    ]);
+                app(PatientReferralSyncService::class)->handleExternalReferral(
+                    $clinicId,
+                    $activeIncident->fresh(),
+                    $treatmentRecord,
+                    $user
+                );
             }
 
             if ($noInjectionRequired || $isReferralOut) {

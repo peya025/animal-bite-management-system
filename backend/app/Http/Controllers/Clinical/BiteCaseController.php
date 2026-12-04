@@ -259,7 +259,8 @@ class BiteCaseController extends Controller
         $incident = $this->biteCaseService->transferOut(
             $request->user()->clinic_id,
             (int) $id,
-            $request->validated()
+            $request->validated(),
+            $request->user()
         );
 
         return $this->json([

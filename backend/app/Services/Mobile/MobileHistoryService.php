@@ -6,6 +6,7 @@ use App\Models\Appointment;
 use App\Models\BiteIncident;
 use App\Models\PatientAccount;
 use App\Models\TreatmentRecord;
+use App\Services\Clinical\PatientReferralSyncService;
 use Carbon\Carbon;
 use Illuminate\Support\Collection;
 
@@ -33,12 +34,17 @@ class MobileHistoryService
         }
         $patients = $patientQuery->get();
         $patientIds = $patients->pluck('patient_id')->toArray();
+        $verifiedPatientIds = $patients
+            ->filter(fn ($p) => $p->pivot?->status === 'verified')
+            ->pluck('patient_id')
+            ->toArray();
 
         if (empty($patientIds)) {
             return [
                 'summary' => [
                     'total_visits' => 0,
                     'total_vaccinations' => 0,
+                    'total_referrals' => 0,
                     'active_cases' => 0,
                 ],
                 'active_case' => null,
@@ -46,30 +52,54 @@ class MobileHistoryService
             ];
         }
 
-        // 2. Fetch Appointments: Include past, completed, and newly booked / scheduled appointments
-        $appointments = Appointment::where(function ($q) use ($patientIds, $user, $patientId) {
-            if (!empty($patientId)) {
-                $q->whereIn('patient_id', $patientIds);
-            } else {
-                $q->whereIn('patient_id', $patientIds)
-                  ->orWhere('booked_by_account_id', $user->id);
+        // 2. Fetch Appointments:
+        //    - Verified patients: all appointments for those patients.
+        //    - Unverified/pending links: strictly appointments booked by this account itself.
+        $appointments = Appointment::where(function ($q) use ($verifiedPatientIds, $patientIds, $user, $patientId) {
+            if (!empty($verifiedPatientIds)) {
+                $q->whereIn('patient_id', $verifiedPatientIds);
             }
+            $q->orWhere(function ($own) use ($user, $patientId, $patientIds) {
+                $own->where('booked_by_account_id', $user->id);
+                if (!empty($patientId)) {
+                    $own->whereIn('patient_id', $patientIds);
+                }
+            });
         })
         ->with(['patient', 'biteIntake'])
         ->orderByRaw('COALESCE(scheduled_date, appointment_date) desc')
         ->get();
 
-        // 3. Fetch Vaccination Treatment Records: History only includes administered vaccinations or past dates
-        $vaccinations = TreatmentRecord::whereIn('patient_id', $patientIds)
-            ->whereNotNull('dose_number')
-            ->where(function ($q) {
-                $q->whereIn('status', ['completed', 'administered'])
-                  ->orWhereNotNull('treatment_date')
-                  ->orWhereDate('scheduled_date', '<', Carbon::today());
-            })
-            ->with(['patient', 'biteIncident'])
-            ->orderByRaw('COALESCE(treatment_date, scheduled_date) desc')
-            ->get();
+        // 3. Fetch Vaccination Treatment Records (verified linkages only — zero PHI to unverified links)
+        $vaccinations = !empty($verifiedPatientIds)
+            ? TreatmentRecord::whereIn('patient_id', $verifiedPatientIds)
+                ->whereNotNull('dose_number')
+                ->whereNull('voided_at')
+                ->where(function ($q) {
+                    $q->whereIn('status', ['completed', 'administered'])
+                      ->orWhereNotNull('treatment_date')
+                      ->orWhereDate('scheduled_date', '<', Carbon::today());
+                })
+                ->with(['patient', 'biteIncident'])
+                ->orderByRaw('COALESCE(treatment_date, scheduled_date) desc')
+                ->get()
+            : collect();
+
+        // 3b. Fetch External Referrals / Transfers-Out (verified linkages only, excluding void/cancelled)
+        $referredIncidents = !empty($verifiedPatientIds)
+            ? BiteIncident::whereIn('patient_id', $verifiedPatientIds)
+                ->whereNotIn('status', ['void', 'voided', 'duplicate', 'cancelled'])
+                ->where(function ($q) {
+                    $q->where('status', 'transferred_out')
+                      ->orWhere(function ($sub) {
+                          $sub->whereNotNull('transferred_to_facility')
+                              ->where('transferred_to_facility', '!=', '');
+                      });
+                })
+                ->with(['patient.details', 'clinic'])
+                ->orderByRaw('COALESCE(transferred_at, updated_at, bite_date) desc')
+                ->get()
+            : collect();
 
         // 4. Build patient profile map with relationships
         $patientMap = [];
@@ -84,20 +114,28 @@ class MobileHistoryService
         // 5. Format records
         $formattedAppointments = $this->formatAppointments($appointments, $patientMap);
         $formattedVaccinations = $this->formatVaccinations($vaccinations, $patientMap);
-        $allRecords = $this->mergeAndSortRecords($formattedAppointments, $formattedVaccinations);
+        $formattedReferrals = $this->formatReferrals($referredIncidents, $patientMap);
+        $allRecords = $this->mergeAndSortRecords($formattedAppointments, $formattedVaccinations, $formattedReferrals);
+
+        // Reuse already-built referral slips by bite_id in active_case to avoid duplicate queries
+        $referralSlipsByBiteId = $formattedReferrals
+            ->filter(fn ($r) => !empty($r['bite_id']) && !empty($r['referral_slip']))
+            ->mapWithKeys(fn ($r) => [(int) $r['bite_id'] => $r['referral_slip']])
+            ->all();
 
         // 6. Active case banner
-        $activeCase = $this->resolveActiveCase($user, $patientIds);
+        $activeCase = $this->resolveActiveCase($user, $patientIds, $verifiedPatientIds, $referralSlipsByBiteId);
 
         // 7. Summary metrics
         $completedVisits = $appointments->where('status', 'completed')->count() + $vaccinations->where('status', 'completed')->count();
         $completedVaccinations = $vaccinations->where('status', 'completed')->count();
-        $activeCasesCount = $activeCase ? 1 : 0;
+        $activeCasesCount = ($activeCase && ($activeCase['case_status'] ?? 'active') !== 'transferred_out') ? 1 : 0;
 
         return [
             'summary' => [
                 'total_visits' => $completedVisits > 0 ? $completedVisits : count($allRecords),
                 'total_vaccinations' => $completedVaccinations,
+                'total_referrals' => $formattedReferrals->count(),
                 'active_cases' => $activeCasesCount,
                 'patients' => array_values($patientMap),
             ],
@@ -129,10 +167,15 @@ class MobileHistoryService
 
             $eventDateTime = Carbon::parse("{$dateOnly} {$timeStr}");
 
+            $cancelReason = (string) ($app->cancellation_reason ?? '');
+            $isCancelledByReferral = $app->status === 'cancelled'
+                && (stripos($cancelReason, 'transfer') !== false || stripos($cancelReason, 'refer') !== false);
+
             $status = match ($app->status) {
                 'completed' => 'completed',
-                'missed', 'cancelled' => 'missed',
-                default => 'scheduled',
+                'cancelled' => $isCancelledByReferral ? 'transferred' : 'missed',
+                'missed'    => 'missed',
+                default     => 'scheduled',
             };
 
             $isVaccination = str_contains($app->appointment_type ?? '', 'vaccination');
@@ -202,6 +245,7 @@ class MobileHistoryService
                 'patient_name' => $pName,
                 'relationship' => $pRel,
                 'notes' => $app->notes,
+                'cancellation_reason' => $app->cancellation_reason,
                 'intake' => $intakeData,
                 'sort_timestamp' => $eventDateTime->timestamp,
                 'created_timestamp' => $app->created_at ? Carbon::parse($app->created_at)->timestamp : $eventDateTime->timestamp,
@@ -282,12 +326,57 @@ class MobileHistoryService
     }
 
     /**
+     * Format External Referrals / Transfers-Out as History Records with digital slip copy
+     */
+    private function formatReferrals(Collection $referredIncidents, array $patientMap): Collection
+    {
+        $referralService = app(PatientReferralSyncService::class);
+
+        return $referredIncidents->map(function (BiteIncident $incident) use ($patientMap, $referralService) {
+            $patient = $incident->patient;
+            $pInfo = $patientMap[$incident->patient_id] ?? null;
+            $pName = $pInfo ? $pInfo['name'] : ($patient ? "{$patient->first_name} {$patient->last_name}" : 'Patient');
+            $pRel = $pInfo ? $pInfo['relationship'] : 'self';
+
+            $slip = $patient ? $referralService->buildReferralSlip($patient, $incident) : null;
+            $facility = $slip['transferred_to_facility']
+                ?? ($incident->transferred_to_facility ?: 'External Health Facility');
+            $reason = $slip['transfer_reason']
+                ?? ($incident->transfer_reason ?: 'Clinical referral / continuity of care');
+
+            $transferCarbon = $incident->transferred_at
+                ? Carbon::parse($incident->transferred_at)
+                : ($incident->updated_at ? Carbon::parse($incident->updated_at) : Carbon::today());
+
+            return [
+                'id' => 'ref-' . $incident->bite_id,
+                'bite_id' => $incident->bite_id,
+                'type' => 'referrals',
+                'title' => "Referred to {$facility}",
+                'date_time' => $transferCarbon->format('F j, Y') . ' · Referral Slip',
+                'raw_date' => $transferCarbon->format('Y-m-d'),
+                'case_number' => $incident->case_number,
+                'status' => 'referred',
+                'patient_id' => $incident->patient_id,
+                'patient_name' => $pName,
+                'relationship' => $pRel,
+                'referred_to' => $facility,
+                'referral_reason' => $reason,
+                'referral_slip' => $slip,
+                'sort_timestamp' => $transferCarbon->timestamp,
+                'created_timestamp' => ($incident->transferred_at ?? $incident->updated_at ?? $transferCarbon)->timestamp,
+            ];
+        });
+    }
+
+    /**
      * Merge & Sort all timeline records descending (Newest to Oldest)
      */
-    private function mergeAndSortRecords(Collection $appointments, Collection $vaccinations): array
+    private function mergeAndSortRecords(Collection $appointments, Collection $vaccinations, Collection $referrals): array
     {
         return $appointments
             ->concat($vaccinations)
+            ->concat($referrals)
             ->sort(function ($a, $b) {
                 if ($b['sort_timestamp'] !== $a['sort_timestamp']) {
                     return $b['sort_timestamp'] <=> $a['sort_timestamp'];
@@ -304,24 +393,43 @@ class MobileHistoryService
     }
 
     /**
-     * Resolve Active Case & Next Dose Banner
+     * Resolve Active Case & Next Dose Banner (clinical episodes strictly for verified linkages)
+     *
+     * @param array<int, array<string, mixed>> $referralSlipsByBiteId
      */
-    private function resolveActiveCase(PatientAccount $user, array $patientIds): ?array
-    {
-        $latestBite = BiteIncident::whereIn('patient_id', $patientIds)
-            ->orderBy('bite_date', 'desc')
-            ->first();
+    private function resolveActiveCase(
+        PatientAccount $user,
+        array $patientIds,
+        array $verifiedPatientIds,
+        array $referralSlipsByBiteId = []
+    ): ?array {
+        $latestBite = !empty($verifiedPatientIds)
+            ? BiteIncident::whereIn('patient_id', $verifiedPatientIds)
+                ->whereNotIn('status', ['void', 'voided', 'duplicate', 'cancelled'])
+                ->with(['patient.details', 'clinic'])
+                ->orderBy('bite_date', 'desc')
+                ->orderBy('bite_id', 'desc')
+                ->first()
+            : null;
 
-        $nextScheduledDose = TreatmentRecord::whereIn('patient_id', $patientIds)
-            ->whereNotNull('dose_number')
-            ->where('status', 'scheduled')
-            ->whereDate('scheduled_date', '>=', Carbon::today())
-            ->orderBy('scheduled_date', 'asc')
-            ->first();
+        $nextScheduledDose = !empty($verifiedPatientIds)
+            ? TreatmentRecord::whereIn('patient_id', $verifiedPatientIds)
+                ->whereNotNull('dose_number')
+                ->whereNull('voided_at')
+                ->where('status', 'scheduled')
+                ->whereDate('scheduled_date', '>=', Carbon::today())
+                ->orderBy('scheduled_date', 'asc')
+                ->first()
+            : null;
 
-        $nextScheduledApp = Appointment::where(function ($q) use ($patientIds, $user) {
-            $q->whereIn('patient_id', $patientIds)
-              ->orWhere('booked_by_account_id', $user->id);
+        $nextScheduledApp = Appointment::where(function ($q) use ($verifiedPatientIds, $patientIds, $user) {
+            if (!empty($verifiedPatientIds)) {
+                $q->whereIn('patient_id', $verifiedPatientIds);
+            }
+            $q->orWhere(function ($own) use ($user, $patientIds) {
+                $own->where('booked_by_account_id', $user->id)
+                    ->whereIn('patient_id', $patientIds);
+            });
         })
         ->where('status', 'scheduled')
         ->where(function ($q) {
@@ -335,8 +443,30 @@ class MobileHistoryService
             return null;
         }
 
-        $caseNumber = $latestBite?->case_number 
+        $caseNumber = $latestBite?->case_number
             ?: ($latestBite ? 'BC-' . date('Y') . '-' . str_pad($latestBite->patient_id, 4, '0', STR_PAD_LEFT) : 'Case BC-' . date('Y'));
+
+        if ($latestBite && $latestBite->isTransferredOut()) {
+            $slip = $referralSlipsByBiteId[(int) $latestBite->bite_id]
+                ?? ($latestBite->patient
+                    ? app(PatientReferralSyncService::class)->buildReferralSlip($latestBite->patient, $latestBite)
+                    : null);
+            $facility = $slip['transferred_to_facility']
+                ?? ($latestBite->transferred_to_facility ?: 'External Facility');
+
+            return [
+                'case_number' => $caseNumber,
+                'case_status' => 'transferred_out',
+                'patient_id' => $latestBite->patient_id,
+                'transferred_to_facility' => $facility,
+                'next_dose_text' => "Referred to {$facility} · Tap for Digital Slip",
+                'due_badge_text' => 'Referred',
+                'referral_slip' => $slip,
+                'schedule_drift_days' => 0,
+                'schedule_adjustment_reason' => null,
+                'ideal_date' => null,
+            ];
+        }
 
         $nextDoseDate = null;
         $nextDoseName = 'Follow-up';
@@ -384,6 +514,8 @@ class MobileHistoryService
 
         return [
             'case_number' => $caseNumber,
+            'case_status' => $latestBite?->status ?? 'active',
+            'patient_id' => $latestBite?->patient_id,
             'next_dose_text' => $nextDoseText,
             'due_badge_text' => $dueBadgeText,
             'schedule_drift_days' => $driftDays,

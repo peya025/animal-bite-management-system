@@ -21,6 +21,7 @@ import {
   RegistrationFeesSection,
 } from './sections';
 import { useClinicModuleConfig } from '../../../../hooks/useClinicModuleConfig';
+import PlaceOfExposureSection from '../../../consultations/components/sections/PlaceOfExposureSection';
 
 export default function AddPatientModal({
   onClose,
@@ -78,6 +79,9 @@ export default function AddPatientModal({
   const [highlightDuplicateConfirmation, setHighlightDuplicateConfirmation] = useState(false);
 
   const loc = useAddressLocation();
+  const expLoc = useAddressLocation();
+  const expLocTouchedRef = useRef(false);
+  const showExposurePlace = isSectionEnabled('bite_intake_section_enabled') && isFieldVisible('bite_place');
   const dialogRef = useRef<HTMLDivElement>(null);
   const formRef = useRef<HTMLFormElement>(null);
   const summaryRef = useRef<HTMLParagraphElement>(null);
@@ -184,6 +188,40 @@ export default function AddPatientModal({
       return next;
     });
   }, [loc.useManual, loc.municipality, loc.barangay, loc.manualMun, loc.manualBrgy]);
+
+  // Sync Place of Exposure picker → enrolment.bite_place (format: [Purok, ]Barangay, Municipality)
+  useEffect(() => {
+    const expMun = (expLoc.useManual ? expLoc.manualMun : expLoc.munName).trim();
+    const expBrgy = (expLoc.useManual ? expLoc.manualBrgy : expLoc.brgyName).trim();
+    const expPurok = expLoc.purok.trim();
+
+    if (expMun || expBrgy || expPurok) {
+      expLocTouchedRef.current = true;
+    }
+
+    if (expMun && expBrgy) {
+      const composed = [expPurok, expBrgy, expMun].filter(Boolean).join(', ');
+      setEnrolment(prev => {
+        if (prev.bite_place === composed) return prev;
+        const next = { ...prev, bite_place: composed };
+        draft.saveDraft(next);
+        return next;
+      });
+      setFieldErrors(prev => {
+        if (!prev.bite_place) return prev;
+        const next = { ...prev };
+        delete next.bite_place;
+        return next;
+      });
+    } else if (expLocTouchedRef.current) {
+      setEnrolment(prev => {
+        if (!prev.bite_place) return prev;
+        const next = { ...prev, bite_place: '' };
+        draft.saveDraft(next);
+        return next;
+      });
+    }
+  }, [expLoc.munName, expLoc.brgyName, expLoc.manualMun, expLoc.manualBrgy, expLoc.useManual, expLoc.purok, draft]);
 
   const handleDialogKeys = (event: React.KeyboardEvent<HTMLDivElement>) => {
     if (event.key === 'Escape' && !event.defaultPrevented && !event.nativeEvent.isComposing) {
@@ -503,6 +541,17 @@ export default function AddPatientModal({
       newFieldErrors.nature_of_visit = 'Please select Nature of Visit';
     }
 
+    // Place of Exposure partial-entry validation (optional overall, but if started both Municipality and Barangay are required)
+    if (showExposurePlace) {
+      const expMun = (expLoc.useManual ? expLoc.manualMun : expLoc.munName).trim();
+      const expBrgy = (expLoc.useManual ? expLoc.manualBrgy : expLoc.brgyName).trim();
+      if ((expMun && !expBrgy) || (!expMun && expBrgy)) {
+        newFieldErrors.bite_place = expLoc.useManual
+          ? 'Please enter both Municipality and Barangay for Place of Exposure.'
+          : 'Please select both Municipality and Barangay for Place of Exposure.';
+      }
+    }
+
     // Validate Registration Fees if enabled
     const rigRule = config?.field_rules?.rig_fee ?? getFieldRule('rig_fee') ?? 'hidden';
     const arRule = config?.field_rules?.anti_rabies_fee ?? getFieldRule('anti_rabies_fee') ?? 'hidden';
@@ -688,6 +737,13 @@ export default function AddPatientModal({
             <button type="button" className="fm-btn fm-btn--cancel" style={{ fontSize: 12, padding: '4px 10px' }}
               onClick={() => {
                 setEnrolment(getInitialEnrolmentData());
+                expLocTouchedRef.current = false;
+                expLoc.setMunicipality('');
+                expLoc.setBarangay('');
+                expLoc.setPurok('');
+                expLoc.setManualMun('');
+                expLoc.setManualBrgy('');
+                expLoc.setUseManual(false);
                 setDuplicateMatches([]);
                 setHasExactDuplicate(false);
                 setConfirmedDifferentPerson(false);
@@ -757,6 +813,25 @@ export default function AddPatientModal({
           <ContactSection data={enrolment} onChange={handleFieldChange} errors={fieldErrors} />
           <SocioeconomicSection data={enrolment} onChange={handleFieldChange} />
           <GovProgramsSection data={enrolment} onChange={handleFieldChange} onDirectChange={handleDirectChange} errors={fieldErrors} />
+          {showExposurePlace && (
+            <PlaceOfExposureSection
+              expLoc={expLoc}
+              purok={expLoc.purok}
+              setPurok={expLoc.setPurok}
+              fullAddress={enrolment.bite_place}
+              error={fieldErrors.bite_place}
+              onClearError={() => {
+                setFieldErrors(prev => {
+                  if (!prev.bite_place) return prev;
+                  const next = { ...prev };
+                  delete next.bite_place;
+                  return next;
+                });
+              }}
+              disabled={saving}
+              required={false}
+            />
+          )}
           <RegistrationVitalsSection
             data={enrolment}
             onChange={handleFieldChange}

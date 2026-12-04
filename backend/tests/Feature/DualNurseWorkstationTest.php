@@ -198,7 +198,7 @@ class DualNurseWorkstationTest extends TestCase
         $this->assertDatabaseHas('audit_logs', ['action' => 'signature.applied', 'model_id' => $record->treatment_id, 'user_id' => $nurse->id]);
         $this->assertDatabaseHas('bite_incidents', [
             'bite_id' => $incident->bite_id,
-            'bite_place' => 'Matangad, Gitagum',
+            'bite_place' => 'Home', // Form 3 cannot overwrite place of exposure (read-only for nurse).
             'severity' => 'moderate', // Form 3 cannot overwrite the approved category.
             'exposure_mode' => 'scratch_abrasion',
             'exposure_type' => 'scratch',

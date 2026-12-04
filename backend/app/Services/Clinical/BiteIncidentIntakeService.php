@@ -171,6 +171,12 @@ class BiteIncidentIntakeService
                 ->max('episode_number') ?? 0) + 1;
 
             $missingExposureDate = $lockedIntake->bite_date === null;
+            $resolvedBitePlace = trim((string) (
+                $payload['bite_place']
+                ?? $payload['place_of_exposure']
+                ?? $lockedIntake->bite_place
+                ?? ''
+            ));
             $incident = BiteIncident::create([
                 'clinic_id' => $clinicId,
                 'patient_id' => $lockedIntake->patient_id,
@@ -181,7 +187,7 @@ class BiteIncidentIntakeService
                 // until a clinician records the actual patient-reported exposure date.
                 'bite_date' => $missingExposureDate ? $todayDate : $lockedIntake->bite_date,
                 'bite_date_is_provisional' => $missingExposureDate,
-                'bite_place' => null,
+                'bite_place' => $resolvedBitePlace !== '' ? $resolvedBitePlace : null,
                 'site_washed' => null,
                 'exposure_type' => 'unassessed',
                 'exposure_mode' => null,

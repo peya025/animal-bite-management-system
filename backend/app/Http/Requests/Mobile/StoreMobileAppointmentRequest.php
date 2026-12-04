@@ -67,7 +67,7 @@ class StoreMobileAppointmentRequest extends FormRequest
             $policy = $this->intakePolicy(false);
             $details = $patient->details;
             foreach (FormFieldCatalog::PROFILE_FIELDS as $field) {
-                $value = $details?->{$field};
+                $value = $field === 'date_of_birth' ? $patient->date_of_birth : $details?->{$field};
                 $context = ['civil_status' => $details?->civil_status, 'philhealth_member' => $details?->philhealth_member];
                 if ($policy->required($field, $context) && ($value === null || $value === '')) {
                     $validator->errors()->add('profile.'.$field, 'Complete this field in the selected patient profile before booking.');

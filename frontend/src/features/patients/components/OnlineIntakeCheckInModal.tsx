@@ -482,6 +482,7 @@ export default function OnlineIntakeCheckInModal({
         attending_provider: attendingProvider.trim() || user?.name || undefined,
         referred_by: hasReferralPaper && referredBy.trim() ? referredBy.trim() : undefined,
         mode_of_transaction: hasReferralPaper ? 'referral' : 'online',
+        bite_place: intake?.bite_place || undefined,
       });
 
       const queue = response.data?.queue;
@@ -583,6 +584,7 @@ export default function OnlineIntakeCheckInModal({
         attending_provider: attendingProvider.trim() || user?.name || undefined,
         referred_by: hasReferralPaper && referredBy.trim() ? referredBy.trim() : undefined,
         mode_of_transaction: hasReferralPaper ? 'referral' : 'online',
+        bite_place: intake?.bite_place || undefined,
       });
 
       const mergedPatient = response.data?.patient;
@@ -785,7 +787,7 @@ export default function OnlineIntakeCheckInModal({
             </div>
             <div>
               <span style={{ color: '#64748b', fontSize: '11px', display: 'block' }}>Incident Place</span>
-              <span style={{ color: '#0f172a' }}>{intake?.bite_place || 'Tagoloan, Misamis Oriental'}</span>
+              <span style={{ color: '#0f172a' }}>{intake?.bite_place || '—'}</span>
             </div>
             <div>
               <span style={{ color: '#64748b', fontSize: '11px', display: 'block' }}>Wound Location</span>

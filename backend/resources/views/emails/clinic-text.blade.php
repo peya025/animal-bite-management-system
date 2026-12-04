@@ -5,7 +5,7 @@
 
 @endforeach
 @if($activationCode)
-Your Activation Code: {{ $activationCode }}
+{{ $codeLabel }}: {{ $activationCode }}
 @endif
 @if($actionUrl)
 {{ $actionLabel }}: {{ $actionUrl }}

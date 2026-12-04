@@ -689,6 +689,7 @@ class VaccineInventoryController extends Controller
         }
 
         $totalDiscarded = (int) (clone $query)->sum('portions_discarded');
+        $totalWastedMl  = round((float) (clone $query)->sum('wasted_ml'), 2);
         $perPage        = min(100, max(5, (int) $request->input('per_page', 25)));
         $paginated      = $query->orderByDesc('disposed_at')->orderByDesc('wastage_id')->paginate($perPage);
 
@@ -700,7 +701,9 @@ class VaccineInventoryController extends Controller
                 'inventory_id'       => $w->inventory_id,
                 'vaccine_type'       => $w->vaccine_type,
                 'batch_number'       => $w->batch_number,
-                'portions_discarded' => $w->portions_discarded,
+                'portions_discarded' => (int) $w->portions_discarded,
+                'wasted_ml'          => $w->wasted_ml !== null ? (float) $w->wasted_ml : null,
+                'wasted_iu'          => $w->wasted_iu !== null ? (float) $w->wasted_iu : null,
                 'reason'             => $w->reason,
                 'disposed_at'        => $w->disposed_at?->format('Y-m-d H:i:s'),
                 'disposed_by_id'     => $w->disposed_by,
@@ -712,6 +715,7 @@ class VaccineInventoryController extends Controller
             'per_page'     => $paginated->perPage(),
             'summary'      => [
                 'total_portions_discarded' => $totalDiscarded,
+                'total_wasted_ml'          => $totalWastedMl,
                 'total_wastage_events'     => $paginated->total(),
             ],
         ]);

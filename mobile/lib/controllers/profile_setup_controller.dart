@@ -727,6 +727,7 @@ class ProfileSetupController extends ChangeNotifier {
         lastName.text.trim().isEmpty ||
         gender == null ||
         gender!.isEmpty ||
+        selectedBirthDate == null ||
         (activePolicy.isProfileFieldRequired('blood_type') &&
             (bloodType == null || bloodType!.isEmpty)) ||
         (activePolicy.isProfileFieldRequired('mother_maiden_name') &&
@@ -803,6 +804,10 @@ class ProfileSetupController extends ChangeNotifier {
     }
     if (gender == null || gender!.isEmpty) {
       setError('Gender is required.');
+      return (outcome: ProfileSaveOutcome.validationFailed, patient: null);
+    }
+    if (selectedBirthDate == null) {
+      setError('Date of birth is required.');
       return (outcome: ProfileSaveOutcome.validationFailed, patient: null);
     }
 

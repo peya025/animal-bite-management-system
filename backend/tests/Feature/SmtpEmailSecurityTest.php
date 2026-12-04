@@ -159,7 +159,7 @@ class SmtpEmailSecurityTest extends TestCase
         $account->createToken('test');
         $code = null;
         Event::listen(MessageSending::class, function ($event) use (&$code) {
-            preg_match('/Your Activation Code: ([A-Za-z0-9]{64})/', $event->message->getTextBody(), $matches);
+            preg_match('/Your Reset Code: ([A-Za-z0-9]{64})/', $event->message->getTextBody(), $matches);
             $code = $matches[1] ?? null;
         });
         $service = app(PatientPasswordRecovery::class);
@@ -323,5 +323,94 @@ class SmtpEmailSecurityTest extends TestCase
             'message' => 'The service is temporarily unavailable. Please contact the system administrator.',
         ]);
         \Illuminate\Support\Facades\Log::shouldHaveReceived('error')->once()->with('Invitation database operation failed.', ['sqlstate' => 42]);
+    }
+
+    public function test_password_reset_email_uses_reset_code_label_and_resolves_default_clinic_id(): void
+    {
+        $clinic = Clinic::create(['name' => 'Tagoloan ABTC']);
+        $account = PatientAccount::create(['name' => 'Self Registered', 'email' => 'patient@example.test', 'password' => 'old-password', 'is_active' => true]);
+        $captured = null;
+        Event::listen(MessageSending::class, function ($event) use (&$captured) {
+            $captured = $event->message;
+        });
+
+        app(PatientPasswordRecovery::class)->request($account->email);
+
+        $this->assertNotNull($captured);
+        $this->assertStringContainsString('Your Reset Code:', $captured->getTextBody());
+        $this->assertStringContainsString('Your Reset Code:', $captured->getHtmlBody());
+        $this->assertStringNotContainsString('Your Activation Code:', $captured->getTextBody());
+        $this->assertDatabaseHas('outbound_messages', [
+            'clinic_id' => $clinic->id,
+            'purpose' => 'password_reset',
+            'status' => 'accepted',
+        ]);
+    }
+
+    public function test_web_reset_form_preserves_email_without_flashing_token_and_completes_reset(): void
+    {
+        $clinic = Clinic::create(['name' => 'Tagoloan ABTC']);
+        $account = PatientAccount::create(['name' => 'Portal User', 'email' => 'patient@example.test', 'password' => 'old-password', 'is_active' => true]);
+        $account->createToken('mobile');
+        $code = null;
+        Event::listen(MessageSending::class, function ($event) use (&$code) {
+            if (preg_match('/Your Reset Code: ([A-Za-z0-9]{64})/', $event->message->getTextBody(), $matches)) {
+                $code = $matches[1];
+            }
+        });
+
+        app(PatientPasswordRecovery::class)->request($account->email);
+        $this->assertNotNull($code);
+
+        $this->get('/patient-portal/reset-password')
+            ->assertOk()
+            ->assertHeader('Referrer-Policy', 'no-referrer')
+            ->assertSee('name="token"', false)
+            ->assertSee('js/email-action.js', false);
+
+        // Validation error (password mismatch) retains email in old input without flashing token/password
+        $this->from('/patient-portal/reset-password')
+            ->post('/patient-portal/reset-password', [
+                'token' => $code,
+                'email' => $account->email,
+                'password' => 'NewPassword123!',
+                'password_confirmation' => 'Mismatch123!',
+            ])
+            ->assertRedirect('/patient-portal/reset-password')
+            ->assertSessionHasErrors('password')
+            ->assertSessionHas('_old_input.email', $account->email)
+            ->assertSessionMissing('_old_input.token')
+            ->assertSessionMissing('_old_input.password');
+
+        // Invalid token retains email and forces token input visible on redirect
+        $this->from('/patient-portal/reset-password')
+            ->post('/patient-portal/reset-password', [
+                'token' => str_repeat('z', 64),
+                'email' => $account->email,
+                'password' => 'NewPassword123!',
+                'password_confirmation' => 'NewPassword123!',
+            ])
+            ->assertRedirect('/patient-portal/reset-password')
+            ->assertSessionHasErrors('email')
+            ->assertSessionHas('_old_input.email', $account->email);
+
+        // Valid retry succeeds, updates password, revokes sessions, and logs security notice under clinic
+        $this->from('/patient-portal/reset-password')
+            ->post('/patient-portal/reset-password', [
+                'token' => $code,
+                'email' => $account->email,
+                'password' => 'NewPassword123!',
+                'password_confirmation' => 'NewPassword123!',
+            ])
+            ->assertRedirect('/patient-portal/reset-password')
+            ->assertSessionHas('status');
+
+        $this->assertTrue(Hash::check('NewPassword123!', $account->fresh()->password));
+        $this->assertSame(0, $account->tokens()->count());
+        $this->assertDatabaseHas('outbound_messages', [
+            'clinic_id' => $clinic->id,
+            'purpose' => 'password_changed',
+            'status' => 'accepted',
+        ]);
     }
 }

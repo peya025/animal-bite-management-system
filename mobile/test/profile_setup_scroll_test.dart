@@ -82,6 +82,14 @@ void main() {
     await tester.tap(maleFinder);
     await tester.pumpAndSettle();
 
+    // Select date of birth
+    final dobIconFinder = find.byIcon(Icons.calendar_today_outlined);
+    await tester.ensureVisible(dobIconFinder);
+    await tester.tap(dobIconFinder);
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('OK'));
+    await tester.pumpAndSettle();
+
     // Scroll down to Continue button
     final continueButtonFinder = find.widgetWithText(ElevatedButton, 'Continue');
     await tester.ensureVisible(continueButtonFinder);
@@ -121,13 +129,21 @@ void main() {
     await tester.tap(continueButtonFinder);
     await tester.pumpAndSettle();
 
-    // Gender should be highlighted in red with error text
+    // Gender and Date of Birth should be highlighted in red with error text
     expect(find.text('Please select a gender.'), findsWidgets);
+    expect(find.text('Date of birth is required.'), findsWidgets);
 
-    // Now tap Male chip - error should clear
+    // Now tap Male chip and pick date of birth - errors should clear
     final maleFinder = find.text('Male');
     await tester.ensureVisible(maleFinder);
     await tester.tap(maleFinder);
+    await tester.pumpAndSettle();
+
+    final dobIconFinder = find.byIcon(Icons.calendar_today_outlined);
+    await tester.ensureVisible(dobIconFinder);
+    await tester.tap(dobIconFinder);
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('OK'));
     await tester.pumpAndSettle();
 
     // Proceed to Step 2

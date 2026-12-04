@@ -22,6 +22,7 @@ class ConfiguredFieldPolicy {
   final FormConfiguration config;
 
   static const profileFields = <String>[
+    'date_of_birth',
     'blood_type',
     'mother_maiden_name',
     'civil_status',
@@ -54,6 +55,7 @@ class ConfiguredFieldPolicy {
   ];
 
   static const _profileSectionsByField = <String, String>{
+    'date_of_birth': 'patient_registration_enabled',
     'blood_type': 'patient_registration_enabled',
     'mother_maiden_name': 'patient_registration_enabled',
     'civil_status': 'patient_registration_enabled',
@@ -74,6 +76,7 @@ class ConfiguredFieldPolicy {
   };
 
   static const _profileFieldLabels = <String, String>{
+    'date_of_birth': 'Date of birth',
     'blood_type': 'Blood type',
     'mother_maiden_name': "Mother's maiden name",
     'civil_status': 'Civil status',
@@ -99,9 +102,13 @@ class ConfiguredFieldPolicy {
   bool isProfileSectionEnabled(String sectionKey) =>
       config.profile.isSectionEnabled(sectionKey);
 
-  String rawProfileRule(String field) => config.profile.ruleFor(field);
+  String rawProfileRule(String field) =>
+      field == 'date_of_birth' ? 'required' : config.profile.ruleFor(field);
 
   bool _isBaseProfileFieldVisible(String field) {
+    if (field == 'date_of_birth') {
+      return true;
+    }
     final section = _profileSectionsByField[field];
     if (section != null && !isProfileSectionEnabled(section)) {
       return false;
@@ -204,6 +211,7 @@ class ConfiguredFieldPolicy {
     final civilStatus = details?.civilStatus;
     final philhealthMember = details?.philhealthMember;
     final values = <String, String?>{
+      'date_of_birth': patient.dateOfBirth,
       'blood_type': details?.bloodType,
       'mother_maiden_name': details?.motherMaidenName,
       'civil_status': details?.civilStatus,

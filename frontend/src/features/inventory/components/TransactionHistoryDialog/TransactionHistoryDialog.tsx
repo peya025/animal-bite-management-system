@@ -14,6 +14,8 @@ interface Transaction {
   staff_id: number;
   transaction_type: string;
   quantity: number;
+  balanced?: number | null;
+  reference_id?: string | null;
   transaction_date: string;
   remarks: string | null;
   staff?: { name: string };
@@ -56,13 +58,18 @@ export default function TransactionHistoryDialog({
     return () => window.clearTimeout(timer);
   }, [open, item]);
 
+  const dosesPerVial = item?.doses_per_vial && item.doses_per_vial > 1 ? item.doses_per_vial : null;
+
   return (
-    <Dialog open={open} onClose={onClose} maxWidth="md" fullWidth>
-      <DialogTitle sx={{ fontWeight: 700, pb: 0 }}>
-        Transaction History
+    <Dialog open={open} onClose={onClose} maxWidth="lg" fullWidth>
+      <DialogTitle sx={{ fontWeight: 700, pb: 1.25 }}>
+        Batch Transaction History
         {item && (
           <Typography variant="body2" color="text.secondary" sx={{ mt: 0.5 }}>
             {item.vaccine_type} — Batch {item.batch_number}
+            {dosesPerVial
+              ? ` · ${dosesPerVial} doses/vial (sealed vial deducted once when opened; shared doses tracked under Inventory Transaction)`
+              : ''}
           </Typography>
         )}
       </DialogTitle>
@@ -78,63 +85,122 @@ export default function TransactionHistoryDialog({
             <Typography>No transactions recorded yet</Typography>
           </Box>
         ) : (
-          <TableContainer>
-            <Table size="small">
+          <TableContainer sx={{ maxHeight: 480 }}>
+            <Table size="small" stickyHeader>
               <TableHead>
-                <TableRow sx={{ bgcolor: 'grey.50' }}>
-                  {['Date', 'Type', 'Quantity', 'Staff', 'Remarks'].map((h) => (
+                <TableRow>
+                  {[
+                    { label: 'Date', align: 'left' as const },
+                    { label: 'Type', align: 'left' as const },
+                    { label: 'Vial / Ref', align: 'left' as const },
+                    { label: 'Sealed Vials', align: 'right' as const },
+                    { label: 'Balance', align: 'right' as const },
+                    { label: 'Staff', align: 'left' as const },
+                    { label: 'Remarks', align: 'left' as const },
+                  ].map((col) => (
                     <TableCell
-                      key={h}
-                      sx={{ fontWeight: 700 }}
-                      align={h === 'Quantity' ? 'right' : 'left'}
+                      key={col.label}
+                      sx={{ fontWeight: 700, whiteSpace: 'nowrap' }}
+                      align={col.align}
                     >
-                      {h}
+                      {col.label}
                     </TableCell>
                   ))}
                 </TableRow>
               </TableHead>
               <TableBody>
-                {transactions.map((tx) => (
-                  <TableRow key={tx.transaction_id} hover>
-                    <TableCell>
-                      {new Date(tx.transaction_date).toLocaleDateString('en-US', {
-                        month: 'short',
-                        day: 'numeric',
-                        year: 'numeric',
-                      })}
-                    </TableCell>
-                    <TableCell>
-                      <Chip
-                        label={
-                          tx.transaction_type.charAt(0).toUpperCase() +
-                          tx.transaction_type.slice(1)
-                        }
-                        color={TX_COLOR[tx.transaction_type] ?? 'default'}
-                        size="small"
-                        variant="outlined"
-                      />
-                    </TableCell>
-                    <TableCell align="right">
-                      <Typography
-                        sx={{
-                          fontWeight: 600,
-                          color: ['expired', 'disposed', 'used'].includes(tx.transaction_type)
-                            ? 'error.main'
-                            : 'success.main',
-                        }}
-                      >
-                        {['expired', 'disposed', 'used'].includes(tx.transaction_type) ? '−' : '+'}
-                        {tx.quantity}
-                      </Typography>
-                    </TableCell>
-                    <TableCell>{tx.staff?.name ?? '—'}</TableCell>
-                    <TableCell sx={{ maxWidth: 200 }}>
-                      <Typography variant="body2" noWrap title={tx.remarks ?? ''}>
-                        {tx.remarks || '—'}
-                      </Typography>
-                    </TableCell>
-                  </TableRow>
-                ))}
+                {transactions.map((tx) => {
+                  const qty = Number(tx.quantity ?? 0);
+                  const isOutflow = ['expired', 'disposed', 'used'].includes(tx.transaction_type) || qty < 0;
+                  const absQty = Math.abs(qty);
+                  const unitWord = absQty === 1 ? 'vial' : 'vials';
+                  const refText = tx.reference_id ? String(tx.reference_id).trim() : '';
+                  const isVialCode = /^V-\d+$/i.test(refText);
+
+                  return (
+                    <TableRow key={tx.transaction_id} hover>
+                      <TableCell sx={{ whiteSpace: 'nowrap' }}>
+                        {new Date(tx.transaction_date).toLocaleDateString('en-US', {
+                          month: 'short',
+                          day: 'numeric',
+                          year: 'numeric',
+                        })}
+                      </TableCell>
+                      <TableCell>
+                        <Chip
+                          label={
+                            tx.transaction_type.charAt(0).toUpperCase() +
+                            tx.transaction_type.slice(1)
+                          }
+                          color={TX_COLOR[tx.transaction_type] ?? 'default'}
+                          size="small"
+                          variant="outlined"
+                        />
+                      </TableCell>
+                      <TableCell sx={{ whiteSpace: 'nowrap' }}>
+                        {refText ? (
+                          isVialCode ? (
+                            <Chip
+                              label={refText}
+                              size="small"
+                              sx={{ fontWeight: 700, fontSize: 11, height: 22 }}
+                            />
+                          ) : (
+                            <Typography variant="body2" sx={{ fontFamily: 'monospace', fontSize: 12 }}>
+                              #{refText}
+                            </Typography>
+                          )
+                        ) : (
+                          '—'
+                        )}
+                      </TableCell>
+                      <TableCell align="right" sx={{ whiteSpace: 'nowrap' }}>
+                        {absQty === 0 ? (
+                          <Box>
+                            <Typography
+                              sx={{
+                                fontWeight: 600,
+                                fontSize: 13,
+                                color: 'text.secondary',
+                                fontVariantNumeric: 'tabular-nums',
+                              }}
+                            >
+                              0 vials
+                            </Typography>
+                            {tx.transaction_type === 'disposed' && (
+                              <Typography sx={{ fontSize: 10.5, color: 'text.secondary' }}>
+                                portion disposal
+                              </Typography>
+                            )}
+                          </Box>
+                        ) : (
+                          <Typography
+                            sx={{
+                              fontWeight: 700,
+                              fontSize: 13,
+                              color: isOutflow ? 'error.main' : 'success.main',
+                              fontVariantNumeric: 'tabular-nums',
+                            }}
+                          >
+                            {isOutflow ? '−' : '+'}
+                            {absQty} {unitWord}
+                          </Typography>
+                        )}
+                      </TableCell>
+                      <TableCell align="right" sx={{ whiteSpace: 'nowrap', fontVariantNumeric: 'tabular-nums' }}>
+                        {tx.balanced !== null && tx.balanced !== undefined
+                          ? `${tx.balanced} ${tx.balanced === 1 ? 'vial' : 'vials'}`
+                          : '—'}
+                      </TableCell>
+                      <TableCell sx={{ whiteSpace: 'nowrap' }}>{tx.staff?.name ?? '—'}</TableCell>
+                      <TableCell sx={{ minWidth: 240, maxWidth: 380 }}>
+                        <Typography variant="body2" sx={{ whiteSpace: 'normal', lineHeight: 1.4 }}>
+                          {tx.remarks || '—'}
+                        </Typography>
+                      </TableCell>
+                    </TableRow>
+                  );
+                })}
               </TableBody>
             </Table>
           </TableContainer>

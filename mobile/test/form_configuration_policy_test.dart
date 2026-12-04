@@ -76,6 +76,35 @@ FormConfiguration buildConfig({
 }
 
 void main() {
+  test('date_of_birth stays visible and required even when section disabled or rule hidden', () {
+    final policy = ConfiguredFieldPolicy(
+      buildConfig(
+        profileSections: {'patient_registration_enabled': false},
+        profileRules: {'date_of_birth': 'hidden'},
+      ),
+    );
+    expect(policy.isProfileFieldVisible('date_of_birth'), isTrue);
+    expect(policy.isProfileFieldRequired('date_of_birth'), isTrue);
+
+    const patientWithoutDob = PatientProfile(
+      id: 2,
+      name: 'Maria Santos',
+      firstName: 'Maria',
+      lastName: 'Santos',
+      relationship: 'dependent',
+      status: 'verified',
+      details: PatientDetailsProfile(
+        addressMunicipality: 'Tagoloan',
+        addressBarangay: 'Poblacion',
+        province: 'Misamis Oriental',
+      ),
+    );
+    expect(
+      policy.missingRequiredProfileFields(patientWithoutDob),
+      contains('date_of_birth'),
+    );
+  });
+
   test('spouse_name requires married civil_status and hides if parent hidden', () {
     final policy = ConfiguredFieldPolicy(
       buildConfig(profileRules: {'spouse_name': 'required'}),
@@ -139,6 +168,7 @@ void main() {
       name: 'Juan Dela Cruz',
       firstName: 'Juan',
       lastName: 'Dela Cruz',
+      dateOfBirth: '1990-05-15',
       relationship: 'self',
       status: 'verified',
       details: PatientDetailsProfile(

@@ -125,15 +125,14 @@ class PatientService
                 break;
 
             case 'pre_registered':
-                $query->where(function ($q) {
-                    $q->where('registration_source', 'mobile')
-                      ->orWhereHas('accounts');
-                })->whereDoesntHave('biteIntakes')
-                  ->whereDoesntHave('appointments');
+                $this->applyPreRegisteredFilter($query);
                 break;
 
             case 'all':
             default:
+                $query->whereNot(function ($q) {
+                    $this->applyPreRegisteredFilter($q);
+                });
                 break;
         }
 
@@ -184,7 +183,11 @@ class PatientService
 
         $paginated = $query->paginate($perPage);
 
-        $allCount = Patient::where('clinic_id', $clinicId)->count();
+        $allCount = Patient::where('clinic_id', $clinicId)
+            ->whereNot(function ($q) {
+                $this->applyPreRegisteredFilter($q);
+            })
+            ->count();
 
         $todayQueueCount = Patient::where('clinic_id', $clinicId)->whereHas('queues', function ($qu) use ($todayDate, $startOfDay, $endOfDay) {
             $qu->whereNull('deleted_at')
@@ -218,12 +221,11 @@ class PatientService
             })->whereIn('status', ['scheduled', 'missed']);
         })->count();
 
-        $preRegisteredCount = Patient::where('clinic_id', $clinicId)->where(function ($q) {
-            $q->where('registration_source', 'mobile')
-              ->orWhereHas('accounts');
-        })->whereDoesntHave('biteIntakes')
-          ->whereDoesntHave('appointments')
-          ->count();
+        $preRegisteredCount = Patient::where('clinic_id', $clinicId)
+            ->where(function ($q) {
+                $this->applyPreRegisteredFilter($q);
+            })
+            ->count();
 
         $res = $paginated->toArray();
         foreach ($paginated->items() as $idx => $patientModel) {
@@ -236,6 +238,41 @@ class PatientService
         $res['pre_registered_count'] = $preRegisteredCount;
 
         return $res;
+    }
+
+    /**
+     * Constraint identifying pre-registered mobile-only patients who have not yet
+     * submitted an intake, booked an active appointment, recorded a bite incident,
+     * or been checked in / treated at the clinic.
+     */
+    private function applyPreRegisteredFilter($query): void
+    {
+        $query->where(function ($q) {
+            $q->where(function ($mobile) {
+                $mobile->whereNotNull('registration_source')
+                       ->where('registration_source', 'mobile');
+            })->orWhere(function ($acc) {
+                $acc->whereNull('registered_by')
+                    ->whereHas('accounts');
+            });
+        })
+        ->whereDoesntHave('biteIntakes', function ($q) {
+            $q->where(function ($sub) {
+                $sub->whereNull('appointment_id')
+                    ->orWhereHas('appointment', fn ($aq) => $aq->where('status', '!=', 'cancelled'));
+            });
+        })
+        ->whereDoesntHave('appointments', function ($q) {
+            $q->where('status', '!=', 'cancelled');
+        })
+        ->whereDoesntHave('biteIncidents')
+        ->whereDoesntHave('queues', function ($q) {
+            $q->whereNull('deleted_at')
+              ->where('status', '!=', 'cancelled');
+        })
+        ->whereDoesntHave('treatmentRecords', function ($q) {
+            $q->whereNull('voided_at');
+        });
     }
 
     /**
@@ -472,7 +509,15 @@ class PatientService
                 fn($f) => !empty($rawInput[$f])
             );
 
-            if ($hasVitals || \App\Support\RegistrationAnimal::values($validated)) {
+            $bitePlace = trim((string) (
+                $validated['bite_place']
+                ?? $validated['place_of_exposure']
+                ?? $rawInput['bite_place']
+                ?? $rawInput['place_of_exposure']
+                ?? ''
+            ));
+
+            if ($hasVitals || \App\Support\RegistrationAnimal::values($validated) || $bitePlace !== '') {
                 $biteIncident = BiteIncident::create([
                     'clinic_id'             => $clinicId,
                     'patient_id'            => $patient->patient_id,
@@ -483,7 +528,7 @@ class PatientService
                         ? Carbon::parse($rawInput['reg_date_of_consultation'])->toDateString()
                         : Carbon::now('Asia/Manila')->toDateString(),
                     ...(BiteIncident::supportsProvisionalBiteDateColumn() ? ['bite_date_is_provisional' => true] : []),
-                    'bite_place'            => null,
+                    'bite_place'            => $bitePlace !== '' ? $bitePlace : null,
                     'site_washed'           => null,
                     'exposure_type'         => 'unassessed',
                     'exposure_mode'         => null,
@@ -640,9 +685,18 @@ class PatientService
             }
             $patient->update($patientUpdate);
             if (!empty($validated['animal_bite_id'])) {
-                $patient->biteIncidents()->where('clinic_id', $patient->clinic_id)
-                    ->findOrFail($validated['animal_bite_id'])
-                    ->update(\App\Support\RegistrationAnimal::values($validated));
+                $incidentUpdates = \App\Support\RegistrationAnimal::values($validated);
+                if (array_key_exists('bite_place', $validated) || array_key_exists('place_of_exposure', $validated)) {
+                    $updatedPlace = trim((string) ($validated['bite_place'] ?? $validated['place_of_exposure'] ?? ''));
+                    if ($updatedPlace !== '') {
+                        $incidentUpdates['bite_place'] = $updatedPlace;
+                    }
+                }
+                if (!empty($incidentUpdates)) {
+                    $patient->biteIncidents()->where('clinic_id', $patient->clinic_id)
+                        ->findOrFail($validated['animal_bite_id'])
+                        ->update($incidentUpdates);
+                }
             }
 
             $detailsFields = [

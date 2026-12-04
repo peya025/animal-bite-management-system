@@ -34,6 +34,8 @@ import { isValidFourDigitYearDate, sanitizeDateInput } from '../../../shared/uti
 import { useAuth } from '../../../shared/contexts/AuthContext';
 import type { Patient, RegistrationFeePayload } from '../types';
 import { getMembershipByType, getPatientMemberships } from '../utils/memberships';
+import { useAddressLocation } from '../hooks';
+import PlaceOfExposureSection from '../../consultations/components/sections/PlaceOfExposureSection';
 
 interface PatientDetailsModalProps {
   open: boolean;
@@ -439,6 +441,7 @@ export default function PatientDetailsModal({
 
   const getInitialNewExposure = () => ({
     bite_date: new Date().toISOString().slice(0, 10),
+    bite_place: '',
     mode_of_transaction: 'walk-in',
     reg_date_of_consultation: new Date().toISOString().slice(0, 10),
     reg_consultation_time: new Date().toTimeString().slice(0, 5),
@@ -476,7 +479,8 @@ export default function PatientDetailsModal({
   };
 
   const [newExposureOpen, setNewExposureOpen] = useState(false);
-  const [newExposure, setNewExposure] = useState<RegistrationVitalsFields & { bite_date: string; registration_fee?: RegistrationFeePayload }>(getInitialNewExposure);
+  const [newExposure, setNewExposure] = useState<RegistrationVitalsFields & { bite_date: string; bite_place?: string; registration_fee?: RegistrationFeePayload }>(getInitialNewExposure);
+  const reExpLoc = useAddressLocation();
   const [showConfirmModal, setShowConfirmModal] = useState(false);
   const [savingExposure, setSavingExposure] = useState(false);
   const [successData, setSuccessData] = useState<{
@@ -489,6 +493,33 @@ export default function PatientDetailsModal({
 
   const reExposureFormRef = useRef<HTMLDivElement | null>(null);
   const submitBtnRef = useRef<HTMLButtonElement | null>(null);
+
+  useEffect(() => {
+    if (!newExposureOpen) {
+      reExpLoc.setMunicipality('');
+      reExpLoc.setBarangay('');
+      reExpLoc.setPurok('');
+      reExpLoc.setManualMun('');
+      reExpLoc.setManualBrgy('');
+      reExpLoc.setUseManual(false);
+      return;
+    }
+    const expMun = (reExpLoc.useManual ? reExpLoc.manualMun : reExpLoc.munName).trim();
+    const expBrgy = (reExpLoc.useManual ? reExpLoc.manualBrgy : reExpLoc.brgyName).trim();
+    const expPurok = reExpLoc.purok.trim();
+    if (expMun && expBrgy) {
+      const composed = [expPurok, expBrgy, expMun].filter(Boolean).join(', ');
+      setNewExposure((prev) => (prev.bite_place === composed ? prev : { ...prev, bite_place: composed }));
+      setFormErrors((prev) => {
+        if (!prev.bite_place) return prev;
+        const next = { ...prev };
+        delete next.bite_place;
+        return next;
+      });
+    } else {
+      setNewExposure((prev) => (!prev.bite_place ? prev : { ...prev, bite_place: '' }));
+    }
+  }, [newExposureOpen, reExpLoc.munName, reExpLoc.brgyName, reExpLoc.manualMun, reExpLoc.manualBrgy, reExpLoc.useManual, reExpLoc.purok]);
 
   const handleVitalsChange = (key: any) => (
     ev: React.ChangeEvent<HTMLInputElement | HTMLSelectElement | HTMLTextAreaElement>
@@ -608,6 +639,15 @@ export default function PatientDetailsModal({
       errors.bite_date = 'Please enter a valid 4-digit year.';
     } else if (newExposure.bite_date > today) {
       errors.bite_date = 'Date of re-exposure cannot be in the future.';
+    }
+
+    // Place of Exposure partial-entry guard
+    const reExpMun = (reExpLoc.useManual ? reExpLoc.manualMun : reExpLoc.munName).trim();
+    const reExpBrgy = (reExpLoc.useManual ? reExpLoc.manualBrgy : reExpLoc.brgyName).trim();
+    if ((reExpMun && !reExpBrgy) || (!reExpMun && reExpBrgy)) {
+      errors.bite_place = reExpLoc.useManual
+        ? 'Please enter both Municipality and Barangay for Place of Exposure.'
+        : 'Please select both Municipality and Barangay for Place of Exposure.';
     }
 
     // Section II: Referral health facility
@@ -730,6 +770,7 @@ export default function PatientDetailsModal({
       const res = await api.post('/cases/new-exposure', {
         patient_id: patientId,
         bite_date: newExposure.bite_date,
+        bite_place: newExposure.bite_place?.trim() || undefined,
         animal_type: newExposure.animal_type || undefined,
         animal_type_others: newExposure.animal_type_others || undefined,
         animal_status: newExposure.animal_status || undefined,
@@ -861,6 +902,7 @@ export default function PatientDetailsModal({
       const res = await api.post('/cases/new-exposure', {
         patient_id: patientId,
         bite_date: newExposure.bite_date,
+        bite_place: newExposure.bite_place?.trim() || undefined,
         animal_type: newExposure.animal_type || undefined,
         animal_type_others: newExposure.animal_type_others || undefined,
         animal_status: newExposure.animal_status || undefined,
@@ -1436,6 +1478,25 @@ export default function PatientDetailsModal({
                 </div>
 
                 {/* Section III. Consultation Details & Vitals */}
+                <div style={{ marginBottom: 20 }}>
+                  <PlaceOfExposureSection
+                    expLoc={reExpLoc}
+                    purok={reExpLoc.purok}
+                    setPurok={reExpLoc.setPurok}
+                    fullAddress={newExposure.bite_place}
+                    error={formErrors.bite_place}
+                    onClearError={() => {
+                      setFormErrors((prev) => {
+                        if (!prev.bite_place) return prev;
+                        const next = { ...prev };
+                        delete next.bite_place;
+                        return next;
+                      });
+                    }}
+                    disabled={savingExposure}
+                    required={false}
+                  />
+                </div>
                 <RegistrationVitalsSection
                   referralPatient={p}
                   layout="two-column"

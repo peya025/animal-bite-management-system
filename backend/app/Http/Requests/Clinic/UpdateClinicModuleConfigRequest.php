@@ -104,7 +104,7 @@ class UpdateClinicModuleConfigRequest extends FormRequest
             'clinical_options.attending_providers.*.is_custom' => 'sometimes|boolean',
         ];
 
-        $optionalNewKeys = ['rig_fee', 'anti_rabies_fee', 'additional_fees', 'blood_pressure', 'temperature', 'weight', 'height'];
+        $optionalNewKeys = ['date_of_birth', 'rig_fee', 'anti_rabies_fee', 'additional_fees', 'blood_pressure', 'temperature', 'weight', 'height'];
 
         foreach (array_keys($service->getDefaultFieldRules()) as $fieldKey) {
             if (in_array($fieldKey, $optionalNewKeys, true)) {
@@ -187,7 +187,17 @@ class UpdateClinicModuleConfigRequest extends FormRequest
                 }
             }
 
-            // 4. Enforce locked clinical safeguards (LF1: exposure_category must be required)
+            // 4. Enforce locked clinical & identity safeguards (LF1: exposure_category, date_of_birth must be required)
+            if ($this->has('field_rules.date_of_birth')) {
+                $dobVal = $this->input('field_rules.date_of_birth');
+                if ($dobVal !== 'required') {
+                    $validator->errors()->add(
+                        'field_rules.date_of_birth',
+                        "The 'date_of_birth' field is an essential identity safeguard for duplicate patient prevention and must be 'required'."
+                    );
+                }
+            }
+
             if ($this->has('field_rules.exposure_category')) {
                 $exposureCategoryVal = $this->input('field_rules.exposure_category');
                 if ($exposureCategoryVal !== 'required') {

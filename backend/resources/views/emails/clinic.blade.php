@@ -8,7 +8,7 @@
 <tr><td style="padding:24px;line-height:1.6;">
 <h1 style="font-size:22px;">{{ $heading }}</h1>
 @foreach($lines as $line)<p>{{ $line }}</p>@endforeach
-@if($activationCode)<p><strong>Your Activation Code:</strong></p><p style="overflow-wrap:anywhere;word-break:break-all;">{{ $activationCode }}</p>@endif
+@if($activationCode)<p><strong>{{ $codeLabel }}:</strong></p><p style="overflow-wrap:anywhere;word-break:break-all;">{{ $activationCode }}</p>@endif
 @if($actionUrl)<p><a href="{{ $actionUrl }}" style="display:inline-block;background:#087f6c;color:white;padding:12px 20px;text-decoration:none;">{{ $actionLabel }}</a></p><p style="word-break:break-all;">{{ $actionUrl }}</p>@endif
 </td></tr><tr><td style="padding:20px;border-top:1px solid #dde8e4;font-size:13px;">Tagoloan Animal Bite Treatment Center<br>Please contact the clinic if you need assistance.</td></tr>
 </table></td></tr></table></body></html>

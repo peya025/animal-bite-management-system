@@ -306,6 +306,7 @@ class MockMobileApi {
   }
 
   static const _profileDefaults = <String, String>{
+    'date_of_birth': 'required',
     'blood_type': 'optional', 'mother_maiden_name': 'optional',
     'civil_status': 'optional', 'spouse_name': 'optional',
     'address_municipality': 'required', 'address_barangay': 'required',

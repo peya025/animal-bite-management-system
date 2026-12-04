@@ -295,4 +295,154 @@ class Form2PlaceOfExposureTest extends TestCase
         $intake->refresh();
         $this->assertSame('Zone 2, Sta. Ines, Tagoloan', $intake->bite_place);
     }
+
+    public function test_registration_saves_place_of_exposure_prefills_doctor_and_is_readonly_for_nurse(): void
+    {
+        $regStaff = User::factory()->create([
+            'clinic_id' => $this->clinic->id,
+            'role' => 'registration',
+            'is_active' => true,
+        ]);
+
+        Sanctum::actingAs($regStaff);
+
+        $createRes = $this->postJson('/api/patients', [
+            'first_name' => 'Maria',
+            'last_name' => 'Santos',
+            'gender' => 'female',
+            'date_of_birth' => '1998-04-12',
+            'contact_number' => '09171234567',
+            'address' => 'Purok 2, Poblacion, Tagoloan, Misamis Oriental',
+            'address_municipality' => 'Tagoloan',
+            'address_barangay' => 'Poblacion',
+            'address_purok' => 'Purok 2',
+            'bite_place' => 'Purok 4, Natumolan, Tagoloan',
+            'reg_date_of_consultation' => '2026-11-07',
+            'reg_consultation_time' => '09:30',
+            'nature_of_visit' => 'new_consultation',
+        ]);
+        $createRes->assertCreated();
+
+        $patientId = $createRes->json('patient.patient_id') ?? $createRes->json('patient_id');
+        $incident = BiteIncident::where('patient_id', $patientId)->latest('bite_id')->firstOrFail();
+        $this->assertSame('Purok 4, Natumolan, Tagoloan', $incident->bite_place);
+
+        // Doctor Form 2 prefills the Registration place of exposure
+        Sanctum::actingAs($this->doctor);
+        $this->getJson("/api/treatment-records/patient/{$patientId}?bite_id={$incident->bite_id}")
+            ->assertOk()
+            ->assertJsonPath('place_of_exposure', 'Purok 4, Natumolan, Tagoloan');
+
+        // Doctor approves treatment plan without changing place_of_exposure
+        $this->postJson('/api/treatment-records', [
+            'patient_id' => $patientId,
+            'bite_id' => $incident->bite_id,
+            'exposure_category' => 'II',
+            'place_of_exposure' => 'Purok 4, Natumolan, Tagoloan',
+            'nature_of_visit' => 'new_consultation',
+            'consultation_types' => ['injury'],
+            'chief_complaints' => 'Dog bite on ankle',
+            'consultation_date' => '2026-11-07',
+            'treatment_plan' => 'full_pep',
+            'prescribed_vaccine_type' => 'Rabipur',
+            'prophylaxis_orders' => [
+                'tetanus_category' => 'not_indicated',
+                'tetanus_vaccine' => 'none',
+                'tetanus_passive' => 'none',
+                'rig' => 'none',
+            ],
+        ])->assertCreated();
+
+        // Nurse Form 3 sees place_of_exposure read-only and cannot overwrite it via either endpoint
+        Sanctum::actingAs($this->nurse);
+        $this->getJson("/api/tagoloan-treatment-cards/patient/{$patientId}?bite_id={$incident->bite_id}")
+            ->assertOk()
+            ->assertJsonPath('bite_incident.bite_place', 'Purok 4, Natumolan, Tagoloan');
+
+        $this->postJson('/api/tagoloan-treatment-cards', [
+            'patient_id' => $patientId,
+            'bite_id' => $incident->bite_id,
+            'card_date' => '2026-11-07',
+            'place_of_exposure' => 'Attempted Nurse Overwrite',
+            'mode_of_exposure' => 'transdermal_bite',
+            'body_part_exposed' => 'lower_extremities',
+            'animal_type' => 'dog',
+        ])->assertOk();
+
+        $this->assertSame('Purok 4, Natumolan, Tagoloan', $incident->fresh()->bite_place);
+
+        $this->postJson('/api/vaccination-records', [
+            'patient_id' => $patientId,
+            'bite_id' => $incident->bite_id,
+            'place_of_exposure' => 'Attempted Nurse Overwrite 2',
+            'mode_of_exposure' => ['transdermal_bite'],
+            'body_part_affected' => ['lower_extremities'],
+            'animal_type' => 'dog',
+            'doses' => [[
+                'period' => 'Day 0',
+                'date' => '2026-11-07',
+                'route' => 'ID',
+                'vaccine_type' => 'Purified Chick Embryo Cell Vaccine (PCECV)',
+            ]],
+        ])->assertCreated();
+
+        $this->assertSame('Purok 4, Natumolan, Tagoloan', $incident->fresh()->bite_place);
+    }
+
+    public function test_mobile_intake_check_in_preserves_place_of_exposure_on_incident(): void
+    {
+        $regStaff = User::factory()->create([
+            'clinic_id' => $this->clinic->id,
+            'role' => 'registration',
+            'is_active' => true,
+        ]);
+
+        // Close existing active incident so the patient can check in a new intake cleanly
+        $this->incident->update(['status' => 'completed']);
+        $this->queue->update(['status' => 'completed']);
+
+        $account = PatientAccount::create([
+            'name' => 'Juan Dela Cruz',
+            'email' => 'juan.mobile@patient.test',
+            'phone' => '09171234568',
+            'password' => bcrypt('password123'),
+        ]);
+
+        $appointment = \App\Models\Appointment::create([
+            'clinic_id' => $this->clinic->id,
+            'patient_id' => $this->patient->patient_id,
+            'booked_by_account_id' => $account->id,
+            'appointment_date' => '2026-11-07',
+            'scheduled_date' => '2026-11-07',
+            'appointment_type' => 'consultation',
+            'status' => 'scheduled',
+        ]);
+
+        $intake = BiteIncidentIntake::create([
+            'clinic_id' => $this->clinic->id,
+            'patient_id' => $this->patient->patient_id,
+            'patient_account_id' => $account->id,
+            'appointment_id' => $appointment->appointment_id,
+            'bite_date' => '2026-11-06',
+            'bite_place' => 'Purok 1, Gracia, Tagoloan',
+            'site_washed' => true,
+            'exposure_type' => 'bite',
+            'animal_type' => 'dog',
+            'animal_status' => 'owned',
+            'status' => 'submitted',
+        ]);
+
+        Sanctum::actingAs($regStaff);
+        $this->postJson("/api/bite-intakes/{$intake->intake_id}/check-in", [
+            'consultation_date' => '2026-11-07',
+            'consultation_time' => '09:30',
+        ])->assertCreated();
+
+        $newIncident = BiteIncident::where('patient_id', $this->patient->patient_id)
+            ->where('bite_id', '!=', $this->incident->bite_id)
+            ->latest('bite_id')
+            ->firstOrFail();
+
+        $this->assertSame('Purok 1, Gracia, Tagoloan', $newIncident->bite_place);
+    }
 }

@@ -47,8 +47,8 @@ class EffectiveFieldRuleComposer
      */
     public function getFieldRule(?int $clinicId, string $fieldKey): string
     {
-        // Locked clinical invariant (LF1)
-        if ($fieldKey === 'exposure_category') {
+        // Locked clinical & identity invariants (LF1)
+        if (in_array($fieldKey, ['exposure_category', 'date_of_birth'], true)) {
             return 'required';
         }
 
@@ -66,6 +66,11 @@ class EffectiveFieldRuleComposer
      */
     public function isFieldVisible(?int $clinicId, string $fieldKey): bool
     {
+        // Essential locked invariants are always visible regardless of section toggles
+        if (in_array($fieldKey, ['exposure_category', 'date_of_birth'], true)) {
+            return true;
+        }
+
         if (in_array($fieldKey, ['rig_fee', 'anti_rabies_fee', 'additional_fees'], true)) {
             $config = $this->getConfig($clinicId);
             if ($config && ! (bool) ($config->registration_module_enabled ?? true)) {
@@ -87,8 +92,8 @@ class EffectiveFieldRuleComposer
      */
     public function isFieldRequired(?int $clinicId, string $fieldKey, array $context = []): bool
     {
-        // Essential locked clinical invariant
-        if ($fieldKey === 'exposure_category') {
+        // Essential locked clinical & identity invariants
+        if (in_array($fieldKey, ['exposure_category', 'date_of_birth'], true)) {
             return true;
         }
 
@@ -161,7 +166,7 @@ class EffectiveFieldRuleComposer
             'suffix' => $isUpdate ? 'nullable|string|max:50' : 'nullable|string|in:Jr.,Sr.,II,III,IV,V',
             'gender' => $isUpdate ? 'sometimes|required|in:male,female' : 'required|in:male,female',
             'age' => 'nullable|integer|min:0|max:150',
-            'date_of_birth' => 'nullable|date|before_or_equal:today',
+            'date_of_birth' => $isUpdate ? 'sometimes|required|date|before_or_equal:today' : 'required|date|before_or_equal:today',
             'address' => 'nullable|string',
             'contact_number' => ['nullable', 'string', 'regex:/^09\d{9}$/'],
             'email' => 'nullable|string|email|max:255',

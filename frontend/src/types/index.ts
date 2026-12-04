@@ -167,6 +167,7 @@ export type FieldRuleValue = 'required' | 'optional' | 'hidden';
 
 export interface FieldRules {
   // PATIENT REGISTRATION FIELDS
+  date_of_birth: FieldRuleValue; // Locked identity safeguard (must be 'required')
   blood_type: FieldRuleValue;
   mother_maiden_name: FieldRuleValue;
   civil_status: FieldRuleValue;
@@ -352,6 +353,7 @@ export interface ClinicModuleConfigHistoryItem {
 }
 
 export const DEFAULT_CANONICAL_FIELD_RULES: Readonly<FieldRules> = Object.freeze({
+  date_of_birth: 'required',
   blood_type: 'optional',
   mother_maiden_name: 'optional',
   civil_status: 'optional',

@@ -27,7 +27,7 @@ class MobileConfiguredFormsTest extends TestCase
         $account = PatientAccount::create(['name' => 'Parent', 'email' => 'parent@example.test', 'password' => 'password']);
         $this->patient = Patient::create([
             'clinic_id' => $this->clinic->id, 'first_name' => 'Test', 'last_name' => 'Patient',
-            'gender' => 'male', 'address' => 'Original full address',
+            'gender' => 'male', 'date_of_birth' => '1995-05-15', 'address' => 'Original full address',
         ]);
         $this->patient->details()->create([
             'address_municipality' => 'Tagoloan', 'address_barangay' => 'Poblacion',
@@ -262,5 +262,23 @@ class MobileConfiguredFormsTest extends TestCase
         ])->assertStatus(409)
             ->assertJsonPath('code', 'form_configuration_changed')
             ->assertJsonPath('current_revision', 4);
+    }
+
+    public function test_date_of_birth_remains_required_even_when_patient_demographics_section_disabled(): void
+    {
+        $this->configure(['date_of_birth' => 'hidden'], ['patient_registration_enabled' => false]);
+
+        $this->postJson('/api/mobile/patients', [
+            'clinic_id' => $this->clinic->id, 'relationship' => 'child',
+            'first_name' => 'NoDob', 'last_name' => 'Patient', 'gender' => 'female',
+            'address_municipality' => 'Tagoloan', 'address_barangay' => 'Poblacion',
+            'province' => 'Misamis Oriental',
+        ])->assertUnprocessable()->assertJsonValidationErrors('date_of_birth');
+
+        $this->patient->update(['date_of_birth' => null]);
+
+        $this->postJson('/api/mobile/appointments', $this->booking())
+            ->assertUnprocessable()
+            ->assertJsonValidationErrors('profile.date_of_birth');
     }
 }

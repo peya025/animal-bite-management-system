@@ -8,7 +8,7 @@ use Illuminate\Mail\Mailables\Envelope;
 
 class ClinicEmail extends Mailable
 {
-    public function __construct(public string $heading, public array $lines, public ?string $actionUrl = null, public string $actionLabel = 'Open account', public ?string $activationCode = null)
+    public function __construct(public string $heading, public array $lines, public ?string $actionUrl = null, public string $actionLabel = 'Open account', public ?string $activationCode = null, public string $codeLabel = 'Your Activation Code')
     {
         if (preg_match('/[\r\n]/', $heading)) {
             throw new \InvalidArgumentException('Invalid email subject');

@@ -609,10 +609,10 @@ class _AppWalkthroughOverlayState extends State<AppWalkthroughOverlay> {
             ),
           ),
 
-          // 3. Bottom-right floating circular close ('X') button
+          // 3. Upper-right floating circular close ('X') button
           Positioned(
-            right: 22,
-            bottom: mediaQuery.padding.bottom + 82,
+            top: mediaQuery.padding.top + 14,
+            right: 18,
             child: Semantics(
               button: true,
               label: 'Close walkthrough',

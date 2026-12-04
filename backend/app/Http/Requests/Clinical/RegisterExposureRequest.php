@@ -11,6 +11,13 @@ class RegisterExposureRequest extends FormRequest
         return true;
     }
 
+    protected function prepareForValidation(): void
+    {
+        if (!$this->has('bite_place') && $this->has('place_of_exposure')) {
+            $this->merge(['bite_place' => $this->input('place_of_exposure')]);
+        }
+    }
+
     public function rules(): array
     {
         $mode = strtolower((string)($this->input('mode_of_transaction') ?? ($this->input('reg_mode_of_transaction') ?? '')));
@@ -21,6 +28,7 @@ class RegisterExposureRequest extends FormRequest
             'patient_id' => 'required|exists:patients,patient_id',
             'bite_date' => 'required|date|before_or_equal:today',
             'bite_place' => 'nullable|string|max:255',
+            'place_of_exposure' => 'nullable|string|max:255',
             'site_washed' => 'nullable|boolean',
             'exposure_type' => 'nullable|in:bite,scratch,lick,other',
             'severity' => 'nullable|in:minor,moderate,severe',

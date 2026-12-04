@@ -221,9 +221,9 @@ class VaccinationRecordService
                 };
             }
 
+            // Place of exposure is owned by Registration & Doctor (Form 1 / Form 2) and is read-only for Nurse Form 3.
             $assessmentUpdates = array_filter([
                 'bite_date'                 => $validated['date_of_exposure'] ?? null,
-                'bite_place'                => $validated['place_of_exposure'] ?? null,
                 'exposure_mode'             => $verifiedMode,
                 'exposure_type'             => $verifiedMode ? $exposureTypeMap[$verifiedMode] : null,
                 'body_part_exposed'         => $verifiedBodyPart,

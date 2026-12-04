@@ -4,8 +4,23 @@ import { useNavigate, useLocation } from 'react-router-dom';
 import { useAuth } from '../../../shared/contexts/AuthContext';
 import { useEcho } from '../../../shared/hooks/useEcho';
 import { useClinicModuleConfig } from '../../../hooks/useClinicModuleConfig';
-import { Typography, Dialog, DialogTitle, DialogContent, DialogActions, Button, Snackbar, Alert } from '@mui/material';
+import {
+  Typography,
+  Dialog,
+  DialogTitle,
+  DialogContent,
+  DialogActions,
+  Button,
+  Snackbar,
+  Alert,
+  Menu,
+  MenuItem,
+  ListItemText,
+  Divider,
+} from '@mui/material';
 import LockIcon from '@mui/icons-material/Lock';
+import ArrowDropDownIcon from '@mui/icons-material/ArrowDropDown';
+import CheckIcon from '@mui/icons-material/Check';
 import PatientRowActions from '../components/PatientRowActions';
 import { ROUTES } from '../../../shared/config/routes';
 import AddPatientModal from '../components/AddPatientModal';
@@ -176,15 +191,43 @@ export default function PatientList() {
   const [tab,                  setTab]                  = useState<'all' | 'today_queue' | 'online' | 'pre_registered' | 'overdue'>('all');
   const [tabCounts,            setTabCounts]            = useState({ today_queue: 0, all: 0, online: 0, pre_registered: 0, overdue: 0 });
 
-  // Bulk patient selection (used for both Bulk Form Printing and Walk-in Portal Invites)
-  const [selectedPatientIds,   setSelectedPatientIds]   = useState<number[]>([]);
-  const [selectedWalkinMap,    setSelectedWalkinMap]    = useState<Record<number, boolean>>({});
-  const [bulkInviting,         setBulkInviting]         = useState(false);
-  const [bulkFeedback,         setBulkFeedback]         = useState<{ message: string; type: 'success' | 'error' } | null>(null);
-  const [showBulkConfirm,      setShowBulkConfirm]      = useState(false);
-  const [showBulkPrintModal,   setShowBulkPrintModal]   = useState(false);
-  const [bulkPrintForms,       setBulkPrintForms]       = useState<PacketFormKey[]>(['form1', 'form2', 'form3']);
-  const [bulkPrinting,         setBulkPrinting]         = useState(false);
+  // Bulk patient selection (Bulk Accept, Bulk Check In, Bulk Form Printing, and Walk-in Portal Invites)
+  const [selectedPatientIds,     setSelectedPatientIds]     = useState<number[]>([]);
+  const [selectedWalkinMap,      setSelectedWalkinMap]      = useState<Record<number, boolean>>({});
+  const [bulkInviting,           setBulkInviting]           = useState(false);
+  const [bulkAccepting,          setBulkAccepting]          = useState(false);
+  const [bulkCheckingIn,         setBulkCheckingIn]         = useState(false);
+  const [bulkFeedback,           setBulkFeedback]           = useState<{ message: string; type: 'success' | 'error' } | null>(null);
+  const [showBulkConfirm,        setShowBulkConfirm]        = useState(false);
+  const [showBulkAcceptConfirm,  setShowBulkAcceptConfirm]  = useState(false);
+  const [showBulkCheckInConfirm, setShowBulkCheckInConfirm] = useState(false);
+  const [showBulkPrintModal,     setShowBulkPrintModal]     = useState(false);
+  const [bulkPrintForms,         setBulkPrintForms]         = useState<PacketFormKey[]>(['form1', 'form2', 'form3']);
+  const [bulkPrinting,           setBulkPrinting]           = useState(false);
+  const [selectMenuAnchorEl,     setSelectMenuAnchorEl]     = useState<null | HTMLElement>(null);
+  const selectAllCheckboxRef = useRef<HTMLInputElement | null>(null);
+  const [bulkResultModal, setBulkResultModal] = useState<{
+    open: boolean;
+    kind: 'accept' | 'checkin';
+    title: string;
+    summary: string;
+    results: Array<{
+      patient_id?: number | null;
+      patient_number?: string | null;
+      patient_name?: string | null;
+      appointment_id?: number | null;
+      status: string;
+      queue_number?: number | string | null;
+      station?: string | null;
+      message?: string;
+    }>;
+  } | null>(null);
+
+  const canClinical = Boolean(
+    isAuthorizedRegistrationRole &&
+    registrationStationEnabled &&
+    triageStationEnabled
+  );
 
   const selectedWalkinIds = useMemo(
     () => selectedPatientIds.filter((id) => Boolean(selectedWalkinMap[id])),
@@ -833,14 +876,213 @@ export default function PatientList() {
     };
   }, [echo, clinicId, scheduleFetchPatients]);
 
-  // Visible patients on current page (any patient can be selected for bulk printing; walk-ins also qualify for portal invite)
+  // Compute per-row clinical eligibility once so table buttons, quick-select, and bulk actions stay 100% aligned
+  const rowEligibilityById = useMemo(() => {
+    const map = new Map<number, {
+      isCat1NoTreatment: boolean;
+      isOnline: boolean;
+      mobileIntakeForCheckIn: any;
+      mobileIntakeIsDue: boolean;
+      canCheckInToNurse: boolean;
+      canRegisterNewExposure: boolean;
+      canAccept: boolean;
+      pendingAppointmentId: number | null;
+      canCheckIn: boolean;
+    }>();
+
+    patients.forEach((p) => {
+      const patientId = Number(p.patient_id || p.id);
+      if (!patientId) return;
+
+      const isCat1NoTreatment = isCategory1NoTreatmentRequired(p);
+      const isOnline = isOnlinePatient(p);
+      const todayQueues: any[] = (p as any).queues || [];
+      const sortedTodayQueues = [...todayQueues].sort(
+        (a, b) => Number(b.queue_id ?? b.id ?? 0) - Number(a.queue_id ?? a.id ?? 0),
+      );
+      const latestQueue = sortedTodayQueues[0];
+      const activeQueue = sortedTodayQueues.find((q: any) =>
+        ['waiting', 'called', 'serving', 'in_consultation', 'second_chance', 'final_recall'].includes(q.status),
+      );
+      const requiresCheckinQueue =
+        !isCat1NoTreatment &&
+        latestQueue &&
+        (latestQueue.status === 'requires_checkin' ||
+          (latestQueue.status === 'no_response' && Number(latestQueue.call_count) >= 3))
+          ? latestQueue
+          : null;
+      const latestIncident = (p as any).bite_incidents?.[0] || (p as any).biteIncidents?.[0];
+      const hasPendingAppointments = Boolean(
+        (p as any).appointments?.some((a: any) => a.status === 'scheduled') ||
+        (p as any).upcomingAppointment,
+      );
+      const hasActiveIncident = Boolean(
+        latestIncident && ['active', 'in_progress', 'awaiting_assessment'].includes(latestIncident.status),
+      );
+      const hasCompletedDay7 = Boolean((p as any).has_completed_primary);
+      const ongoingCourse = (p as any).ongoing_course;
+      const canRegisterNewExposure = Boolean(
+        canRegisterExposure &&
+        !ongoingCourse &&
+        !activeQueue &&
+        hasCompletedDay7 &&
+        !hasPendingAppointments &&
+        !hasActiveIncident,
+      );
+      const isPreRegistered = tab === 'pre_registered' || isPreRegisteredOnly(p);
+      const mobileIntakeForCheckIn = !activeQueue && !isPreRegistered ? getMobileIntakeReadyForCheckIn(p) : undefined;
+      const mobileIntakeIsDue = Boolean(
+        mobileIntakeForCheckIn && isMobileIntakeDueForCheckIn(p, mobileIntakeForCheckIn),
+      );
+      const isReturningAwaitingTriage = isReturningPatientAwaitingTriage(p);
+      const canCheckInForReassessment = Boolean(
+        isAuthorizedRegistrationRole &&
+        registrationStationEnabled &&
+        triageStationEnabled &&
+        !isPreRegistered &&
+        !activeQueue &&
+        !isCat1NoTreatment &&
+        (p as any).pending_treatment_summary?.can_check_in_for_reassessment,
+      );
+      const canCheckInReturning = Boolean(
+        isAuthorizedRegistrationRole &&
+        registrationStationEnabled &&
+        triageStationEnabled &&
+        !isPreRegistered &&
+        !activeQueue &&
+        !isCat1NoTreatment &&
+        !canCheckInForReassessment &&
+        (isReturningAwaitingTriage || Boolean(requiresCheckinQueue)),
+      );
+      const canCheckInToNurse = Boolean(
+        isAuthorizedRegistrationRole &&
+        registrationStationEnabled &&
+        treatmentStationEnabled &&
+        !canCheckInForReassessment &&
+        !canCheckInReturning &&
+        !activeQueue &&
+        isEligibleForNurseCheckIn(p),
+      );
+
+      const pendingAppointmentId = p.actions?.pending_appointment_id
+        ? Number(p.actions.pending_appointment_id)
+        : null;
+      const canAccept = Boolean(
+        canClinical &&
+        p.actions?.primary === 'accept' &&
+        pendingAppointmentId,
+      );
+      // Bulk Check In covers all Check In rows and Nurse Queue rows (never Reassess, which requires updated vitals)
+      const canCheckIn = Boolean(
+        p.actions?.primary !== 'reassess' &&
+        ((canClinical && p.actions?.primary === 'checkin') || canCheckInToNurse),
+      );
+
+      map.set(patientId, {
+        isCat1NoTreatment,
+        isOnline,
+        mobileIntakeForCheckIn,
+        mobileIntakeIsDue,
+        canCheckInToNurse,
+        canRegisterNewExposure,
+        canAccept,
+        pendingAppointmentId,
+        canCheckIn,
+      });
+    });
+
+    return map;
+  }, [
+    patients,
+    tab,
+    canClinical,
+    canRegisterExposure,
+    isAuthorizedRegistrationRole,
+    registrationStationEnabled,
+    triageStationEnabled,
+    treatmentStationEnabled,
+  ]);
+
+  // Visible patients on current page (any patient can be selected for bulk actions)
   const visiblePatientIds = useMemo(
     () => patients.map((p) => Number(p.patient_id || p.id)).filter(Boolean),
     [patients],
   );
 
+  const acceptEligiblePatients = useMemo(
+    () => patients.filter((p) => Boolean(rowEligibilityById.get(Number(p.patient_id || p.id))?.canAccept)),
+    [patients, rowEligibilityById],
+  );
+
+  const checkInEligiblePatients = useMemo(
+    () => patients.filter((p) => Boolean(rowEligibilityById.get(Number(p.patient_id || p.id))?.canCheckIn)),
+    [patients, rowEligibilityById],
+  );
+
+  const walkinVisiblePatients = useMemo(
+    () => patients.filter((p) => !isOnlinePatient(p)),
+    [patients],
+  );
+
+  const selectedAcceptTargets = useMemo(
+    () => acceptEligiblePatients.filter((p) => selectedPatientIds.includes(Number(p.patient_id || p.id))),
+    [acceptEligiblePatients, selectedPatientIds],
+  );
+
+  const selectedCheckInTargets = useMemo(
+    () => checkInEligiblePatients.filter((p) => selectedPatientIds.includes(Number(p.patient_id || p.id))),
+    [checkInEligiblePatients, selectedPatientIds],
+  );
+
   const isAllVisibleSelected =
     visiblePatientIds.length > 0 && visiblePatientIds.every((id) => selectedPatientIds.includes(id));
+
+  const isSomeVisibleSelected =
+    !isAllVisibleSelected && visiblePatientIds.some((id) => selectedPatientIds.includes(id));
+
+  useEffect(() => {
+    if (selectAllCheckboxRef.current) {
+      selectAllCheckboxRef.current.indeterminate = isSomeVisibleSelected;
+    }
+  }, [isSomeVisibleSelected]);
+
+  const applyPatientSelection = (targetPatients: Patient[]) => {
+    const nextWalkinMap: Record<number, boolean> = { ...selectedWalkinMap };
+    const nextIds: number[] = [];
+    targetPatients.forEach((p) => {
+      const id = Number(p.patient_id || p.id);
+      if (id) {
+        nextWalkinMap[id] = !isOnlinePatient(p);
+        nextIds.push(id);
+      }
+    });
+    setSelectedWalkinMap(nextWalkinMap);
+    setSelectedPatientIds(Array.from(new Set(nextIds)));
+  };
+
+  const handleSelectByCategory = (category: 'all' | 'accept' | 'checkin' | 'walkin' | 'none') => {
+    setSelectMenuAnchorEl(null);
+    setBulkFeedback(null);
+    if (category === 'none') {
+      setSelectedPatientIds([]);
+      return;
+    }
+    if (category === 'all') {
+      applyPatientSelection(patients);
+      return;
+    }
+    if (category === 'accept') {
+      applyPatientSelection(acceptEligiblePatients);
+      return;
+    }
+    if (category === 'checkin') {
+      applyPatientSelection(checkInEligiblePatients);
+      return;
+    }
+    if (category === 'walkin') {
+      applyPatientSelection(walkinVisiblePatients);
+    }
+  };
 
   const handleToggleSelectAllVisible = () => {
     if (isAllVisibleSelected) {
@@ -864,6 +1106,100 @@ export default function PatientList() {
     setSelectedPatientIds((prev) =>
       prev.includes(patientId) ? prev.filter((id) => id !== patientId) : [...prev, patientId],
     );
+  };
+
+  const handleConfirmBulkAccept = async () => {
+    const appointmentIds = selectedAcceptTargets
+      .map((p) => rowEligibilityById.get(Number(p.patient_id || p.id))?.pendingAppointmentId)
+      .filter((id): id is number => Boolean(id));
+
+    if (appointmentIds.length === 0 || bulkAccepting) return;
+
+    setBulkAccepting(true);
+    setBulkFeedback(null);
+    setShowBulkAcceptConfirm(false);
+
+    try {
+      const res = await api.post('/appointments/bulk-accept', {
+        appointment_ids: appointmentIds.slice(0, 50),
+      });
+      const data = res.data || {};
+      setBulkResultModal({
+        open: true,
+        kind: 'accept',
+        title: 'Bulk Accept Summary',
+        summary: data.message || `Confirmed ${data.accepted_count ?? appointmentIds.length} booking(s).`,
+        results: Array.isArray(data.results) ? data.results : [],
+      });
+      setSelectedPatientIds([]);
+      await fetchPatients();
+    } catch (err: any) {
+      const data = err.response?.data;
+      if (Array.isArray(data?.results) && data.results.length > 0) {
+        setBulkResultModal({
+          open: true,
+          kind: 'accept',
+          title: 'Bulk Accept Summary',
+          summary: data.message || 'Unable to accept the selected bookings.',
+          results: data.results,
+        });
+        await fetchPatients();
+      } else {
+        setBulkFeedback({
+          message: data?.message || 'Failed to accept selected bookings.',
+          type: 'error',
+        });
+      }
+    } finally {
+      setBulkAccepting(false);
+    }
+  };
+
+  const handleConfirmBulkCheckIn = async () => {
+    const patientIds = selectedCheckInTargets
+      .map((p) => Number(p.patient_id || p.id))
+      .filter(Boolean);
+
+    if (patientIds.length === 0 || bulkCheckingIn) return;
+
+    setBulkCheckingIn(true);
+    setBulkFeedback(null);
+    setShowBulkCheckInConfirm(false);
+
+    try {
+      const res = await api.post('/patients/bulk-check-in', {
+        patient_ids: patientIds.slice(0, 50),
+      });
+      const data = res.data || {};
+      setBulkResultModal({
+        open: true,
+        kind: 'checkin',
+        title: 'Bulk Check-In Summary',
+        summary: data.message || `Checked in ${data.checked_in_count ?? patientIds.length} patient(s).`,
+        results: Array.isArray(data.results) ? data.results : [],
+      });
+      setSelectedPatientIds([]);
+      await fetchPatients();
+    } catch (err: any) {
+      const data = err.response?.data;
+      if (Array.isArray(data?.results) && data.results.length > 0) {
+        setBulkResultModal({
+          open: true,
+          kind: 'checkin',
+          title: 'Bulk Check-In Summary',
+          summary: data.message || 'Unable to check in the selected patients.',
+          results: data.results,
+        });
+        await fetchPatients();
+      } else {
+        setBulkFeedback({
+          message: data?.message || 'Failed to check in selected patients.',
+          type: 'error',
+        });
+      }
+    } finally {
+      setBulkCheckingIn(false);
+    }
   };
 
   const handleToggleBulkPrintForm = (formKey: PacketFormKey) => {
@@ -1500,22 +1836,78 @@ export default function PatientList() {
             </button>
           </div>
 
-          {/* Bulk Selection Action Bar (Print Forms + Walk-in Portal Invites) */}
+          {/* Quick Multi-Select Bar (shown when eligible Accept / Check In rows exist and nothing is selected yet) */}
+          {selectedPatientIds.length === 0 && (acceptEligiblePatients.length > 0 || checkInEligiblePatients.length > 0) && (
+            <div className="pm-quick-select-bar" data-testid="bulk-quick-select-bar">
+              <span className="pm-quick-select-label">
+                Quick select on this page:
+              </span>
+              <div className="pm-quick-select-actions">
+                {acceptEligiblePatients.length > 0 && (
+                  <button
+                    type="button"
+                    className="pm-quick-pill pm-quick-pill--accept"
+                    data-patient-action="quick-select-accept"
+                    onClick={() => handleSelectByCategory('accept')}
+                  >
+                    <CheckIcon sx={{ fontSize: 15 }} />
+                    Select Pending Accept ({acceptEligiblePatients.length})
+                  </button>
+                )}
+                {checkInEligiblePatients.length > 0 && (
+                  <button
+                    type="button"
+                    className="pm-quick-pill pm-quick-pill--checkin"
+                    data-patient-action="quick-select-checkin"
+                    onClick={() => handleSelectByCategory('checkin')}
+                  >
+                    <CheckIcon sx={{ fontSize: 15 }} />
+                    Select Ready to Check In ({checkInEligiblePatients.length})
+                  </button>
+                )}
+              </div>
+            </div>
+          )}
+
+          {/* Bulk Selection Action Bar (Bulk Accept, Bulk Check In, Print Forms, Walk-in Portal Invites) */}
           {selectedPatientIds.length > 0 && (
             <div className="pm-bulk-bar">
               <div className="pm-bulk-bar-info">
                 <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
-                  <polyline points="6 9 6 2 18 2 18 9"/>
-                  <path d="M6 18H4a2 2 0 0 1-2-2v-5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2h-2"/>
-                  <rect x="6" y="14" width="12" height="8"/>
+                  <polyline points="20 6 9 17 4 12"/>
                 </svg>
                 <span>
                   {selectedPatientIds.length} Patient{selectedPatientIds.length > 1 ? 's' : ''} Selected
-                  {selectedPatientIds.length > 50 ? ' (max 50 printed per batch)' : ''}
+                  {selectedPatientIds.length > 50 ? ' (max 50 per batch)' : ''}
                 </span>
               </div>
               <div className="pm-bulk-bar-actions">
+                {selectedAcceptTargets.length > 0 && (
+                  <button
+                    type="button"
+                    className="pm-btn-bulk-accept"
+                    data-patient-action="bulk-accept"
+                    disabled={bulkAccepting || bulkCheckingIn}
+                    onClick={(e) => { (e.currentTarget as HTMLElement)?.blur(); setShowBulkAcceptConfirm(true); }}
+                  >
+                    <CheckIcon sx={{ fontSize: 16 }} />
+                    {bulkAccepting ? 'Accepting…' : `Accept Selected (${selectedAcceptTargets.length})`}
+                  </button>
+                )}
+                {selectedCheckInTargets.length > 0 && (
+                  <button
+                    type="button"
+                    className="pm-btn-bulk-checkin"
+                    data-patient-action="bulk-checkin"
+                    disabled={bulkCheckingIn || bulkAccepting}
+                    onClick={(e) => { (e.currentTarget as HTMLElement)?.blur(); setShowBulkCheckInConfirm(true); }}
+                  >
+                    <CheckIcon sx={{ fontSize: 16 }} />
+                    {bulkCheckingIn ? 'Checking In…' : `Check In Selected (${selectedCheckInTargets.length})`}
+                  </button>
+                )}
                 <button
+                  type="button"
                   className="pm-btn-bulk-send"
                   data-patient-action="bulk-print-forms"
                   disabled={bulkPrinting}
@@ -1525,6 +1917,7 @@ export default function PatientList() {
                 </button>
                 {canSendPortalInvite && selectedWalkinIds.length > 0 && (
                   <button
+                    type="button"
                     className="pm-btn-bulk-clear"
                     data-patient-action="bulk-invite"
                     disabled={bulkInviting}
@@ -1534,6 +1927,7 @@ export default function PatientList() {
                   </button>
                 )}
                 <button
+                  type="button"
                   className="pm-btn-bulk-clear"
                   data-patient-action="clear-selection"
                   onClick={() => setSelectedPatientIds([])}
@@ -1607,17 +2001,115 @@ export default function PatientList() {
               >
                 <thead>
                   <tr>
-                    <th style={{ width: '40px', textAlign: 'center' }}>
+                    <th style={{ width: '56px', textAlign: 'center', paddingLeft: '12px', paddingRight: '6px' }}>
                       {visiblePatientIds.length > 0 && (
-                        <input
-                          type="checkbox"
-                          id="select-all-patients-checkbox"
-                          name="select_all_patients"
-                          className="pm-checkbox"
-                          checked={isAllVisibleSelected}
-                          onChange={handleToggleSelectAllVisible}
-                          title="Select all patients on this page"
-                        />
+                        <div className="pm-header-select-wrap">
+                          <input
+                            ref={selectAllCheckboxRef}
+                            type="checkbox"
+                            id="select-all-patients-checkbox"
+                            name="select_all_patients"
+                            className="pm-checkbox"
+                            checked={isAllVisibleSelected}
+                            onChange={handleToggleSelectAllVisible}
+                            title="Select all patients on this page"
+                          />
+                          <button
+                            type="button"
+                            className="pm-header-select-trigger"
+                            aria-label="Selection options"
+                            aria-haspopup="menu"
+                            aria-expanded={Boolean(selectMenuAnchorEl)}
+                            data-patient-action="open-select-menu"
+                            onClick={(e) => setSelectMenuAnchorEl(e.currentTarget)}
+                            title="Select patients by action (Accept, Check In, Walk-in, All)"
+                          >
+                            <ArrowDropDownIcon sx={{ fontSize: 18 }} />
+                          </button>
+                          <Menu
+                            anchorEl={selectMenuAnchorEl}
+                            open={Boolean(selectMenuAnchorEl)}
+                            onClose={() => setSelectMenuAnchorEl(null)}
+                            anchorOrigin={{ vertical: 'bottom', horizontal: 'left' }}
+                            transformOrigin={{ vertical: 'top', horizontal: 'left' }}
+                            slotProps={{ paper: { sx: { minWidth: 230, borderRadius: '10px', mt: 0.5 } } }}
+                          >
+                            <MenuItem onClick={() => handleSelectByCategory('all')}>
+                              <ListItemText
+                                primary="All on this page"
+                                slotProps={{ primary: { sx: { fontSize: 13, fontWeight: 500 } } }}
+                              />
+                              <span style={{ fontSize: 12, fontWeight: 700, color: '#64748b' }}>
+                                {visiblePatientIds.length}
+                              </span>
+                            </MenuItem>
+                            {canClinical && (
+                              <MenuItem
+                                disabled={acceptEligiblePatients.length === 0}
+                                onClick={() => handleSelectByCategory('accept')}
+                              >
+                                <ListItemText
+                                  primary="Pending Accept"
+                                  slotProps={{ primary: { sx: { fontSize: 13, fontWeight: 600, color: acceptEligiblePatients.length > 0 ? '#0369a1' : 'text.disabled' } } }}
+                                />
+                                <span style={{
+                                  fontSize: 11.5,
+                                  fontWeight: 700,
+                                  padding: '1px 7px',
+                                  borderRadius: 999,
+                                  backgroundColor: acceptEligiblePatients.length > 0 ? '#e0f2fe' : '#f1f5f9',
+                                  color: acceptEligiblePatients.length > 0 ? '#0369a1' : '#94a3b8',
+                                }}>
+                                  {acceptEligiblePatients.length}
+                                </span>
+                              </MenuItem>
+                            )}
+                            {(canClinical || (isAuthorizedRegistrationRole && registrationStationEnabled && treatmentStationEnabled)) && (
+                              <MenuItem
+                                disabled={checkInEligiblePatients.length === 0}
+                                onClick={() => handleSelectByCategory('checkin')}
+                              >
+                                <ListItemText
+                                  primary="Ready to Check In"
+                                  slotProps={{ primary: { sx: { fontSize: 13, fontWeight: 600, color: checkInEligiblePatients.length > 0 ? '#047857' : 'text.disabled' } } }}
+                                />
+                                <span style={{
+                                  fontSize: 11.5,
+                                  fontWeight: 700,
+                                  padding: '1px 7px',
+                                  borderRadius: 999,
+                                  backgroundColor: checkInEligiblePatients.length > 0 ? '#d1fae5' : '#f1f5f9',
+                                  color: checkInEligiblePatients.length > 0 ? '#047857' : '#94a3b8',
+                                }}>
+                                  {checkInEligiblePatients.length}
+                                </span>
+                              </MenuItem>
+                            )}
+                            {canSendPortalInvite && (
+                              <MenuItem
+                                disabled={walkinVisiblePatients.length === 0}
+                                onClick={() => handleSelectByCategory('walkin')}
+                              >
+                                <ListItemText
+                                  primary="Walk-in Patients"
+                                  slotProps={{ primary: { sx: { fontSize: 13, fontWeight: 500 } } }}
+                                />
+                                <span style={{ fontSize: 12, fontWeight: 700, color: '#64748b' }}>
+                                  {walkinVisiblePatients.length}
+                                </span>
+                              </MenuItem>
+                            )}
+                            {selectedPatientIds.length > 0 && [
+                              <Divider key="divider" sx={{ my: 0.5 }} />,
+                              <MenuItem key="clear" onClick={() => handleSelectByCategory('none')}>
+                                <ListItemText
+                                  primary="Clear Selection"
+                                  slotProps={{ primary: { sx: { fontSize: 13, fontWeight: 500, color: '#dc2626' } } }}
+                                />
+                              </MenuItem>,
+                            ]}
+                          </Menu>
+                        </div>
                       )}
                     </th>
                     <th style={{ textAlign: 'center', minWidth: '115px' }}>Patient No.</th>
@@ -1630,85 +2122,14 @@ export default function PatientList() {
                 </thead>
                 <tbody>
                   {patients.map(p => {
-                    const isCat1NoTreatment = isCategory1NoTreatmentRequired(p);
+                    const patientId = Number(p.patient_id || p.id);
                     const statusInfo = getLiveStatus(p);
-                    const isOnline = isOnlinePatient(p);
-                    const todayQueues: any[] = (p as any).queues || [];
-                    const sortedTodayQueues = [...todayQueues].sort((a, b) => (Number(b.queue_id ?? b.id ?? 0) - Number(a.queue_id ?? a.id ?? 0)));
-                    const latestQueue = sortedTodayQueues[0];
-                    const activeQueue = sortedTodayQueues.find((q: any) =>
-                      ['waiting', 'called', 'serving', 'in_consultation', 'second_chance', 'final_recall'].includes(q.status)
-                    );
-                    const requiresCheckinQueue = (!isCat1NoTreatment && latestQueue && (
-                      latestQueue.status === 'requires_checkin' || (latestQueue.status === 'no_response' && Number(latestQueue.call_count) >= 3)
-                    )) ? latestQueue : null;
-                    const latestRecord = (p as any).latest_treatment_record;
-                    const hasDosesAdministered = Boolean(latestRecord && latestRecord.dose_number !== null && latestRecord.dose_number !== undefined);
-                    const hasCompletedTriage = Boolean(
-                      (p as any).bite_incidents?.length ||
-                      (p as any).biteIncidents?.length ||
-                      hasDosesAdministered
-                    );
-                    const latestIncident = (p as any).bite_incidents?.[0] || (p as any).biteIncidents?.[0];
-                    const hasPendingAppointments = Boolean(
-                      (p as any).appointments?.some((a: any) => a.status === 'scheduled') ||
-                      (p as any).upcomingAppointment
-                    );
-                    const hasActiveIncident = Boolean(
-                      latestIncident && ['active', 'in_progress', 'awaiting_assessment'].includes(latestIncident.status)
-                    );
-                    // Re-exposure eligibility:
-                    // 1. Patient finished Day 7 (primary series: Days 0, 3, 7 completed)
-                    // 2. If on a booster regimen, only AFTER the booster is finished (no pending appointments, incident completed)
-                    // 3. Not currently in an active queue today
-                    // 4. No pending / scheduled appointments for the current treatment course
-                    const hasCompletedDay7 = Boolean(
-                      (p as any).has_completed_primary
-                    );
-                    const ongoingCourse = (p as any).ongoing_course;
-                    const canRegisterNewExposure = Boolean(
-                      canRegisterExposure &&
-                      !ongoingCourse &&
-                      !activeQueue &&
-                      hasCompletedDay7 &&
-                      !hasPendingAppointments &&
-                      !hasActiveIncident
-                    );
-                    const isPreRegistered = tab === 'pre_registered' || isPreRegisteredOnly(p);
-                    const mobileIntakeForCheckIn = (!activeQueue && !isPreRegistered) ? getMobileIntakeReadyForCheckIn(p) : undefined;
-                    const mobileIntakeIsDue = Boolean(
-                      mobileIntakeForCheckIn && isMobileIntakeDueForCheckIn(p, mobileIntakeForCheckIn)
-                    );
-                    const isReturningAwaitingTriage = isReturningPatientAwaitingTriage(p);
-                    const canCheckInForReassessment = Boolean(
-                      isAuthorizedRegistrationRole &&
-                      registrationStationEnabled &&
-                      triageStationEnabled &&
-                      !isPreRegistered &&
-                      !activeQueue &&
-                      !isCat1NoTreatment &&
-                      (p as any).pending_treatment_summary?.can_check_in_for_reassessment
-                    );
-                    const canCheckInReturning = Boolean(
-                      isAuthorizedRegistrationRole &&
-                      registrationStationEnabled &&
-                      triageStationEnabled &&
-                      !isPreRegistered &&
-                      !activeQueue &&
-                      !isCat1NoTreatment &&
-                      !canCheckInForReassessment &&
-                      (isReturningAwaitingTriage || Boolean(requiresCheckinQueue))
-                    );
-                    const canCheckInToNurse = Boolean(
-                      isAuthorizedRegistrationRole &&
-                      registrationStationEnabled &&
-                      treatmentStationEnabled &&
-                      !canCheckInForReassessment &&
-                      !canCheckInReturning &&
-                      !activeQueue &&
-                      isEligibleForNurseCheckIn(p)
-                    );
-                    const patientId = p.patient_id || p.id;
+                    const rowState = rowEligibilityById.get(patientId);
+                    const isOnline = rowState ? rowState.isOnline : isOnlinePatient(p);
+                    const mobileIntakeForCheckIn = rowState?.mobileIntakeForCheckIn;
+                    const mobileIntakeIsDue = Boolean(rowState?.mobileIntakeIsDue);
+                    const canCheckInToNurse = Boolean(rowState?.canCheckInToNurse);
+                    const canRegisterNewExposure = Boolean(rowState?.canRegisterNewExposure);
 
                     return (
                       <tr key={`patient-${patientId}`}>
@@ -1720,7 +2141,7 @@ export default function PatientList() {
                             className="pm-checkbox"
                             checked={selectedPatientIds.includes(patientId)}
                             onChange={() => handleToggleSelectPatient(p)}
-                            title="Select patient for bulk printing or portal invite"
+                            title="Select patient for bulk accept, check-in, printing, or portal invite"
                           />
                         </td>
                         <td style={{ textAlign: 'center', whiteSpace: 'nowrap' }}><span className="pm-patient-no">{p.patient_number}</span></td>
@@ -1786,16 +2207,14 @@ export default function PatientList() {
                                 ? 'new_exposure'
                                 : null
                             }
-                            canClinical={Boolean(
-                              isAuthorizedRegistrationRole &&
-                              registrationStationEnabled &&
-                              triageStationEnabled
-                            )}
+                            canClinical={canClinical}
                             canInvite={canSendPortalInvite}
                             onAccept={handleAcceptBooking}
                             onCheckIn={(patient) => {
                               if (mobileIntakeIsDue && mobileIntakeForCheckIn) {
                                 handleOpenMobileIntakeCheckIn(patient, mobileIntakeForCheckIn);
+                              } else if (canCheckInToNurse) {
+                                handleNurseCheckIn(patient);
                               } else {
                                 handleOpenReassessmentCheckIn(patient, 'checkin');
                               }
@@ -2061,6 +2480,207 @@ export default function PatientList() {
           confirmLabel="OK"
           hideCancel
           onConfirm={() => setCheckInError('')}
+        />
+      )}
+
+      {/* ── Bulk Accept Confirmation Modal ── */}
+      {showBulkAcceptConfirm && (
+        <ConfirmationDialog
+          variant="confirm"
+          title="Accept Selected Bookings"
+          message={
+            <div style={{ display: 'flex', flexDirection: 'column', gap: '10px', textAlign: 'left' }}>
+              <p style={{ margin: 0, fontSize: '13.5px', color: 'var(--text-h, #374151)' }}>
+                Confirm and accept pending online bookings for{' '}
+                <strong>{selectedAcceptTargets.length} selected patient{selectedAcceptTargets.length === 1 ? '' : 's'}</strong>?
+              </p>
+              <div style={{
+                maxHeight: '170px',
+                overflowY: 'auto',
+                border: '1px solid var(--border-glow, #e2e8f0)',
+                borderRadius: '8px',
+                padding: '8px 10px',
+                display: 'flex',
+                flexDirection: 'column',
+                gap: '4px',
+                fontSize: '12.5px',
+              }}>
+                {selectedAcceptTargets.slice(0, 8).map((p) => (
+                  <div key={`bulk-accept-${p.patient_id || p.id}`} style={{ display: 'flex', justifyContent: 'space-between', gap: '8px' }}>
+                    <span style={{ fontWeight: 600 }}>{fullName(p)}</span>
+                    <span style={{ fontFamily: 'monospace', fontSize: '11.5px', color: '#64748b' }}>{p.patient_number}</span>
+                  </div>
+                ))}
+                {selectedAcceptTargets.length > 8 && (
+                  <div style={{ fontSize: '12px', color: '#64748b', marginTop: '2px' }}>
+                    +{selectedAcceptTargets.length - 8} more patient(s)
+                  </div>
+                )}
+              </div>
+              {selectedPatientIds.length > selectedAcceptTargets.length && (
+                <p style={{ margin: 0, fontSize: '12px', color: '#6b7280' }}>
+                  {selectedPatientIds.length - selectedAcceptTargets.length} other selected row(s) without a pending booking will be untouched.
+                </p>
+              )}
+              <p style={{ margin: 0, fontSize: '12px', color: '#6b7280' }}>
+                Each confirmed patient will be notified in the mobile app.
+              </p>
+            </div>
+          }
+          confirmLabel={bulkAccepting ? 'Accepting…' : `Accept (${selectedAcceptTargets.length})`}
+          cancelLabel="Cancel"
+          onConfirm={handleConfirmBulkAccept}
+          onCancel={() => setShowBulkAcceptConfirm(false)}
+        />
+      )}
+
+      {/* ── Bulk Check-In Confirmation Modal ── */}
+      {showBulkCheckInConfirm && (
+        <ConfirmationDialog
+          variant="confirm"
+          title="Check In Selected Patients"
+          message={
+            <div style={{ display: 'flex', flexDirection: 'column', gap: '10px', textAlign: 'left' }}>
+              <p style={{ margin: 0, fontSize: '13.5px', color: 'var(--text-h, #374151)' }}>
+                Check in{' '}
+                <strong>{selectedCheckInTargets.length} selected patient{selectedCheckInTargets.length === 1 ? '' : 's'}</strong>{' '}
+                into today&apos;s live queue?
+              </p>
+              <div style={{
+                maxHeight: '170px',
+                overflowY: 'auto',
+                border: '1px solid var(--border-glow, #e2e8f0)',
+                borderRadius: '8px',
+                padding: '8px 10px',
+                display: 'flex',
+                flexDirection: 'column',
+                gap: '4px',
+                fontSize: '12.5px',
+              }}>
+                {selectedCheckInTargets.slice(0, 8).map((p) => {
+                  const state = rowEligibilityById.get(Number(p.patient_id || p.id));
+                  const destLabel = state?.mobileIntakeIsDue
+                    ? 'Doctor Triage'
+                    : state?.canCheckInToNurse
+                    ? 'Treatment Queue'
+                    : 'Doctor Triage';
+                  return (
+                    <div key={`bulk-checkin-${p.patient_id || p.id}`} style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '8px' }}>
+                      <span style={{ fontWeight: 600 }}>{fullName(p)}</span>
+                      <span style={{ fontSize: '11px', fontWeight: 600, color: '#047857', background: '#ecfdf5', padding: '1px 7px', borderRadius: '999px' }}>
+                        {destLabel}
+                      </span>
+                    </div>
+                  );
+                })}
+                {selectedCheckInTargets.length > 8 && (
+                  <div style={{ fontSize: '12px', color: '#64748b', marginTop: '2px' }}>
+                    +{selectedCheckInTargets.length - 8} more patient(s)
+                  </div>
+                )}
+              </div>
+              {selectedPatientIds.length > selectedCheckInTargets.length && (
+                <p style={{ margin: 0, fontSize: '12px', color: '#6b7280' }}>
+                  {selectedPatientIds.length - selectedCheckInTargets.length} other selected row(s) not eligible for direct check-in will be untouched.
+                </p>
+              )}
+              <p style={{ margin: 0, fontSize: '12px', color: '#6b7280' }}>
+                Each patient will receive a sequential queue number automatically. To record vital signs or merge duplicates, check in individually using the row button.
+              </p>
+            </div>
+          }
+          confirmLabel={bulkCheckingIn ? 'Checking In…' : `Check In (${selectedCheckInTargets.length})`}
+          cancelLabel="Cancel"
+          onConfirm={handleConfirmBulkCheckIn}
+          onCancel={() => setShowBulkCheckInConfirm(false)}
+        />
+      )}
+
+      {/* ── Bulk Accept / Bulk Check-In Result Modal ── */}
+      {bulkResultModal && (
+        <ConfirmationDialog
+          variant={bulkResultModal.results.some((r) => r.status === 'accepted' || r.status === 'checked_in' || r.status === 'already_confirmed' || r.status === 'already_in_queue') ? 'success' : 'danger'}
+          title={bulkResultModal.title}
+          message={
+            <div style={{ display: 'flex', flexDirection: 'column', gap: '10px', textAlign: 'left' }}>
+              <p style={{ margin: 0, fontSize: '13.5px', fontWeight: 600, color: 'var(--text-h, #111827)' }}>
+                {bulkResultModal.summary}
+              </p>
+              {bulkResultModal.results.length > 0 && (
+                <div style={{
+                  maxHeight: '240px',
+                  overflowY: 'auto',
+                  border: '1px solid var(--border-glow, #e2e8f0)',
+                  borderRadius: '10px',
+                  padding: '8px 10px',
+                  display: 'flex',
+                  flexDirection: 'column',
+                  gap: '8px',
+                }}>
+                  {bulkResultModal.results.map((item, idx) => {
+                    const isSuccess = item.status === 'accepted' || item.status === 'checked_in';
+                    const isInfo = item.status === 'already_confirmed' || item.status === 'already_in_queue';
+                    const badgeBg = isSuccess ? '#ecfdf5' : isInfo ? '#eff6ff' : '#fef2f2';
+                    const badgeColor = isSuccess ? '#047857' : isInfo ? '#1d4ed8' : '#b91c1c';
+                    const badgeText = item.status === 'checked_in'
+                      ? (item.queue_number ? `Queue #${String(item.queue_number).padStart(3, '0')}` : 'Checked In')
+                      : item.status === 'accepted'
+                      ? 'Confirmed'
+                      : item.status === 'already_in_queue'
+                      ? (item.queue_number ? `Already #${String(item.queue_number).padStart(3, '0')}` : 'Already in Queue')
+                      : item.status === 'already_confirmed'
+                      ? 'Already Confirmed'
+                      : 'Skipped';
+                    return (
+                      <div
+                        key={`bulk-res-${item.patient_id ?? item.appointment_id ?? idx}`}
+                        style={{
+                          display: 'flex',
+                          flexDirection: 'column',
+                          gap: '2px',
+                          paddingBottom: idx < bulkResultModal.results.length - 1 ? '6px' : 0,
+                          borderBottom: idx < bulkResultModal.results.length - 1 ? '1px solid rgba(148, 163, 184, 0.2)' : 'none',
+                        }}
+                      >
+                        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '8px' }}>
+                          <span style={{ fontSize: '12.5px', fontWeight: 600 }}>
+                            {item.patient_name || (item.patient_id ? `Patient #${item.patient_id}` : `Appointment #${item.appointment_id}`)}
+                          </span>
+                          <span style={{
+                            fontSize: '11px',
+                            fontWeight: 700,
+                            padding: '2px 8px',
+                            borderRadius: '999px',
+                            backgroundColor: badgeBg,
+                            color: badgeColor,
+                            whiteSpace: 'nowrap',
+                          }}>
+                            {badgeText}
+                          </span>
+                        </div>
+                        {(item.station || (!isSuccess && item.message)) && (
+                          <span style={{ fontSize: '11.5px', color: isSuccess || isInfo ? '#64748b' : '#b91c1c' }}>
+                            {isSuccess && item.station ? item.station : item.message}
+                          </span>
+                        )}
+                      </div>
+                    );
+                  })}
+                </div>
+              )}
+            </div>
+          }
+          confirmLabel={bulkResultModal.kind === 'checkin' && bulkResultModal.results.some((r) => r.status === 'checked_in' || r.status === 'already_in_queue') ? 'Go to Queue' : 'Done'}
+          cancelLabel={bulkResultModal.kind === 'checkin' && bulkResultModal.results.some((r) => r.status === 'checked_in' || r.status === 'already_in_queue') ? 'Done' : undefined}
+          hideCancel={!(bulkResultModal.kind === 'checkin' && bulkResultModal.results.some((r) => r.status === 'checked_in' || r.status === 'already_in_queue'))}
+          onConfirm={() => {
+            const shouldGoQueue = bulkResultModal.kind === 'checkin' && bulkResultModal.results.some((r) => r.status === 'checked_in' || r.status === 'already_in_queue');
+            setBulkResultModal(null);
+            if (shouldGoQueue) {
+              navigate('/queue');
+            }
+          }}
+          onCancel={() => setBulkResultModal(null)}
         />
       )}
 

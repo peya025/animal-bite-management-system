@@ -1,5 +1,6 @@
 // ignore_for_file: deprecated_member_use
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import '../helpers/required_intake_group.dart';
 
 import '../../../app/app_theme.dart';
@@ -874,15 +875,16 @@ class StepIncident extends StatelessWidget {
                       Expanded(
                         child: TextFormField(
                           controller: referralSystolicController,
-                          validator: (v) {
-                            final dia = referralDiastolicController.text.trim();
-                            if ((v == null || v.trim().isEmpty) && dia.isNotEmpty) {
-                              return 'Systolic is required when diastolic is entered.';
-                            }
-                            return null;
-                          },
+                          validator: (v) => validateReferralSystolic(
+                            v,
+                            referralDiastolicController.text,
+                          ),
                           enabled: !isSubmitting,
                           keyboardType: TextInputType.number,
+                          inputFormatters: [
+                            FilteringTextInputFormatter.digitsOnly,
+                            LengthLimitingTextInputFormatter(3),
+                          ],
                           textAlign: TextAlign.center,
                           decoration: const InputDecoration(
                             hintText: '120',
@@ -904,15 +906,16 @@ class StepIncident extends StatelessWidget {
                       Expanded(
                         child: TextFormField(
                           controller: referralDiastolicController,
-                          validator: (v) {
-                            final sys = referralSystolicController.text.trim();
-                            if ((v == null || v.trim().isEmpty) && sys.isNotEmpty) {
-                              return 'Diastolic is required when systolic is entered.';
-                            }
-                            return null;
-                          },
+                          validator: (v) => validateReferralDiastolic(
+                            v,
+                            referralSystolicController.text,
+                          ),
                           enabled: !isSubmitting,
                           keyboardType: TextInputType.number,
+                          inputFormatters: [
+                            FilteringTextInputFormatter.digitsOnly,
+                            LengthLimitingTextInputFormatter(3),
+                          ],
                           textAlign: TextAlign.center,
                           decoration: const InputDecoration(
                             hintText: '80',
@@ -942,18 +945,17 @@ class StepIncident extends StatelessWidget {
                   ),
                   TextFormField(
                     controller: referralTemperatureController,
-                    validator: (v) {
-                      if (v == null || v.trim().isEmpty) return null;
-                      final temp = double.tryParse(v.trim());
-                      if (temp == null || temp < 30 || temp > 45) {
-                        return 'Please enter a valid temperature between 30 and 45 °C.';
-                      }
-                      return null;
-                    },
+                    validator: validateReferralTemperature,
                     enabled: !isSubmitting,
                     keyboardType: const TextInputType.numberWithOptions(
                       decimal: true,
                     ),
+                    inputFormatters: [
+                      DecimalNumberInputFormatter(
+                        maxIntegerDigits: 2,
+                        maxDecimalDigits: 1,
+                      ),
+                    ],
                     decoration: const InputDecoration(hintText: 'e.g. 36.5'),
                   ),
                   const SizedBox(height: 12),
@@ -968,16 +970,17 @@ class StepIncident extends StatelessWidget {
                             const IntakeFieldLabel('Height (cm)'),
                             TextFormField(
                               controller: referralHeightController,
-                              validator: (v) {
-                                if (v == null || v.trim().isEmpty) return null;
-                                final val = double.tryParse(v.trim());
-                                if (val == null || val <= 0) {
-                                  return 'Please enter a valid height.';
-                                }
-                                return null;
-                              },
+                              validator: validateReferralHeight,
                               enabled: !isSubmitting,
-                              keyboardType: TextInputType.number,
+                              keyboardType: const TextInputType.numberWithOptions(
+                                decimal: true,
+                              ),
+                              inputFormatters: [
+                                DecimalNumberInputFormatter(
+                                  maxIntegerDigits: 3,
+                                  maxDecimalDigits: 1,
+                                ),
+                              ],
                               decoration: const InputDecoration(
                                 hintText: 'e.g. 150',
                               ),
@@ -993,16 +996,17 @@ class StepIncident extends StatelessWidget {
                             const IntakeFieldLabel('Weight (kg)'),
                             TextFormField(
                               controller: referralWeightController,
-                              validator: (v) {
-                                if (v == null || v.trim().isEmpty) return null;
-                                final val = double.tryParse(v.trim());
-                                if (val == null || val <= 0) {
-                                  return 'Please enter a valid weight.';
-                                }
-                                return null;
-                              },
+                              validator: validateReferralWeight,
                               enabled: !isSubmitting,
-                              keyboardType: TextInputType.number,
+                              keyboardType: const TextInputType.numberWithOptions(
+                                decimal: true,
+                              ),
+                              inputFormatters: [
+                                DecimalNumberInputFormatter(
+                                  maxIntegerDigits: 3,
+                                  maxDecimalDigits: 1,
+                                ),
+                              ],
                               decoration: const InputDecoration(
                                 hintText: 'e.g. 50',
                               ),

@@ -52,7 +52,8 @@ export interface Patient {
   status?: 'active' | 'pending' | 'inactive';
   has_completed_primary?: boolean;
   actions?: {
-    primary: 'reassess' | 'checkin' | null;
+    primary: 'reassess' | 'accept' | 'checkin' | null;
+    pending_appointment_id?: number | null;
     check_in_blocked_reason: string | null;
     invite: 'send' | 'resend' | null;
     invite_disabled_reason: string | null;

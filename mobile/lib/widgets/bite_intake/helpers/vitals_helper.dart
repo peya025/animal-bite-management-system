@@ -1,4 +1,97 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+
+/// Restricts numeric input to [maxIntegerDigits] digits before an optional
+/// decimal point and [maxDecimalDigits] digits after it.
+class DecimalNumberInputFormatter extends TextInputFormatter {
+  DecimalNumberInputFormatter({
+    required this.maxIntegerDigits,
+    this.maxDecimalDigits = 1,
+  }) : _pattern = RegExp(
+         maxDecimalDigits > 0
+             ? '^\\d{0,$maxIntegerDigits}(\\.\\d{0,$maxDecimalDigits})?\$'
+             : '^\\d{0,$maxIntegerDigits}\$',
+       );
+
+  final int maxIntegerDigits;
+  final int maxDecimalDigits;
+  final RegExp _pattern;
+
+  @override
+  TextEditingValue formatEditUpdate(
+    TextEditingValue oldValue,
+    TextEditingValue newValue,
+  ) {
+    final text = newValue.text;
+    if (text.isEmpty || _pattern.hasMatch(text)) {
+      return newValue;
+    }
+    return oldValue;
+  }
+}
+
+/// Validates optional referral systolic blood pressure (50–300 mmHg).
+String? validateReferralSystolic(String? value, String diastolicText) {
+  final sysText = (value ?? '').trim();
+  final diaText = diastolicText.trim();
+  if (sysText.isEmpty && diaText.isEmpty) return null;
+  if (sysText.isEmpty) {
+    return 'Systolic is required when diastolic is entered.';
+  }
+  final sys = int.tryParse(sysText);
+  if (sys == null || sys < 50 || sys > 300) {
+    return 'Enter systolic between 50 and 300.';
+  }
+  return null;
+}
+
+/// Validates optional referral diastolic blood pressure (30–200 mmHg).
+String? validateReferralDiastolic(String? value, String systolicText) {
+  final diaText = (value ?? '').trim();
+  final sysText = systolicText.trim();
+  if (diaText.isEmpty && sysText.isEmpty) return null;
+  if (diaText.isEmpty) {
+    return 'Diastolic is required when systolic is entered.';
+  }
+  final dia = int.tryParse(diaText);
+  if (dia == null || dia < 30 || dia > 200) {
+    return 'Enter diastolic between 30 and 200.';
+  }
+  return null;
+}
+
+/// Validates optional referral temperature (30.0–45.0 °C).
+String? validateReferralTemperature(String? value) {
+  final text = (value ?? '').trim();
+  if (text.isEmpty) return null;
+  final temp = double.tryParse(text);
+  if (temp == null || temp < 30 || temp > 45) {
+    return 'Enter temperature between 30.0 and 45.0 °C.';
+  }
+  return null;
+}
+
+/// Validates optional referral height (20–250 cm).
+String? validateReferralHeight(String? value) {
+  final text = (value ?? '').trim();
+  if (text.isEmpty) return null;
+  final val = double.tryParse(text);
+  if (val == null || val < 20 || val > 250) {
+    return 'Enter height between 20 and 250 cm.';
+  }
+  return null;
+}
+
+/// Validates optional referral weight (0.5–300 kg).
+String? validateReferralWeight(String? value) {
+  final text = (value ?? '').trim();
+  if (text.isEmpty) return null;
+  final val = double.tryParse(text);
+  if (val == null || val < 0.5 || val > 300) {
+    return 'Enter weight between 0.5 and 300 kg.';
+  }
+  return null;
+}
 
 /// Formats systolic and diastolic string inputs into a standardized blood pressure string.
 String? formatBloodPressure(String sysInput, String diaInput) {
@@ -25,6 +118,10 @@ class BpStatusBadge extends StatelessWidget {
     final sys = int.tryParse(systolicText.trim());
     final dia = int.tryParse(diastolicText.trim());
     if (sys == null && dia == null) return const SizedBox.shrink();
+    if ((sys != null && (sys < 50 || sys > 300)) ||
+        (dia != null && (dia < 30 || dia > 200))) {
+      return const SizedBox.shrink();
+    }
 
     final String label;
     final Color bgColor;
@@ -83,7 +180,7 @@ class TempStatusBadge extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final temp = double.tryParse(temperatureText.trim());
-    if (temp == null) return const SizedBox.shrink();
+    if (temp == null || temp < 30 || temp > 45) return const SizedBox.shrink();
 
     final String label;
     final Color bgColor;

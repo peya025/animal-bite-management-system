@@ -529,37 +529,161 @@ class AppointmentController extends Controller
     }
 
     // ────────────────────────────────────────────────────────────────────────
+    // POST /api/appointments/bulk-accept
+    // ────────────────────────────────────────────────────────────────────────
+    public function bulkAccept(Request $request): JsonResponse
+    {
+        $clinicId = $request->user()->clinic_id;
+
+        if ($denied = $this->guardStation($clinicId, StationCapabilityPolicy::STATION_REGISTRATION, 'accept appointment bookings')) {
+            return $denied;
+        }
+
+        $validated = $request->validate([
+            'appointment_ids'   => ['required', 'array', 'min:1', 'max:50'],
+            'appointment_ids.*' => ['required', 'integer', 'distinct'],
+        ]);
+
+        $results = [];
+        $acceptedCount = 0;
+        $alreadyConfirmedCount = 0;
+        $failedCount = 0;
+
+        foreach ($validated['appointment_ids'] as $appointmentId) {
+            try {
+                $outcome = $this->acceptAppointmentRecord($clinicId, (int) $appointmentId);
+                $data = $outcome['data'];
+                $appointment = $data['appointment'] ?? null;
+                $patient = $appointment?->patient;
+                $patientName = $patient
+                    ? trim("{$patient->first_name} {$patient->last_name}")
+                    : null;
+
+                if ($outcome['status'] === 200 && !empty($data['already_confirmed'])) {
+                    $alreadyConfirmedCount++;
+                    $results[] = [
+                        'appointment_id' => (int) $appointmentId,
+                        'patient_id'     => $appointment?->patient_id,
+                        'patient_number' => $patient?->patient_number,
+                        'patient_name'   => $patientName,
+                        'status'         => 'already_confirmed',
+                        'message'        => $data['message'] ?? 'Appointment is already confirmed.',
+                    ];
+                } elseif ($outcome['status'] >= 200 && $outcome['status'] < 300 && !empty($data['success'])) {
+                    $acceptedCount++;
+                    $results[] = [
+                        'appointment_id' => (int) $appointmentId,
+                        'patient_id'     => $appointment?->patient_id,
+                        'patient_number' => $patient?->patient_number,
+                        'patient_name'   => $patientName,
+                        'status'         => 'accepted',
+                        'message'        => $data['message'] ?? 'Appointment confirmed.',
+                    ];
+                } else {
+                    $failedCount++;
+                    $results[] = [
+                        'appointment_id' => (int) $appointmentId,
+                        'patient_id'     => $appointment?->patient_id,
+                        'patient_number' => $patient?->patient_number,
+                        'patient_name'   => $patientName,
+                        'status'         => 'failed',
+                        'message'        => $data['message'] ?? 'Unable to accept this appointment.',
+                    ];
+                }
+            } catch (\Throwable $e) {
+                $failedCount++;
+                $results[] = [
+                    'appointment_id' => (int) $appointmentId,
+                    'patient_id'     => null,
+                    'patient_number' => null,
+                    'patient_name'   => null,
+                    'status'         => 'failed',
+                    'message'        => 'Unable to accept this appointment.',
+                ];
+            }
+        }
+
+        $parts = [];
+        if ($acceptedCount > 0) {
+            $parts[] = "{$acceptedCount} appointment" . ($acceptedCount === 1 ? '' : 's') . ' confirmed';
+        }
+        if ($alreadyConfirmedCount > 0) {
+            $parts[] = "{$alreadyConfirmedCount} already confirmed";
+        }
+        if ($failedCount > 0) {
+            $parts[] = "{$failedCount} could not be accepted";
+        }
+
+        $succeeded = ($acceptedCount + $alreadyConfirmedCount) > 0;
+        $summaryMessage = !empty($parts)
+            ? implode(', ', $parts) . '.'
+            : 'No appointments were accepted.';
+
+        return response()->json([
+            'success'                 => $succeeded,
+            'accepted_count'          => $acceptedCount,
+            'already_confirmed_count' => $alreadyConfirmedCount,
+            'failed_count'            => $failedCount,
+            'results'                 => $results,
+            'message'                 => $summaryMessage,
+        ], $succeeded ? 200 : 422);
+    }
+
+    // ────────────────────────────────────────────────────────────────────────
     // POST /api/appointments/{id}/accept
     // ────────────────────────────────────────────────────────────────────────
     public function accept(Request $request, int $id): JsonResponse
     {
-        $clinicId    = $request->user()->clinic_id;
-        $appointment = Appointment::where('clinic_id', $clinicId)
-            ->with('patient.accounts')
-            ->find($id);
-
-        if (!$appointment) {
-            return response()->json(['success' => false, 'message' => "Appointment #{$id} not found for this clinic."], 404);
-        }
+        $clinicId = $request->user()->clinic_id;
 
         if ($denied = $this->guardStation($clinicId, 'registration', 'accept this appointment booking')) {
             return $denied;
         }
 
+        $outcome = $this->acceptAppointmentRecord($clinicId, $id);
+
+        return response()->json($outcome['data'], $outcome['status']);
+    }
+
+    /**
+     * Shared appointment acceptance logic used by single and bulk accept endpoints.
+     *
+     * @return array{status: int, data: array<string, mixed>}
+     */
+    private function acceptAppointmentRecord(int $clinicId, int $id): array
+    {
+        $appointment = Appointment::where('clinic_id', $clinicId)
+            ->with('patient.accounts')
+            ->find($id);
+
+        if (!$appointment) {
+            return [
+                'status' => 404,
+                'data'   => ['success' => false, 'message' => "Appointment #{$id} not found for this clinic."],
+            ];
+        }
+
         if ($appointment->status === 'confirmed') {
-            return response()->json([
-                'success'           => true,
-                'already_confirmed' => true,
-                'message'           => 'Appointment is already confirmed.',
-                'appointment'       => $appointment,
-            ]);
+            return [
+                'status' => 200,
+                'data'   => [
+                    'success'           => true,
+                    'already_confirmed' => true,
+                    'message'           => 'Appointment is already confirmed.',
+                    'appointment'       => $appointment,
+                ],
+            ];
         }
 
         if (!in_array($appointment->status, ['pending', 'scheduled'], true)) {
-            return response()->json([
-                'success' => false,
-                'message' => 'Only pending or scheduled appointments can be accepted.',
-            ], 422);
+            return [
+                'status' => 422,
+                'data'   => [
+                    'success'     => false,
+                    'message'     => 'Only pending or scheduled appointments can be accepted.',
+                    'appointment' => $appointment,
+                ],
+            ];
         }
 
         $appointment->update(['status' => 'confirmed']);
@@ -601,11 +725,14 @@ class AppointmentController extends Controller
             AppointmentStatusChanged::fromModel($fresh, 'confirmed', $accountId ? (int) $accountId : null)
         );
 
-        return response()->json([
-            'success'     => true,
-            'message'     => 'Appointment confirmed. Patient has been notified.',
-            'appointment' => $fresh,
-        ]);
+        return [
+            'status' => 200,
+            'data'   => [
+                'success'     => true,
+                'message'     => 'Appointment confirmed. Patient has been notified.',
+                'appointment' => $fresh,
+            ],
+        ];
     }
 
     // ────────────────────────────────────────────────────────────────────────

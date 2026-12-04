@@ -47,6 +47,29 @@ String _formatExposureClassification(Map<String, dynamic> exposure) {
       : '$catLabel ($expType)';
 }
 
+String _formatAgeGender(Map<String, dynamic> patient) {
+  final rawAge = patient['age'];
+  final ageNum = rawAge is num ? rawAge : num.tryParse('${rawAge ?? ''}');
+  final ageText = ageNum != null ? '${ageNum.toInt()} yrs' : '';
+  final genderRaw = patient['gender']?.toString().trim() ?? '';
+  final genderText =
+      (genderRaw.isNotEmpty && genderRaw != '—') ? genderRaw : '';
+  return [
+    if (ageText.isNotEmpty) ageText,
+    if (genderText.isNotEmpty) genderText,
+  ].join(' · ');
+}
+
+String _formatExposureDateAndPlace(Map<String, dynamic> exposure) {
+  final date = exposure['date_of_exposure']?.toString().trim() ?? '';
+  final place = exposure['place_of_exposure']?.toString().trim() ?? '';
+  final parts = <String>[
+    if (date.isNotEmpty && date != '—') date,
+    if (place.isNotEmpty && place != '—') place,
+  ];
+  return parts.isEmpty ? '—' : parts.join(' · ');
+}
+
 /// Formats a clean plain-text official copy of the referral slip for clipboard sharing.
 String formatReferralSlipSummaryText(
   Map<String, dynamic> referralSlip, {
@@ -76,7 +99,9 @@ String formatReferralSlipSummaryText(
     ..writeln('Reason: ${referralSlip['transfer_reason'] ?? '—'}')
     ..writeln('')
     ..writeln('PATIENT & EXPOSURE SUMMARY')
-    ..writeln('Patient: ${patient['full_name'] ?? '—'} (${patient['age'] ?? '—'} yrs · ${patient['gender'] ?? '—'})')
+    ..writeln(
+      'Patient: ${patient['full_name'] ?? '—'}${_formatAgeGender(patient).isNotEmpty ? ' (${_formatAgeGender(patient)})' : ''}',
+    )
     ..writeln('Exposure Classification: ${_formatExposureClassification(exposure)}')
     ..writeln('Exposure Date: ${exposure['date_of_exposure'] ?? '—'}')
     ..writeln('Referring Physician: ${clinical['referring_doctor'] ?? 'Attending Physician'}');
@@ -478,7 +503,11 @@ class DigitalReferralCardFront extends StatelessWidget {
                           ),
                           const SizedBox(height: 2),
                           Text(
-                            'Case: $caseNumber · ${patient['age'] ?? '—'} yrs · ${patient['gender'] ?? '—'}',
+                            [
+                              'Case: $caseNumber',
+                              if (_formatAgeGender(patient).isNotEmpty)
+                                _formatAgeGender(patient),
+                            ].join(' · '),
                             style: const TextStyle(
                               fontSize: 10,
                               color: AppColors.gray500,
@@ -494,8 +523,7 @@ class DigitalReferralCardFront extends StatelessWidget {
                           const SizedBox(height: 6),
                           _SlipInfoField(
                             label: 'EXPOSURE DATE & PLACE',
-                            value:
-                                '${exposure['date_of_exposure'] ?? '—'} · ${exposure['place_of_exposure'] ?? '—'}',
+                            value: _formatExposureDateAndPlace(exposure),
                           ),
                         ],
                       ),
@@ -556,6 +584,38 @@ class DigitalReferralCardFront extends StatelessWidget {
                       ),
                   ],
                 ),
+                if (!showFullDetails) ...[
+                  const SizedBox(height: 10),
+                  Container(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 10,
+                      vertical: 6,
+                    ),
+                    decoration: BoxDecoration(
+                      color: const Color(0xFFFFFBEB),
+                      borderRadius: BorderRadius.circular(8),
+                    ),
+                    child: const Row(
+                      mainAxisAlignment: MainAxisAlignment.center,
+                      children: [
+                        Icon(
+                          Icons.flip_rounded,
+                          size: 12,
+                          color: Color(0xFFB45309),
+                        ),
+                        SizedBox(width: 5),
+                        Text(
+                          'Tap card to flip for administered doses & instructions',
+                          style: TextStyle(
+                            fontSize: 9.5,
+                            fontWeight: FontWeight.w600,
+                            color: Color(0xFF92400E),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ],
               ],
             ),
           ),

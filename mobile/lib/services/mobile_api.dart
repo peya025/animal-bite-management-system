@@ -395,8 +395,7 @@ class MobileApi {
   Future<BiteIntakeContract> biteIntakeContract({int? clinicIdOverride}) async {
     final targetClinicId = clinicIdOverride ?? clinicId;
     final query = <String, String>{
-      if (targetClinicId != null && targetClinicId > 0)
-        'clinic_id': '$targetClinicId',
+      if (targetClinicId > 0) 'clinic_id': '$targetClinicId',
     };
     final path = Uri(path: '/bite-intake-schema', queryParameters: query.isEmpty ? null : query).toString();
     final data = await _send('GET', path) as Map<String, dynamic>;
@@ -427,7 +426,7 @@ class MobileApi {
       '/patients',
       body: {
         'clinic_id': clinicId,
-        if (configRevision != null) 'config_revision': configRevision,
+        'config_revision': ?configRevision,
         ...profile,
       },
     );
@@ -443,7 +442,7 @@ class MobileApi {
       'PATCH',
       '/patients/$patientId',
       body: {
-        if (configRevision != null) 'config_revision': configRevision,
+        'config_revision': ?configRevision,
         ...profile,
       },
     );
@@ -472,7 +471,7 @@ class MobileApi {
         'time_slot': booking.timeSlot.name,
         if (booking.notes != null && booking.notes!.trim().isNotEmpty)
           'notes': booking.notes!.trim(),
-        if (configRevision != null) 'config_revision': configRevision,
+        'config_revision': ?configRevision,
         'intake': ?resolvedIntake,
       },
     );
@@ -597,7 +596,7 @@ class MobileApi {
       'PUT',
       '/appointments/$appointmentId/intake',
       body: {
-        if (configRevision != null) 'config_revision': configRevision,
+        'config_revision': ?configRevision,
         'intake': intake,
       },
     );

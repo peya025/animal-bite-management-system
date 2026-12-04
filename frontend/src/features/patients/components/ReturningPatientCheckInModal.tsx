@@ -52,11 +52,12 @@ function formatPatientName(patient: Patient | null): string {
   return `${patient.first_name || ''} ${patient.last_name || ''}`.trim() || 'Patient';
 }
 
-function sanitizeDecimalInput(value: string, maxDecimals = 2): string {
+function sanitizeDecimalInput(value: string, maxIntDigits = 3, maxDecimals = 2): string {
   const cleaned = value.replace(/[^0-9.]/g, '');
   const parts = cleaned.split('.');
-  if (parts.length <= 1) return parts[0];
-  return `${parts[0]}.${parts.slice(1).join('').slice(0, maxDecimals)}`;
+  const intPart = (parts[0] || '').slice(0, maxIntDigits);
+  if (parts.length <= 1) return intPart;
+  return `${intPart}.${parts.slice(1).join('').slice(0, maxDecimals)}`;
 }
 
 const REFERRAL_FACILITY_OPTIONS = ALL_HEALTH_FACILITIES.filter(
@@ -488,7 +489,43 @@ export default function ReturningPatientCheckInModal({
   const [modeOfTransaction, setModeOfTransaction] = useState<'walk-in' | 'referral'>('walk-in');
   const [referredBy, setReferredBy] = useState('');
   const [error, setError] = useState('');
+  const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({});
   const [submitting, setSubmitting] = useState(false);
+  const errorBannerRef = useRef<HTMLDivElement>(null);
+
+  const clearFieldError = (field: string) => {
+    setFieldErrors((prev) => {
+      if (!prev[field]) return prev;
+      const next = { ...prev };
+      delete next[field];
+      return next;
+    });
+  };
+
+  const scrollToAndFocus = (ref?: React.RefObject<HTMLElement | null>) => {
+    requestAnimationFrame(() => {
+      const el = ref?.current ?? errorBannerRef.current;
+      if (!el) return;
+      el.scrollIntoView({ behavior: 'smooth', block: 'center' });
+      if (
+        el instanceof HTMLInputElement ||
+        el instanceof HTMLSelectElement ||
+        el instanceof HTMLTextAreaElement
+      ) {
+        el.focus({ preventScroll: true });
+      }
+    });
+  };
+
+  const reportValidationError = (
+    field: string | null,
+    message: string,
+    ref?: React.RefObject<HTMLElement | null>
+  ) => {
+    setError(message);
+    setFieldErrors(field ? { [field]: message } : {});
+    scrollToAndFocus(ref);
+  };
 
   const { isFieldVisible, isFieldRequired } = useClinicModuleConfig();
   const bpVisible = isFieldVisible('blood_pressure');
@@ -530,6 +567,7 @@ export default function ReturningPatientCheckInModal({
           : 'walk-in'
       );
       setError('');
+      setFieldErrors({});
       setSubmitting(false);
     }
   }, [open, patient, mode]);
@@ -546,6 +584,7 @@ export default function ReturningPatientCheckInModal({
     : 'Pending Administration (Left Before Nurse Administration)';
 
   const handleSystolicChange = (value: string) => {
+    clearFieldError('blood_pressure');
     if (value.includes('/') || value.includes('\\')) {
       const [rawSys = '', rawDia = ''] = value.split(/[\/\\]/);
       setSystolic(rawSys.replace(/\D/g, '').slice(0, 3));
@@ -559,6 +598,7 @@ export default function ReturningPatientCheckInModal({
   };
 
   const handleDiastolicChange = (value: string) => {
+    clearFieldError('blood_pressure');
     setDiastolic(value.replace(/\D/g, '').slice(0, 3));
   };
 
@@ -572,67 +612,109 @@ export default function ReturningPatientCheckInModal({
     const weightTrim = weight.trim();
     const heightTrim = height.trim();
 
-    if (
-      (bpVisible && bpRequired && (!sysTrim || !diaTrim)) ||
-      (tempVisible && tempRequired && !tempTrim) ||
-      (weightVisible && weightRequired && !weightTrim) ||
-      (heightVisible && heightRequired && !heightTrim)
-    ) {
-      setError(
-        isReassess
-          ? 'Required vital signs must be completed before checking in a returning patient for Doctor Reassessment.'
-          : isNurse
-          ? 'Required vital signs must be completed before checking in the patient for Follow-up / Treatment.'
-          : 'Required vital signs must be completed before checking in the patient for Doctor Triage.'
-      );
-      return;
-    }
-
     let finalBloodPressure: string | null = null;
-    if (bpVisible && (sysTrim || diaTrim)) {
-      if (!sysTrim || !diaTrim) {
-        setError('Both systolic and diastolic values are required for Blood Pressure (e.g. 120/80).');
+    if (bpVisible) {
+      if (!sysTrim && !diaTrim) {
+        if (bpRequired) {
+          reportValidationError(
+            'blood_pressure',
+            'Blood Pressure (both systolic and diastolic) is required.',
+            systolicRef
+          );
+          return;
+        }
+      } else if (!sysTrim || !diaTrim) {
+        reportValidationError(
+          'blood_pressure',
+          'Both systolic and diastolic values are required for Blood Pressure (e.g. 120/80).',
+          !sysTrim ? systolicRef : diastolicRef
+        );
         return;
-      }
-      finalBloodPressure = `${sysTrim}/${diaTrim}`;
-      if (!/^\d{2,3}\/\d{2,3}$/.test(finalBloodPressure)) {
-        setError('Blood Pressure must be formatted as systolic/diastolic (e.g. 120/80).');
-        return;
+      } else {
+        finalBloodPressure = `${sysTrim}/${diaTrim}`;
+        const sysNum = Number(sysTrim);
+        const diaNum = Number(diaTrim);
+        if (!/^\d{2,3}\/\d{2,3}$/.test(finalBloodPressure)) {
+          reportValidationError(
+            'blood_pressure',
+            'Blood Pressure must be formatted as systolic/diastolic (e.g. 120/80).',
+            !/^\d{2,3}$/.test(sysTrim) ? systolicRef : diastolicRef
+          );
+          return;
+        }
+        if (sysNum < 50 || sysNum > 300) {
+          reportValidationError(
+            'blood_pressure',
+            'Systolic blood pressure must be between 50 and 300 mmHg.',
+            systolicRef
+          );
+          return;
+        }
+        if (diaNum < 30 || diaNum > 200) {
+          reportValidationError(
+            'blood_pressure',
+            'Diastolic blood pressure must be between 30 and 200 mmHg.',
+            diastolicRef
+          );
+          return;
+        }
       }
     }
 
-    if (tempVisible && tempTrim) {
+    if (tempVisible) {
       const tempError = validateTemperatureValue(tempTrim, { required: tempRequired });
       if (tempError) {
-        setError(tempError);
+        reportValidationError('temperature', tempError, temperatureRef);
         return;
       }
     }
 
-    if (weightVisible && weightTrim) {
-      const weightNum = Number(weightTrim);
-      if (isNaN(weightNum) || weightNum < 0.5 || weightNum > 300) {
-        setError('Weight must be a valid number between 0.5 and 300 kg.');
-        return;
+    if (weightVisible) {
+      if (!weightTrim) {
+        if (weightRequired) {
+          if (lockPriorAnthropometrics && !isEditingWeight) setIsEditingWeight(true);
+          reportValidationError('weight', 'Weight (kg) is required.', weightRef);
+          return;
+        }
+      } else {
+        const weightNum = Number(weightTrim);
+        if (isNaN(weightNum) || weightNum < 0.5 || weightNum > 300) {
+          if (lockPriorAnthropometrics && !isEditingWeight) setIsEditingWeight(true);
+          reportValidationError('weight', 'Weight must be a valid number between 0.5 and 300 kg.', weightRef);
+          return;
+        }
       }
     }
 
-    if (heightVisible && heightTrim) {
-      const heightNum = Number(heightTrim);
-      if (isNaN(heightNum) || heightNum < 20 || heightNum > 250) {
-        setError('Height must be a valid number between 20 and 250 cm.');
-        return;
+    if (heightVisible) {
+      if (!heightTrim) {
+        if (heightRequired) {
+          if (lockPriorAnthropometrics && !isEditingHeight) setIsEditingHeight(true);
+          reportValidationError('height', 'Height (cm) is required.', heightRef);
+          return;
+        }
+      } else {
+        const heightNum = Number(heightTrim);
+        if (isNaN(heightNum) || heightNum < 20 || heightNum > 250) {
+          if (lockPriorAnthropometrics && !isEditingHeight) setIsEditingHeight(true);
+          reportValidationError('height', 'Height must be a valid number between 20 and 250 cm.', heightRef);
+          return;
+        }
       }
     }
 
     const patientId = patient.patient_id || (patient as any).id;
     if (!patientId) {
-      setError('The patient record could not be identified. Please refresh the page and try again.');
+      reportValidationError(
+        null,
+        'The patient record could not be identified. Please refresh the page and try again.'
+      );
       return;
     }
 
     setSubmitting(true);
     setError('');
+    setFieldErrors({});
 
     try {
       const endpoint = customEndpoint || (isNurse ? `/patients/${patientId}/check-in-nurse` : `/patients/${patientId}/check-in`);
@@ -666,7 +748,8 @@ export default function ReturningPatientCheckInModal({
         message: response.data?.message,
       });
     } catch (err: any) {
-      setError(
+      reportValidationError(
+        null,
         err.response?.data?.message ||
         (isReassess
           ? 'Unable to check in this returning patient for Doctor Reassessment. Please try again.'
@@ -836,6 +919,8 @@ export default function ReturningPatientCheckInModal({
 
           {error && (
             <div
+              ref={errorBannerRef}
+              role="alert"
               style={{
                 backgroundColor: '#fef2f2',
                 border: '1px solid #fecaca',
@@ -867,7 +952,8 @@ export default function ReturningPatientCheckInModal({
                 style={{
                   display: 'flex',
                   alignItems: 'center',
-                  border: '1px solid var(--input-border, #e5e7eb)',
+                  border: `1px solid ${fieldErrors.blood_pressure ? '#ef4444' : 'var(--input-border, #e5e7eb)'}`,
+                  boxShadow: fieldErrors.blood_pressure ? '0 0 0 3px rgba(239, 68, 68, 0.12)' : 'none',
                   borderRadius: 9999,
                   minHeight: 46,
                   height: 46,
@@ -879,13 +965,15 @@ export default function ReturningPatientCheckInModal({
                   transition: 'border-color 0.15s, box-shadow 0.15s',
                 }}
                 onFocus={(e) => {
-                  e.currentTarget.style.borderColor = '#10b981';
-                  e.currentTarget.style.boxShadow = '0 0 0 4px rgba(16, 185, 129, 0.1)';
+                  e.currentTarget.style.borderColor = fieldErrors.blood_pressure ? '#ef4444' : '#10b981';
+                  e.currentTarget.style.boxShadow = fieldErrors.blood_pressure
+                    ? '0 0 0 4px rgba(239, 68, 68, 0.15)'
+                    : '0 0 0 4px rgba(16, 185, 129, 0.1)';
                 }}
                 onBlur={(e) => {
                   if (!e.currentTarget.contains(e.relatedTarget as Node)) {
-                    e.currentTarget.style.borderColor = 'var(--input-border, #e5e7eb)';
-                    e.currentTarget.style.boxShadow = 'none';
+                    e.currentTarget.style.borderColor = fieldErrors.blood_pressure ? '#ef4444' : 'var(--input-border, #e5e7eb)';
+                    e.currentTarget.style.boxShadow = fieldErrors.blood_pressure ? '0 0 0 3px rgba(239, 68, 68, 0.12)' : 'none';
                   }
                 }}
               >
@@ -965,6 +1053,11 @@ export default function ReturningPatientCheckInModal({
                   }}
                 />
               </div>
+              {fieldErrors.blood_pressure && (
+                <span style={{ fontSize: 11.5, color: '#dc2626', fontWeight: 600, marginTop: 3 }}>
+                  {fieldErrors.blood_pressure}
+                </span>
+              )}
             </div>
             )}
 
@@ -981,15 +1074,27 @@ export default function ReturningPatientCheckInModal({
                 className="fm-input"
                 placeholder="e.g. 36.8"
                 value={temperature}
-                onChange={(e) => setTemperature((prev) => formatTemperatureInput(e.target.value, prev))}
+                onChange={(e) => {
+                  clearFieldError('temperature');
+                  setTemperature((prev) => formatTemperatureInput(e.target.value, prev));
+                }}
                 onBlur={(e) => setTemperature(normalizeTemperatureOnBlur(e.target.value))}
                 onKeyDown={(e) => {
                   if (focusNextVital(e, [weightRef, heightRef])) return;
                   handleTemperatureKeyDown(e);
                 }}
+                aria-invalid={Boolean(fieldErrors.temperature)}
                 disabled={submitting}
-                style={pillInputStyle}
+                style={{
+                  ...pillInputStyle,
+                  ...(fieldErrors.temperature ? { borderColor: '#ef4444', boxShadow: '0 0 0 3px rgba(239, 68, 68, 0.12)' } : {}),
+                }}
               />
+              {fieldErrors.temperature && (
+                <span style={{ fontSize: 11.5, color: '#dc2626', fontWeight: 600, marginTop: 3 }}>
+                  {fieldErrors.temperature}
+                </span>
+              )}
             </div>
             )}
 
@@ -1002,17 +1107,20 @@ export default function ReturningPatientCheckInModal({
                 ref={weightRef}
                 type="text"
                 inputMode="decimal"
+                maxLength={6}
                 className="fm-input"
                 placeholder="e.g. 62"
                 value={weight}
                 readOnly={lockPriorAnthropometrics && !isEditingWeight}
                 onChange={(e) => {
                   if (lockPriorAnthropometrics && !isEditingWeight) return;
-                  setWeight(sanitizeDecimalInput(e.target.value));
+                  clearFieldError('weight');
+                  setWeight(sanitizeDecimalInput(e.target.value, 3, 2));
                 }}
                 onKeyDown={(e) => {
                   focusNextVital(e, [heightRef]);
                 }}
+                aria-invalid={Boolean(fieldErrors.weight)}
                 disabled={submitting}
                 style={
                   lockPriorAnthropometrics && !isEditingWeight
@@ -1021,10 +1129,19 @@ export default function ReturningPatientCheckInModal({
                         backgroundColor: 'var(--bg-secondary, #f1f5f9)',
                         color: 'var(--text-secondary, #64748b)',
                         cursor: 'not-allowed',
+                        ...(fieldErrors.weight ? { borderColor: '#ef4444', boxShadow: '0 0 0 3px rgba(239, 68, 68, 0.12)' } : {}),
                       }
-                    : pillInputStyle
+                    : {
+                        ...pillInputStyle,
+                        ...(fieldErrors.weight ? { borderColor: '#ef4444', boxShadow: '0 0 0 3px rgba(239, 68, 68, 0.12)' } : {}),
+                      }
                 }
               />
+              {fieldErrors.weight && (
+                <span style={{ fontSize: 11.5, color: '#dc2626', fontWeight: 600, marginTop: 3 }}>
+                  {fieldErrors.weight}
+                </span>
+              )}
               {lockPriorAnthropometrics && (
                 <div style={{ marginTop: 4, display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
                   <span style={{ fontSize: 11, color: 'var(--text-secondary, #64748b)' }}>
@@ -1067,14 +1184,17 @@ export default function ReturningPatientCheckInModal({
                 ref={heightRef}
                 type="text"
                 inputMode="decimal"
+                maxLength={6}
                 className="fm-input"
                 placeholder="e.g. 165"
                 value={height}
                 readOnly={lockPriorAnthropometrics && !isEditingHeight}
                 onChange={(e) => {
                   if (lockPriorAnthropometrics && !isEditingHeight) return;
-                  setHeight(sanitizeDecimalInput(e.target.value));
+                  clearFieldError('height');
+                  setHeight(sanitizeDecimalInput(e.target.value, 3, 2));
                 }}
+                aria-invalid={Boolean(fieldErrors.height)}
                 disabled={submitting}
                 style={
                   lockPriorAnthropometrics && !isEditingHeight
@@ -1083,10 +1203,19 @@ export default function ReturningPatientCheckInModal({
                         backgroundColor: 'var(--bg-secondary, #f1f5f9)',
                         color: 'var(--text-secondary, #64748b)',
                         cursor: 'not-allowed',
+                        ...(fieldErrors.height ? { borderColor: '#ef4444', boxShadow: '0 0 0 3px rgba(239, 68, 68, 0.12)' } : {}),
                       }
-                    : pillInputStyle
+                    : {
+                        ...pillInputStyle,
+                        ...(fieldErrors.height ? { borderColor: '#ef4444', boxShadow: '0 0 0 3px rgba(239, 68, 68, 0.12)' } : {}),
+                      }
                 }
               />
+              {fieldErrors.height && (
+                <span style={{ fontSize: 11.5, color: '#dc2626', fontWeight: 600, marginTop: 3 }}>
+                  {fieldErrors.height}
+                </span>
+              )}
               {lockPriorAnthropometrics && (
                 <div style={{ marginTop: 4, display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
                   <span style={{ fontSize: 11, color: 'var(--text-secondary, #64748b)' }}>

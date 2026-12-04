@@ -265,10 +265,33 @@ final class BiteIntakeContract
             $prefix.'wash_method' => ['nullable', $in(self::WASH_METHODS)],
             $prefix.'wash_duration_minutes' => ['nullable', 'integer', 'min:0', 'max:240'],
             $prefix.'referral_facility' => ['nullable', 'string', 'max:255'],
-            $prefix.'referral_blood_pressure' => ['nullable', 'string', 'max:50'],
-            $prefix.'referral_temperature' => ['nullable', 'string', 'max:20'],
-            $prefix.'referral_height' => ['nullable', 'string', 'max:20'],
-            $prefix.'referral_weight' => ['nullable', 'string', 'max:20'],
+            $prefix.'referral_blood_pressure' => [
+                'nullable',
+                'string',
+                'max:7',
+                'regex:/^\d{2,3}\/\d{2,3}$/',
+                static function (string $attribute, mixed $value, \Closure $fail): void {
+                    if ($value === null || $value === '') {
+                        return;
+                    }
+                    $parts = explode('/', (string) $value);
+                    if (count($parts) !== 2) {
+                        $fail('Blood pressure must be formatted as systolic/diastolic (e.g. 120/80).');
+                        return;
+                    }
+                    $sys = (int) $parts[0];
+                    $dia = (int) $parts[1];
+                    if ($sys < 50 || $sys > 300) {
+                        $fail('Systolic blood pressure must be between 50 and 300 mmHg.');
+                    }
+                    if ($dia < 30 || $dia > 200) {
+                        $fail('Diastolic blood pressure must be between 30 and 200 mmHg.');
+                    }
+                },
+            ],
+            $prefix.'referral_temperature' => ['nullable', 'numeric', 'min:30', 'max:45'],
+            $prefix.'referral_height' => ['nullable', 'numeric', 'min:20', 'max:250'],
+            $prefix.'referral_weight' => ['nullable', 'numeric', 'min:0.5', 'max:300'],
             $prefix.'referral_provider_name' => ['nullable', 'string', 'max:255'],
             $prefix.'referral_document_photo' => ['nullable', 'string', new \App\Rules\ReferralPhoto],
             $prefix.'exposure_type' => ['required', $in(self::EXPOSURE_MODES)],

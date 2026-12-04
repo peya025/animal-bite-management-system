@@ -175,6 +175,15 @@ function formatExposureType(type?: string | null): string {
   return map[type] || type.replace(/_/g, ' ');
 }
 
+function sanitizeVitalDecimal(value: string, maxIntDigits = 3, maxDecimals = 1): string {
+  const cleaned = value.replace(/[^0-9.]/g, '');
+  const parts = cleaned.split('.');
+  const intPart = (parts[0] || '').slice(0, maxIntDigits);
+  if (parts.length <= 1) return intPart;
+  const decPart = parts.slice(1).join('').slice(0, maxDecimals);
+  return `${intPart}.${decPart}`;
+}
+
 export default function OnlineIntakeCheckInModal({
   open,
   patient,
@@ -214,6 +223,8 @@ export default function OnlineIntakeCheckInModal({
   const [systolic, setSystolic] = useState('');
   const [diastolic, setDiastolic] = useState('');
 
+  const errorBannerRef = useRef<HTMLDivElement>(null);
+  const referredByRef = useRef<HTMLInputElement>(null);
   const systolicRef = useRef<HTMLInputElement>(null);
   const diastolicRef = useRef<HTMLInputElement>(null);
   const temperatureRef = useRef<HTMLInputElement>(null);
@@ -239,6 +250,41 @@ export default function OnlineIntakeCheckInModal({
 
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState('');
+  const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({});
+
+  const clearFieldError = (field: string) => {
+    setFieldErrors((prev) => {
+      if (!prev[field]) return prev;
+      const next = { ...prev };
+      delete next[field];
+      return next;
+    });
+  };
+
+  const scrollToAndFocus = (ref?: React.RefObject<HTMLElement | null>) => {
+    requestAnimationFrame(() => {
+      const el = ref?.current ?? errorBannerRef.current;
+      if (!el) return;
+      el.scrollIntoView({ behavior: 'smooth', block: 'center' });
+      if (
+        el instanceof HTMLInputElement ||
+        el instanceof HTMLSelectElement ||
+        el instanceof HTMLTextAreaElement
+      ) {
+        el.focus({ preventScroll: true });
+      }
+    });
+  };
+
+  const reportValidationError = (
+    field: string | null,
+    message: string,
+    ref?: React.RefObject<HTMLElement | null>
+  ) => {
+    setError(message);
+    setFieldErrors(field ? { [field]: message } : {});
+    scrollToAndFocus(ref);
+  };
 
   // Layer 2 Link & Merge: Duplicate check state
   const [duplicateMatch, setDuplicateMatch] = useState<DuplicatePatientMatch | null>(null);
@@ -297,14 +343,31 @@ export default function OnlineIntakeCheckInModal({
   };
 
   const handleSystolicChange = (val: string) => {
-    setSystolic(val);
-    const combined = val || diastolic ? `${val}/${diastolic}` : '';
+    clearFieldError('blood_pressure');
+    if (val.includes('/') || val.includes('\\')) {
+      const [rawSys = '', rawDia = ''] = val.split(/[\/\\]/);
+      const nextSys = rawSys.replace(/\D/g, '').slice(0, 3);
+      const nextDia = rawDia.replace(/\D/g, '').slice(0, 3);
+      setSystolic(nextSys);
+      if (rawDia) {
+        setDiastolic(nextDia);
+      }
+      const combined = nextSys || nextDia || diastolic ? `${nextSys}/${rawDia ? nextDia : diastolic}` : '';
+      setBloodPressure(combined);
+      diastolicRef.current?.focus();
+      return;
+    }
+    const cleanSys = val.replace(/\D/g, '').slice(0, 3);
+    setSystolic(cleanSys);
+    const combined = cleanSys || diastolic ? `${cleanSys}/${diastolic}` : '';
     setBloodPressure(combined);
   };
 
   const handleDiastolicChange = (val: string) => {
-    setDiastolic(val);
-    const combined = systolic || val ? `${systolic}/${val}` : '';
+    clearFieldError('blood_pressure');
+    const cleanDia = val.replace(/\D/g, '').slice(0, 3);
+    setDiastolic(cleanDia);
+    const combined = systolic || cleanDia ? `${systolic}/${cleanDia}` : '';
     setBloodPressure(combined);
   };
 
@@ -348,6 +411,7 @@ export default function OnlineIntakeCheckInModal({
       setHeight(intake?.referral_height || '');
       setAttendingProvider(intake?.referral_provider_name || user?.name || '');
       setError('');
+      setFieldErrors({});
       setSubmitting(false);
       setDismissDuplicate(false);
       setDuplicateMatch(null);
@@ -395,13 +459,14 @@ export default function OnlineIntakeCheckInModal({
   const validPhoto = typeof referralPhoto === 'string' &&
     referralPhoto.length <= 2796236 && /^data:image\/(jpeg|png);base64,[A-Za-z0-9+/]+=*$/.test(referralPhoto);
 
-  const handleSubmit = async (e?: React.FormEvent) => {
-    if (e) e.preventDefault();
-    if (submitting) return;
-
-    if (!Number.isInteger(intakeId) || intakeId <= 0) {
-      setError('The mobile bite intake could not be identified. Please refresh the page and try again.');
-      return;
+  const validateCheckInForm = (): { valid: true; finalBP: string | undefined } | { valid: false } => {
+    if (hasReferralPaper && !referredBy.trim()) {
+      reportValidationError(
+        'referred_by',
+        'Referring Health Center / Facility Name is required when referral form is selected.',
+        referredByRef
+      );
+      return { valid: false };
     }
 
     let finalBP: string | undefined = undefined;
@@ -410,17 +475,47 @@ export default function OnlineIntakeCheckInModal({
     if (bpVisible) {
       if (!sysTrim && !diaTrim) {
         if (bpRequired) {
-          setError('Blood Pressure (both systolic and diastolic) is required.');
-          return;
+          reportValidationError(
+            'blood_pressure',
+            'Blood Pressure (both systolic and diastolic) is required.',
+            systolicRef
+          );
+          return { valid: false };
         }
       } else if (!sysTrim || !diaTrim) {
-        setError('Both systolic and diastolic values are required for blood pressure (e.g. 120/80).');
-        return;
+        reportValidationError(
+          'blood_pressure',
+          'Both systolic and diastolic values are required for blood pressure (e.g. 120/80).',
+          !sysTrim ? systolicRef : diastolicRef
+        );
+        return { valid: false };
       } else {
         finalBP = `${sysTrim}/${diaTrim}`;
+        const sysNum = Number(sysTrim);
+        const diaNum = Number(diaTrim);
         if (!/^\d{2,3}\/\d{2,3}$/.test(finalBP)) {
-          setError('Blood Pressure must be formatted as systolic/diastolic (e.g. 120/80).');
-          return;
+          reportValidationError(
+            'blood_pressure',
+            'Blood Pressure must be formatted as systolic/diastolic (e.g. 120/80).',
+            !/^\d{2,3}$/.test(sysTrim) ? systolicRef : diastolicRef
+          );
+          return { valid: false };
+        }
+        if (sysNum < 50 || sysNum > 300) {
+          reportValidationError(
+            'blood_pressure',
+            'Systolic blood pressure must be between 50 and 300 mmHg.',
+            systolicRef
+          );
+          return { valid: false };
+        }
+        if (diaNum < 30 || diaNum > 200) {
+          reportValidationError(
+            'blood_pressure',
+            'Diastolic blood pressure must be between 30 and 200 mmHg.',
+            diastolicRef
+          );
+          return { valid: false };
         }
       }
     }
@@ -428,22 +523,26 @@ export default function OnlineIntakeCheckInModal({
     if (tempVisible) {
       const tempError = validateTemperatureValue(temperature, { required: tempRequired });
       if (tempError) {
-        setError(tempError);
-        return;
+        reportValidationError('temperature', tempError, temperatureRef);
+        return { valid: false };
       }
     }
 
     if (heightVisible) {
       if (!height.trim()) {
         if (heightRequired) {
-          setError('Height (cm) is required.');
-          return;
+          reportValidationError('height', 'Height (cm) is required.', heightRef);
+          return { valid: false };
         }
       } else {
         const hNum = Number(height.trim());
         if (isNaN(hNum) || hNum < 20 || hNum > 250) {
-          setError('Height must be a valid number between 20 and 250 cm.');
-          return;
+          reportValidationError(
+            'height',
+            'Height must be a valid number between 20 and 250 cm.',
+            heightRef
+          );
+          return { valid: false };
         }
       }
     }
@@ -451,25 +550,44 @@ export default function OnlineIntakeCheckInModal({
     if (weightVisible) {
       if (!weight.trim()) {
         if (weightRequired) {
-          setError('Weight (kg) is required.');
-          return;
+          reportValidationError('weight', 'Weight (kg) is required.', weightRef);
+          return { valid: false };
         }
       } else {
         const wNum = Number(weight.trim());
         if (isNaN(wNum) || wNum < 0.5 || wNum > 300) {
-          setError('Weight must be a valid number between 0.5 and 300 kg.');
-          return;
+          reportValidationError(
+            'weight',
+            'Weight must be a valid number between 0.5 and 300 kg.',
+            weightRef
+          );
+          return { valid: false };
         }
       }
     }
 
-    if (hasReferralPaper && !referredBy.trim()) {
-      setError('Referring Health Center / Facility Name is required when referral form is selected.');
+    return { valid: true, finalBP };
+  };
+
+  const handleSubmit = async (e?: React.FormEvent) => {
+    if (e) e.preventDefault();
+    if (submitting) return;
+
+    if (!Number.isInteger(intakeId) || intakeId <= 0) {
+      reportValidationError(
+        null,
+        'The mobile bite intake could not be identified. Please refresh the page and try again.'
+      );
       return;
     }
 
+    const validation = validateCheckInForm();
+    if (!validation.valid) return;
+    const { finalBP } = validation;
+
     setSubmitting(true);
     setError('');
+    setFieldErrors({});
 
     try {
       const response = await api.post(`/bite-intakes/${intakeId}/check-in`, {
@@ -493,7 +611,8 @@ export default function OnlineIntakeCheckInModal({
         station: 'Doctor Assessment',
       });
     } catch (err: any) {
-      setError(
+      reportValidationError(
+        null,
         err.response?.data?.message ||
         'Unable to check in this mobile bite intake. Please check the entered data and try again.'
       );
@@ -505,72 +624,13 @@ export default function OnlineIntakeCheckInModal({
     if (submitting || merging) return;
     const patientId = Number(patient.patient_id || (patient as any).id);
 
-    let finalBP: string | undefined = undefined;
-    const sysTrim = systolic.trim();
-    const diaTrim = diastolic.trim();
-    if (bpVisible) {
-      if (!sysTrim && !diaTrim) {
-        if (bpRequired) {
-          setError('Blood Pressure (both systolic and diastolic) is required.');
-          return;
-        }
-      } else if (!sysTrim || !diaTrim) {
-        setError('Both systolic and diastolic values are required for blood pressure (e.g. 120/80).');
-        return;
-      } else {
-        finalBP = `${sysTrim}/${diaTrim}`;
-        if (!/^\d{2,3}\/\d{2,3}$/.test(finalBP)) {
-          setError('Blood Pressure must be formatted as systolic/diastolic (e.g. 120/80).');
-          return;
-        }
-      }
-    }
-
-    if (tempVisible) {
-      const tempError = validateTemperatureValue(temperature, { required: tempRequired });
-      if (tempError) {
-        setError(tempError);
-        return;
-      }
-    }
-
-    if (heightVisible) {
-      if (!height.trim()) {
-        if (heightRequired) {
-          setError('Height (cm) is required.');
-          return;
-        }
-      } else {
-        const hNum = Number(height.trim());
-        if (isNaN(hNum) || hNum < 20 || hNum > 250) {
-          setError('Height must be a valid number between 20 and 250 cm.');
-          return;
-        }
-      }
-    }
-
-    if (weightVisible) {
-      if (!weight.trim()) {
-        if (weightRequired) {
-          setError('Weight (kg) is required.');
-          return;
-        }
-      } else {
-        const wNum = Number(weight.trim());
-        if (isNaN(wNum) || wNum < 0.5 || wNum > 300) {
-          setError('Weight must be a valid number between 0.5 and 300 kg.');
-          return;
-        }
-      }
-    }
-
-    if (hasReferralPaper && !referredBy.trim()) {
-      setError('Referring Health Center / Facility Name is required when referral form is selected.');
-      return;
-    }
+    const validation = validateCheckInForm();
+    if (!validation.valid) return;
+    const { finalBP } = validation;
 
     setMerging(true);
     setError('');
+    setFieldErrors({});
 
     try {
       const response = await api.post(`/patients/${patientId}/merge-online-booking`, {
@@ -598,7 +658,8 @@ export default function OnlineIntakeCheckInModal({
         station: 'Doctor Assessment',
       });
     } catch (err: any) {
-      setError(
+      reportValidationError(
+        null,
         err.response?.data?.message ||
         'Failed to merge online booking into existing clinic chart. Please try again.'
       );
@@ -642,6 +703,8 @@ export default function OnlineIntakeCheckInModal({
       <form onSubmit={handleSubmit} style={{ display: 'flex', flexDirection: 'column', gap: '18px' }}>
         {error && (
           <div
+            ref={errorBannerRef}
+            role="alert"
             style={{
               backgroundColor: '#fef2f2',
               border: '1px solid #fecaca',
@@ -1021,17 +1084,32 @@ export default function OnlineIntakeCheckInModal({
                   <span>3. Health Center / Facility Name</span> <span style={{ color: '#dc2626' }}>*</span>
                 </label>
                 <input
+                  ref={referredByRef}
                   className="fm-input"
                   type="text"
                   value={referredBy}
-                  onChange={(e) => setReferredBy(e.target.value)}
+                  onChange={(e) => {
+                    clearFieldError('referred_by');
+                    setReferredBy(e.target.value);
+                  }}
                   placeholder="e.g. Barangay Health Station (BHS)"
                   disabled={submitting}
-                  style={{ width: '100%', boxSizing: 'border-box' }}
+                  aria-invalid={Boolean(fieldErrors.referred_by)}
+                  style={{
+                    width: '100%',
+                    boxSizing: 'border-box',
+                    ...(fieldErrors.referred_by ? { borderColor: '#ef4444', boxShadow: '0 0 0 3px rgba(239, 68, 68, 0.12)' } : {}),
+                  }}
                 />
-                <span style={{ fontSize: 11, color: '#64748b', marginTop: 2 }}>
-                  Auto-populates from municipality &amp; barangay, or can be specified manually
-                </span>
+                {fieldErrors.referred_by ? (
+                  <span style={{ fontSize: 11.5, color: '#dc2626', fontWeight: 600, marginTop: 3 }}>
+                    {fieldErrors.referred_by}
+                  </span>
+                ) : (
+                  <span style={{ fontSize: 11, color: '#64748b', marginTop: 2 }}>
+                    Auto-populates from municipality &amp; barangay, or can be specified manually
+                  </span>
+                )}
               </div>
 
               {/* Pre-arrival referral summary if submitted via mobile */}
@@ -1180,7 +1258,8 @@ export default function OnlineIntakeCheckInModal({
                   style={{
                     display: 'flex',
                     alignItems: 'center',
-                    border: '1px solid var(--input-border, #e5e7eb)',
+                    border: `1px solid ${fieldErrors.blood_pressure ? '#ef4444' : 'var(--input-border, #e5e7eb)'}`,
+                    boxShadow: fieldErrors.blood_pressure ? '0 0 0 3px rgba(239, 68, 68, 0.12)' : 'none',
                     borderRadius: 8,
                     minHeight: 44,
                     height: 44,
@@ -1192,21 +1271,24 @@ export default function OnlineIntakeCheckInModal({
                     transition: 'border-color 0.15s, box-shadow 0.15s',
                   }}
                   onFocus={(e) => {
-                    e.currentTarget.style.borderColor = '#10b981';
-                    e.currentTarget.style.boxShadow = '0 0 0 4px rgba(16, 185, 129, 0.1)';
+                    e.currentTarget.style.borderColor = fieldErrors.blood_pressure ? '#ef4444' : '#10b981';
+                    e.currentTarget.style.boxShadow = fieldErrors.blood_pressure
+                      ? '0 0 0 4px rgba(239, 68, 68, 0.15)'
+                      : '0 0 0 4px rgba(16, 185, 129, 0.1)';
                   }}
                   onBlur={(e) => {
                     if (!e.currentTarget.contains(e.relatedTarget as Node)) {
-                      e.currentTarget.style.borderColor = 'var(--input-border, #e5e7eb)';
-                      e.currentTarget.style.boxShadow = 'none';
+                      e.currentTarget.style.borderColor = fieldErrors.blood_pressure ? '#ef4444' : 'var(--input-border, #e5e7eb)';
+                      e.currentTarget.style.boxShadow = fieldErrors.blood_pressure ? '0 0 0 3px rgba(239, 68, 68, 0.12)' : 'none';
                     }
                   }}
                 >
                   <input
                     ref={systolicRef}
-                    type="number"
-                    min={0}
-                    max={300}
+                    type="text"
+                    inputMode="numeric"
+                    pattern="[0-9]*"
+                    maxLength={3}
                     value={systolic}
                     onChange={(e) => handleSystolicChange(e.target.value)}
                     onKeyDown={(e) => {
@@ -1219,6 +1301,7 @@ export default function OnlineIntakeCheckInModal({
                     }}
                     placeholder="120"
                     aria-label="Systolic Blood Pressure"
+                    aria-invalid={Boolean(fieldErrors.blood_pressure)}
                     disabled={submitting}
                     style={{
                       flex: 1,
@@ -1246,9 +1329,10 @@ export default function OnlineIntakeCheckInModal({
                   </span>
                   <input
                     ref={diastolicRef}
-                    type="number"
-                    min={0}
-                    max={200}
+                    type="text"
+                    inputMode="numeric"
+                    pattern="[0-9]*"
+                    maxLength={3}
                     value={diastolic}
                     onChange={(e) => handleDiastolicChange(e.target.value)}
                     onKeyDown={(e) => {
@@ -1260,6 +1344,7 @@ export default function OnlineIntakeCheckInModal({
                     }}
                     placeholder="80"
                     aria-label="Diastolic Blood Pressure"
+                    aria-invalid={Boolean(fieldErrors.blood_pressure)}
                     disabled={submitting}
                     style={{
                       flex: 1,
@@ -1275,6 +1360,11 @@ export default function OnlineIntakeCheckInModal({
                     }}
                   />
                 </div>
+                {fieldErrors.blood_pressure && (
+                  <span style={{ fontSize: 11.5, color: '#dc2626', fontWeight: 600, marginTop: 3 }}>
+                    {fieldErrors.blood_pressure}
+                  </span>
+                )}
               </div>
               )}
 
@@ -1291,15 +1381,28 @@ export default function OnlineIntakeCheckInModal({
                   maxLength={4}
                   placeholder="36.5"
                   value={temperature}
-                  onChange={(e) => setTemperature((prev) => formatTemperatureInput(e.target.value, prev))}
+                  onChange={(e) => {
+                    clearFieldError('temperature');
+                    setTemperature((prev) => formatTemperatureInput(e.target.value, prev));
+                  }}
                   onBlur={(e) => setTemperature(normalizeTemperatureOnBlur(e.target.value))}
                   onKeyDown={(e) => {
                     if (focusNextVital(e, [heightRef, weightRef])) return;
                     handleTemperatureKeyDown(e);
                   }}
+                  aria-invalid={Boolean(fieldErrors.temperature)}
                   disabled={submitting}
-                  style={{ width: '100%', boxSizing: 'border-box' }}
+                  style={{
+                    width: '100%',
+                    boxSizing: 'border-box',
+                    ...(fieldErrors.temperature ? { borderColor: '#ef4444', boxShadow: '0 0 0 3px rgba(239, 68, 68, 0.12)' } : {}),
+                  }}
                 />
+                {fieldErrors.temperature && (
+                  <span style={{ fontSize: 11.5, color: '#dc2626', fontWeight: 600, marginTop: 3 }}>
+                    {fieldErrors.temperature}
+                  </span>
+                )}
               </div>
               )}
             </div>
@@ -1323,15 +1426,30 @@ export default function OnlineIntakeCheckInModal({
                   ref={heightRef}
                   className="fm-input"
                   type="text"
+                  inputMode="decimal"
+                  maxLength={5}
                   placeholder="170"
                   value={height}
-                  onChange={(e) => setHeight(e.target.value)}
+                  onChange={(e) => {
+                    clearFieldError('height');
+                    setHeight(sanitizeVitalDecimal(e.target.value, 3, 1));
+                  }}
                   onKeyDown={(e) => {
                     focusNextVital(e, [weightRef]);
                   }}
+                  aria-invalid={Boolean(fieldErrors.height)}
                   disabled={submitting}
-                  style={{ width: '100%', boxSizing: 'border-box' }}
+                  style={{
+                    width: '100%',
+                    boxSizing: 'border-box',
+                    ...(fieldErrors.height ? { borderColor: '#ef4444', boxShadow: '0 0 0 3px rgba(239, 68, 68, 0.12)' } : {}),
+                  }}
                 />
+                {fieldErrors.height && (
+                  <span style={{ fontSize: 11.5, color: '#dc2626', fontWeight: 600, marginTop: 3 }}>
+                    {fieldErrors.height}
+                  </span>
+                )}
               </div>
               )}
 
@@ -1344,12 +1462,27 @@ export default function OnlineIntakeCheckInModal({
                   ref={weightRef}
                   className="fm-input"
                   type="text"
+                  inputMode="decimal"
+                  maxLength={5}
                   placeholder="70"
                   value={weight}
-                  onChange={(e) => setWeight(e.target.value)}
+                  onChange={(e) => {
+                    clearFieldError('weight');
+                    setWeight(sanitizeVitalDecimal(e.target.value, 3, 1));
+                  }}
+                  aria-invalid={Boolean(fieldErrors.weight)}
                   disabled={submitting}
-                  style={{ width: '100%', boxSizing: 'border-box' }}
+                  style={{
+                    width: '100%',
+                    boxSizing: 'border-box',
+                    ...(fieldErrors.weight ? { borderColor: '#ef4444', boxShadow: '0 0 0 3px rgba(239, 68, 68, 0.12)' } : {}),
+                  }}
                 />
+                {fieldErrors.weight && (
+                  <span style={{ fontSize: 11.5, color: '#dc2626', fontWeight: 600, marginTop: 3 }}>
+                    {fieldErrors.weight}
+                  </span>
+                )}
               </div>
               )}
             </div>

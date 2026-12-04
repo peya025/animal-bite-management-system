@@ -454,7 +454,22 @@ class BiteIntakeController extends ChangeNotifier {
     final invalidDescription =
         activePolicy.isIntakeFieldRequired('patient_description') &&
         description.text.trim().isEmpty;
-    final invalidReferral = isReferred && referralFacility.text.trim().isEmpty;
+    final invalidReferral =
+        isReferred &&
+        (referralFacility.text.trim().isEmpty ||
+            validateReferralSystolic(
+                  referralSystolic.text,
+                  referralDiastolic.text,
+                ) !=
+                null ||
+            validateReferralDiastolic(
+                  referralDiastolic.text,
+                  referralSystolic.text,
+                ) !=
+                null ||
+            validateReferralTemperature(referralTemperature.text) != null ||
+            validateReferralHeight(referralHeight.text) != null ||
+            validateReferralWeight(referralWeight.text) != null);
 
     if (invalidDate ||
         invalidPlace ||

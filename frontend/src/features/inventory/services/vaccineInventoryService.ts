@@ -249,12 +249,14 @@ export async function getVials(params?: {
 
 export interface WastageLogItem {
   wastage_id: number;
-  vial_id: number;
+  vial_id: number | null;
   vial_code?: string | null;
   inventory_id: number;
   vaccine_type: string;
   batch_number: string;
   portions_discarded: number;
+  wasted_ml?: number | null;
+  wasted_iu?: number | null;
   reason: string;
   disposed_at: string;
   disposed_by_id?: number;
@@ -270,7 +272,7 @@ export async function getWastages(params?: {
 }): Promise<{
   data: WastageLogItem[];
   total: number;
-  summary: { total_portions_discarded: number; total_wastage_events: number };
+  summary: { total_portions_discarded: number; total_wasted_ml?: number; total_wastage_events: number };
 }> {
   const response = await api.get('/inventory/wastages', { params });
   return {

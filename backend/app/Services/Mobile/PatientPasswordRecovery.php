@@ -3,6 +3,7 @@
 namespace App\Services\Mobile;
 
 use App\Mail\ClinicEmail;
+use App\Models\Clinic;
 use App\Models\PatientAccount;
 use App\Services\Messaging\AccountSecurityEmail;
 use App\Services\Messaging\EmailTransportInterface;
@@ -23,9 +24,15 @@ class PatientPasswordRecovery
         try {
             Cache::lock('password-recovery:'.$account->id, 120)->get(function () use ($account) {
                 $token = Str::random(64);
-                $clinicId = (int) $account->patients()->wherePivot('status', 'verified')->value('patients.clinic_id');
-                $mail = new ClinicEmail('Reset Your Patient Portal Password', ['Use this link to create a new password. It expires in 30 minutes.', 'If you did not request this change, ignore this message.'],
-                    rtrim(config('app.url'), '/').'/patient-portal/reset-password#'.$token, 'Reset password', $token);
+                $clinicId = $this->resolveClinicId($account);
+                $mail = new ClinicEmail(
+                    'Reset Your Patient Portal Password',
+                    ['Use this link to create a new password. It expires in 30 minutes.', 'If you did not request this change, ignore this message.'],
+                    rtrim(config('app.url'), '/').'/patient-portal/reset-password#'.$token,
+                    'Reset password',
+                    $token,
+                    'Your Reset Code'
+                );
                 $sent = app(InvitationDelivery::class)->send($clinicId, $account->email, 'password_reset',
                     fn () => app(EmailTransportInterface::class)->send($account->email, $mail));
                 if ($sent) {
@@ -57,5 +64,15 @@ class PatientPasswordRecovery
 
             return true;
         });
+    }
+
+    private function resolveClinicId(PatientAccount $account): int
+    {
+        return (int) (
+            $account->patients()->wherePivot('status', 'verified')->value('patients.clinic_id')
+            ?? $account->patients()->value('patients.clinic_id')
+            ?? Clinic::query()->orderBy('id')->value('id')
+            ?? 0
+        );
     }
 }

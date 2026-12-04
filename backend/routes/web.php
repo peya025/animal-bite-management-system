@@ -21,4 +21,4 @@ Route::get('storage/{path}', [PublicStorageController::class, 'serve'])->where('
 Route::get('/patient-portal/activate', [PortalEmailActionController::class, 'activateForm']);
 Route::post('/patient-portal/activate', [PortalEmailActionController::class, 'activate'])->middleware('throttle:invite-activation');
 Route::get('/patient-portal/reset-password', [PortalEmailActionController::class, 'resetForm']);
-Route::post('/patient-portal/reset-password', [PortalEmailActionController::class, 'reset'])->middleware('throttle:password-reset');
+Route::post('/patient-portal/reset-password', [PortalEmailActionController::class, 'reset'])->middleware('throttle:password-reset-submit');

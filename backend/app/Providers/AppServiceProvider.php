@@ -81,9 +81,20 @@ class AppServiceProvider extends ServiceProvider
         });
 
         \Illuminate\Support\Facades\RateLimiter::for('password-reset', function (\Illuminate\Http\Request $request) {
+            $email = strtolower(trim((string) $request->input('email')));
+
             return [
-                \Illuminate\Cache\RateLimiting\Limit::perHour(3)->by((string) $request->input('email') . '|' . $request->ip()),
+                \Illuminate\Cache\RateLimiting\Limit::perHour(3)->by($email . '|' . $request->ip()),
                 \Illuminate\Cache\RateLimiting\Limit::perHour(10)->by($request->ip()),
+            ];
+        });
+
+        \Illuminate\Support\Facades\RateLimiter::for('password-reset-submit', function (\Illuminate\Http\Request $request) {
+            $email = strtolower(trim((string) $request->input('email')));
+
+            return [
+                \Illuminate\Cache\RateLimiting\Limit::perMinute(5)->by($email . '|' . $request->ip()),
+                \Illuminate\Cache\RateLimiting\Limit::perHour(15)->by($request->ip()),
             ];
         });
 

@@ -963,7 +963,12 @@ export default function NurseVaccineList() {
                               : (isDark ? '1px solid rgba(6, 182, 212, 0.4)' : '1px solid #a5f3fc');
 
                             const portionNo = row.vial_portion_number || row.dose_index || 1;
-                            const stockLabel = row.inventory_units_used > 0 ? '1 vial deducted' : '0 deducted (shared)';
+                            const stockLabel =
+                              row.inventory_units_used > 0
+                                ? '1 vial deducted'
+                                : portionNo <= 1
+                                  ? '0 deducted (pre-opened)'
+                                  : '0 deducted (shared)';
 
                             return (
                               <Box sx={{ display: 'inline-flex', flexDirection: 'column', alignItems: 'center', gap: 0.4, maxWidth: 320 }}>
@@ -1298,7 +1303,7 @@ export default function NurseVaccineList() {
                 <TableRow sx={{ '& th': { bgcolor: isDark ? 'rgba(16, 185, 129, 0.08)' : '#f8fafc', fontWeight: 700, fontSize: 12, py: 1.4, textTransform: 'uppercase' } }}>
                   <TableCell>Vial ID</TableCell>
                   <TableCell>Vaccine &amp; Batch</TableCell>
-                  <TableCell align="center">Portions Discarded</TableCell>
+                  <TableCell align="center">Amount Discarded</TableCell>
                   <TableCell>Wastage Reason</TableCell>
                   <TableCell>Disposed At</TableCell>
                   <TableCell>Staff Member</TableCell>
@@ -1320,11 +1325,19 @@ export default function NurseVaccineList() {
                     </TableCell>
                   </TableRow>
                 ) : (
-                  wastages.map((w) => (
+                  wastages.map((w) => {
+                    const vialLabel = w.vial_code
+                      ? `Vial ${w.vial_code}`
+                      : w.vial_id != null
+                        ? `Vial V-${w.vial_id}`
+                        : 'RIG Remainder';
+                    const hasPortions = (w.portions_discarded ?? 0) > 0;
+                    const hasVolume = w.wasted_ml != null && Number(w.wasted_ml) > 0;
+                    return (
                     <TableRow key={w.wastage_id} hover>
                       <TableCell>
                         <Chip
-                          label={`Vial ${w.vial_code || `V-${w.vial_id}`}`}
+                          label={vialLabel}
                           size="small"
                           sx={{ fontWeight: 700, bgcolor: '#fef2f2', color: '#b91c1c', border: '1px solid #fca5a5' }}
                         />
@@ -1334,9 +1347,24 @@ export default function NurseVaccineList() {
                         <Typography sx={{ fontSize: 11, color: 'text.secondary' }}>Batch: {w.batch_number}</Typography>
                       </TableCell>
                       <TableCell align="center">
-                        <Typography sx={{ fontSize: 13, fontWeight: 800, color: '#b91c1c' }}>
-                          {w.portions_discarded} {w.portions_discarded === 1 ? 'portion' : 'portions'}
-                        </Typography>
+                        {hasPortions ? (
+                          <Typography sx={{ fontSize: 13, fontWeight: 800, color: '#b91c1c' }}>
+                            {w.portions_discarded} {w.portions_discarded === 1 ? 'portion' : 'portions'}
+                          </Typography>
+                        ) : hasVolume ? (
+                          <Box>
+                            <Typography sx={{ fontSize: 13, fontWeight: 800, color: '#b91c1c' }}>
+                              {Number(w.wasted_ml).toFixed(2).replace(/\.?0+$/, '')} mL
+                            </Typography>
+                            {w.wasted_iu != null && Number(w.wasted_iu) > 0 && (
+                              <Typography sx={{ fontSize: 10.5, color: 'text.secondary', fontWeight: 600 }}>
+                                {Math.round(Number(w.wasted_iu))} IU
+                              </Typography>
+                            )}
+                          </Box>
+                        ) : (
+                          <Typography sx={{ fontSize: 12, color: 'text.secondary' }}>—</Typography>
+                        )}
                       </TableCell>
                       <TableCell>
                         <Typography sx={{ fontSize: 12.5 }}>{w.reason}</Typography>
@@ -1350,7 +1378,8 @@ export default function NurseVaccineList() {
                         <Typography sx={{ fontSize: 12, fontWeight: 600 }}>{w.disposed_by_name}</Typography>
                       </TableCell>
                     </TableRow>
-                  ))
+                    );
+                  })
                 )}
               </TableBody>
             </Table>

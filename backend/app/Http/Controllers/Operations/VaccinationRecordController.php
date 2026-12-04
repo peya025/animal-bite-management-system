@@ -105,13 +105,21 @@ class VaccinationRecordController extends Controller
     {
         $clinicId = $request->user()->clinic_id;
 
-        $query = TreatmentRecord::where('treatment_records.clinic_id', $clinicId)
+        $baseAdministeredQuery = fn () => TreatmentRecord::where('treatment_records.clinic_id', $clinicId)
+            ->whereNull('treatment_records.voided_at')
             ->whereNotNull('treatment_records.dose_number')
             ->where(fn($q) =>
                 $q->where('treatment_records.status', 'completed')
-                  ->orWhereNotNull('treatment_records.treatment_date')
-                  ->orWhereNotNull('treatment_records.administered_at')
-            )
+                  ->orWhere(fn($dq) =>
+                      $dq->whereNotIn('treatment_records.status', ['scheduled', 'cancelled'])
+                         ->where(fn($tq) =>
+                             $tq->whereNotNull('treatment_records.treatment_date')
+                                ->orWhereNotNull('treatment_records.administered_at')
+                         )
+                  )
+            );
+
+        $query = $baseAdministeredQuery()
             ->with([
                 'patient.details',
                 'administeredBy:id,name,role,professional_license_no,signature_path',
@@ -199,7 +207,6 @@ class VaccinationRecordController extends Controller
             $units      = (int) ($r->inventory_units_used ?? 0);
             $isExternal = (bool) $r->is_external;
             $vial       = $r->vial;
-            $isShared   = ($units === 0 && !$isExternal);
 
             $doseLabel = $doseMap[$r->dose_number] ?? "Dose {$r->dose_number}";
 
@@ -215,6 +222,8 @@ class VaccinationRecordController extends Controller
                 }
                 $dpv = $parsedTotal ?? ($r->inventory?->doses_per_vial ? max(1, (int) $r->inventory->doses_per_vial) : null);
             }
+
+            $isShared = ($units === 0 && !$isExternal && ($doseIndex === null || $doseIndex > 1));
 
             $sev         = strtolower((string) ($r->biteIncident?->severity ?? ''));
             $patientName = $r->patient
@@ -291,7 +300,13 @@ class VaccinationRecordController extends Controller
                 'is_shared'                 => $isShared,
                 'dose_index'                => $doseIndex,
                 'fraction_used'             => $isExternal ? 'External (0 vials)' : ($dpv && $dpv > 1 ? "1 dose (1/{$dpv} vial)" : ($dpv ? '1 vial' : 'Legacy record')),
-                'usage_badge'               => $isExternal ? 'External · 0 deducted' : ($vial ? ($units === 0 ? 'Shared Open Vial · 0 deducted' : 'New Vial · 1 deducted') : 'Legacy Record'),
+                'usage_badge'               => $isExternal
+                    ? 'External · 0 deducted'
+                    : ($vial
+                        ? ($units === 0
+                            ? ($doseIndex !== null && $doseIndex <= 1 ? 'Pre-Opened Vial · 0 deducted' : 'Shared Open Vial · 0 deducted')
+                            : 'New Vial · 1 deducted')
+                        : 'Legacy Record'),
                 'diagnosis_category'        => $catMap[$sev] ?? ($r->biteIncident?->severity ? ucfirst($r->biteIncident->severity) : 'Category II'),
                 'diagnosis_notes'           => $r->biteIncident?->wound_description ?: $r->biteIncident?->remarks,
                 'remarks'                   => $r->remarks,
@@ -300,9 +315,9 @@ class VaccinationRecordController extends Controller
         });
 
         $today          = Carbon::today()->toDateString();
-        $totalCount     = TreatmentRecord::where('clinic_id', $clinicId)->whereNotNull('dose_number')->count();
-        $todayCount     = TreatmentRecord::where('clinic_id', $clinicId)->whereNotNull('dose_number')->whereDate('treatment_date', $today)->count();
-        $uniquePatients = TreatmentRecord::where('clinic_id', $clinicId)->whereNotNull('dose_number')->distinct('patient_id')->count('patient_id');
+        $totalCount     = $baseAdministeredQuery()->count();
+        $todayCount     = $baseAdministeredQuery()->whereDate('treatment_records.treatment_date', $today)->count();
+        $uniquePatients = $baseAdministeredQuery()->distinct('treatment_records.patient_id')->count('treatment_records.patient_id');
 
         $openVialsCount = VaccineVial::where('clinic_id', $clinicId)
             ->where('status', VaccineVial::STATUS_OPENED)

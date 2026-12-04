@@ -80,5 +80,6 @@ This tracker documents all audit findings ordered by risk level and tracks step-
 
 ---
 
-## 🟢 Phase 3 — Informational / Follow-Up Notes
-- **Public QR Verification Route (`/verify/card/{token}`):** Pre-existing `qr_payload` URL does not yet have a corresponding public web route in `backend/routes/web.php`.
+## 🟢 Phase 3 — Public QR Verification (Option A) — ✅ COMPLETED
+- **[x] Public QR Verification Route (`/verify/card/{token}`):** Implemented Option A (Tier 1 privacy-minimized public verification page) in `backend/app/Http/Controllers/Public/PublicCardVerificationController.php`, `backend/routes/web.php`, `backend/app/Http/Middleware/SecurityHeaders.php`, and `backend/resources/views/verify/card.blade.php` with rate limiting (`throttle:20,1`), `no-store` / `noindex` / `no-referrer` headers, RA 10173 name masking, referral summary, and `AuditLog` tracking.
+- **Verification:** `PublicCardVerificationTest` — **PASSED**.

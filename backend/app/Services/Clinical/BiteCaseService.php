@@ -440,6 +440,179 @@ class BiteCaseService
     }
 
     /**
+     * Real-time dashboard analytics: Cases Over Time, Vaccination Trend, and Case Distribution.
+     */
+    public function getDashboardAnalytics(int $clinicId, array $filters = []): array
+    {
+        $now = Carbon::now();
+        $dateRange = $filters['date_range'] ?? 'last_6_months';
+        $statusFilter = strtolower(trim((string) ($filters['status'] ?? 'all')));
+
+        $applyStatus = function ($query) use ($statusFilter) {
+            if ($statusFilter === 'ongoing' || $statusFilter === 'active') {
+                $query->where('status', 'active');
+            } elseif ($statusFilter === 'completed') {
+                $query->whereIn('status', ['completed', 'finished']);
+            } elseif ($statusFilter === 'abandoned') {
+                $query->whereIn('status', ['abandoned', 'defaulted']);
+            }
+        };
+
+        // Build time buckets for Cases Over Time & Vaccination Trend
+        $buckets = [];
+        if ($dateRange === 'this_month') {
+            $rangeStart = $now->copy()->startOfMonth();
+            $rangeEnd = $now->copy()->endOfMonth();
+            $cursor = $rangeStart->copy();
+            $weekNum = 1;
+            while ($cursor->lte($rangeEnd)) {
+                $wStart = $cursor->copy();
+                $wEnd = $cursor->copy()->addDays(6)->min($rangeEnd);
+                $buckets[] = [
+                    'key' => "W{$weekNum}",
+                    'label' => "Wk {$weekNum}",
+                    'start' => $wStart->copy()->startOfDay(),
+                    'end' => $wEnd->copy()->endOfDay(),
+                    'cases' => 0,
+                    'doses' => 0,
+                ];
+                $cursor = $wEnd->copy()->addDay();
+                $weekNum++;
+            }
+        } else {
+            if ($dateRange === 'this_year') {
+                $rangeStart = $now->copy()->startOfYear();
+                $monthCount = $now->month;
+            } elseif ($dateRange === 'last_3_months') {
+                $rangeStart = $now->copy()->subMonths(2)->startOfMonth();
+                $monthCount = 3;
+            } else {
+                // Default: last_6_months
+                $rangeStart = $now->copy()->subMonths(5)->startOfMonth();
+                $monthCount = 6;
+            }
+            $rangeEnd = $now->copy()->endOfMonth();
+
+            for ($i = 0; $i < $monthCount; $i++) {
+                $m = $rangeStart->copy()->addMonths($i);
+                $buckets[] = [
+                    'key' => $m->format('Y-m'),
+                    'label' => $m->format('M'),
+                    'start' => $m->copy()->startOfMonth(),
+                    'end' => $m->copy()->endOfMonth(),
+                    'cases' => 0,
+                    'doses' => 0,
+                ];
+            }
+        }
+
+        // 1. Cases Over Time
+        $casesQuery = BiteIncident::where('clinic_id', $clinicId)
+            ->select(['bite_id', 'bite_date', 'created_at', 'severity', 'status']);
+        $applyStatus($casesQuery);
+
+        $allCases = $casesQuery->get();
+        foreach ($allCases as $case) {
+            $caseDate = $case->bite_date
+                ? Carbon::parse($case->bite_date)
+                : ($case->created_at ? Carbon::parse($case->created_at) : null);
+            if (!$caseDate) {
+                continue;
+            }
+            foreach ($buckets as &$bucket) {
+                if ($caseDate->betweenIncluded($bucket['start'], $bucket['end'])) {
+                    $bucket['cases']++;
+                    break;
+                }
+            }
+            unset($bucket);
+        }
+
+        // 2. Vaccination Trend (administered doses in treatment_records)
+        $dosesQuery = TreatmentRecord::where('clinic_id', $clinicId)
+            ->whereNull('voided_at')
+            ->where(function ($q) {
+                $q->where('status', 'completed')
+                  ->orWhereNotNull('administered_at');
+            })
+            ->select(['treatment_id', 'administered_at', 'treatment_date', 'updated_at']);
+
+        $allDoses = $dosesQuery->get();
+        foreach ($allDoses as $dose) {
+            $doseDateRaw = $dose->administered_at ?? $dose->treatment_date ?? $dose->updated_at;
+            if (!$doseDateRaw) {
+                continue;
+            }
+            $doseDate = Carbon::parse($doseDateRaw);
+            foreach ($buckets as &$bucket) {
+                if ($doseDate->betweenIncluded($bucket['start'], $bucket['end'])) {
+                    $bucket['doses']++;
+                    break;
+                }
+            }
+            unset($bucket);
+        }
+
+        // 3. Case Distribution by Category (daily, weekly, monthly, yearly)
+        $periods = [
+            'daily' => [$now->copy()->startOfDay(), $now->copy()->endOfDay()],
+            'weekly' => [$now->copy()->subDays(6)->startOfDay(), $now->copy()->endOfDay()],
+            'monthly' => [$now->copy()->startOfMonth(), $now->copy()->endOfMonth()],
+            'yearly' => [$now->copy()->startOfYear(), $now->copy()->endOfYear()],
+        ];
+
+        $distribution = [];
+        foreach ($periods as $periodKey => [$pStart, $pEnd]) {
+            $counts = ['I' => 0, 'II' => 0, 'III' => 0];
+            foreach ($allCases as $case) {
+                $caseDate = $case->bite_date
+                    ? Carbon::parse($case->bite_date)
+                    : ($case->created_at ? Carbon::parse($case->created_at) : null);
+                if (!$caseDate || !$caseDate->betweenIncluded($pStart, $pEnd)) {
+                    continue;
+                }
+                $sev = strtolower(trim((string) ($case->severity ?? '')));
+                if (in_array($sev, ['minor', 'category i', 'i', '1'], true)) {
+                    $counts['I']++;
+                } elseif (in_array($sev, ['moderate', 'category ii', 'ii', '2'], true)) {
+                    $counts['II']++;
+                } elseif (in_array($sev, ['severe', 'category iii', 'iii', '3'], true)) {
+                    $counts['III']++;
+                }
+            }
+
+            $total = $counts['I'] + $counts['II'] + $counts['III'];
+            if ($total === 0) {
+                $pcts = ['I' => 0, 'II' => 0, 'III' => 0];
+            } else {
+                $pctI = (int) round(($counts['I'] / $total) * 100);
+                $pctII = (int) round(($counts['II'] / $total) * 100);
+                $pctIII = max(0, 100 - $pctI - $pctII);
+                $pcts = ['I' => $pctI, 'II' => $pctII, 'III' => $pctIII];
+            }
+
+            $distribution[$periodKey] = [
+                'counts' => $counts,
+                'percentages' => $pcts,
+                'total' => $total,
+            ];
+        }
+
+        return [
+            'date_range' => $dateRange,
+            'cases_over_time' => array_map(fn ($b) => [
+                'label' => $b['label'],
+                'count' => $b['cases'],
+            ], $buckets),
+            'vaccination_trend' => array_map(fn ($b) => [
+                'label' => $b['label'],
+                'count' => $b['doses'],
+            ], $buckets),
+            'case_distribution' => $distribution,
+        ];
+    }
+
+    /**
      * Descriptive bite surveillance grouped by place of exposure.
      */
     public function getLocationRiskSummary(int $clinicId, array $validated): array

@@ -56,6 +56,25 @@ export function SimpleDashboardPage() {
     return next;
   }, { replace: true });
   const [caseDistPeriod, setCaseDistPeriod] = useState<'daily' | 'weekly' | 'monthly' | 'yearly'>('monthly');
+  const [statusFilter, setStatusFilter] = useState<'all' | 'ongoing' | 'completed' | 'abandoned'>('all');
+  const [dateRangeFilter, setDateRangeFilter] = useState<'this_month' | 'last_3_months' | 'last_6_months' | 'this_year'>('last_6_months');
+  const [analytics, setAnalytics] = useState<{
+    casesOverTime: { label: string; count: number }[];
+    vaccinationTrend: { label: string; count: number }[];
+    caseDistribution: Record<
+      'daily' | 'weekly' | 'monthly' | 'yearly',
+      { counts: { I: number; II: number; III: number }; percentages: { I: number; II: number; III: number }; total: number }
+    >;
+  }>({
+    casesOverTime: [],
+    vaccinationTrend: [],
+    caseDistribution: {
+      daily: { counts: { I: 0, II: 0, III: 0 }, percentages: { I: 0, II: 0, III: 0 }, total: 0 },
+      weekly: { counts: { I: 0, II: 0, III: 0 }, percentages: { I: 0, II: 0, III: 0 }, total: 0 },
+      monthly: { counts: { I: 0, II: 0, III: 0 }, percentages: { I: 0, II: 0, III: 0 }, total: 0 },
+      yearly: { counts: { I: 0, II: 0, III: 0 }, percentages: { I: 0, II: 0, III: 0 }, total: 0 },
+    },
+  });
 
   // Location / Place & Barangay Risk State (Using Registration PSGC API)
   const [municipalities, setMunicipalities] = useState<PsgcItem[]>(MISAMIS_ORIENTAL_MUNICIPALITIES);
@@ -112,6 +131,38 @@ export function SimpleDashboardPage() {
     fetchStats();
   }, [setupCheckDone, isLoading]);
 
+  // 1b. Fetch real dashboard trend & distribution analytics from database
+  useEffect(() => {
+    if (!setupCheckDone || isLoading) return;
+
+    const fetchAnalytics = async () => {
+      try {
+        const res = await api.get('/cases/dashboard-analytics', {
+          params: {
+            status: statusFilter,
+            date_range: dateRangeFilter,
+          },
+        });
+        if (res.data) {
+          setAnalytics({
+            casesOverTime: Array.isArray(res.data.cases_over_time) ? res.data.cases_over_time : [],
+            vaccinationTrend: Array.isArray(res.data.vaccination_trend) ? res.data.vaccination_trend : [],
+            caseDistribution: res.data.case_distribution ?? {
+              daily: { counts: { I: 0, II: 0, III: 0 }, percentages: { I: 0, II: 0, III: 0 }, total: 0 },
+              weekly: { counts: { I: 0, II: 0, III: 0 }, percentages: { I: 0, II: 0, III: 0 }, total: 0 },
+              monthly: { counts: { I: 0, II: 0, III: 0 }, percentages: { I: 0, II: 0, III: 0 }, total: 0 },
+              yearly: { counts: { I: 0, II: 0, III: 0 }, percentages: { I: 0, II: 0, III: 0 }, total: 0 },
+            },
+          });
+        }
+      } catch (err) {
+        console.error('Failed to fetch dashboard analytics:', err);
+      }
+    };
+
+    fetchAnalytics();
+  }, [setupCheckDone, isLoading, statusFilter, dateRangeFilter]);
+
   // 2. Fetch Municipalities from registration PSGC API
   useEffect(() => {
     const controller = new AbortController();
@@ -161,32 +212,16 @@ export function SimpleDashboardPage() {
       });
 
     function processBarangayRisk(brgyItems: PsgcItem[]) {
-      // Clean and match with real incident counts or realistic base distributions
-      const simulatedCounts: Record<string, number> = {
-        'Poblacion': 32,
-        'Baluarte': 24,
-        'Natumolan': 16,
-        'Casinglot': 11,
-        'Santa Ana': 6,
-        'Sta. Ana': 6,
-        'Sugbongcogon': 2,
-        'Katipunan': 22,
-        'Poblacion 1': 15,
-        'San Martin': 9,
-        'Dayawan': 3,
-        'Lower Jasaan': 18,
-        'Upper Jasaan': 12,
-        'Aplaya': 7,
-        'Bobontugan': 2,
-      };
+      const normalizedMap = new Map<string, number>();
+      Object.entries(mapIncidentStats).forEach(([key, val]) => {
+        normalizedMap.set(key.trim().toLowerCase(), Number(val) || 0);
+      });
 
-      const computed = brgyItems.slice(0, 5).map((b, idx) => {
+      const computed = brgyItems.map((b) => {
         const matchedCount =
           mapIncidentStats[b.name] !== undefined
-            ? mapIncidentStats[b.name]
-            : simulatedCounts[b.name] !== undefined
-            ? simulatedCounts[b.name]
-            : Math.max(28 - idx * 6, 2);
+            ? Number(mapIncidentStats[b.name]) || 0
+            : normalizedMap.get(b.name.trim().toLowerCase()) ?? 0;
 
         let risk: 'High' | 'Moderate' | 'Low' = 'Low';
         if (matchedCount >= 18) risk = 'High';
@@ -199,9 +234,9 @@ export function SimpleDashboardPage() {
         };
       });
 
-      // Sort descending by incident count so top 5 high risks stand out
+      // Sort descending by incident count and take top 5 barangays
       computed.sort((a, b) => b.count - a.count);
-      setBarangayRiskList(computed);
+      setBarangayRiskList(computed.slice(0, 5));
     }
   }, [selectedMunicipality, mapIncidentStats]);
 
@@ -464,9 +499,16 @@ export function SimpleDashboardPage() {
                   <span className="sd-filter-label">
                     Status
                   </span>
-                  <select className="sd-filter-select" style={{ width: '100%' }}>
-                    <option>All</option><option>Ongoing</option>
-                    <option>Completed</option><option>Abandoned</option>
+                  <select
+                    className="sd-filter-select"
+                    style={{ width: '100%' }}
+                    value={statusFilter}
+                    onChange={(e) => setStatusFilter(e.target.value as 'all' | 'ongoing' | 'completed' | 'abandoned')}
+                  >
+                    <option value="all">All</option>
+                    <option value="ongoing">Ongoing</option>
+                    <option value="completed">Completed</option>
+                    <option value="abandoned">Abandoned</option>
                   </select>
                 </div>
 
@@ -474,9 +516,16 @@ export function SimpleDashboardPage() {
                   <span className="sd-filter-label">
                     Date Range
                   </span>
-                  <select className="sd-filter-select" style={{ width: '100%' }}>
-                    <option>This Month</option><option>Last 3 Months</option>
-                    <option>Last 6 Months</option><option>This Year</option>
+                  <select
+                    className="sd-filter-select"
+                    style={{ width: '100%' }}
+                    value={dateRangeFilter}
+                    onChange={(e) => setDateRangeFilter(e.target.value as 'this_month' | 'last_3_months' | 'last_6_months' | 'this_year')}
+                  >
+                    <option value="this_month">This Month</option>
+                    <option value="last_3_months">Last 3 Months</option>
+                    <option value="last_6_months">Last 6 Months</option>
+                    <option value="this_year">This Year</option>
                   </select>
                 </div>
 
@@ -533,7 +582,18 @@ export function SimpleDashboardPage() {
                 data-walkthrough="chart-cases-over-time"
               >
                 <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '8px', marginBottom: '12px', flexWrap: 'wrap' }}>
-                  <p className="sd-chart-title" style={{ margin: 0 }}>Cases Over Time <span>(last 6 months)</span></p>
+                  <p className="sd-chart-title" style={{ margin: 0 }}>
+                    Cases Over Time{' '}
+                    <span>
+                      ({dateRangeFilter === 'this_month'
+                        ? 'this month'
+                        : dateRangeFilter === 'last_3_months'
+                        ? 'last 3 months'
+                        : dateRangeFilter === 'this_year'
+                        ? 'this year'
+                        : 'last 6 months'})
+                    </span>
+                  </p>
                   <Link
                     to={ROUTES.BITE_CASES.LIST}
                     className="sd-card-link-pill"
@@ -547,7 +607,12 @@ export function SimpleDashboardPage() {
                   </Link>
                 </div>
                 <div style={{ flex: 1, minHeight: 0 }}>
-                  <SdLineChart color="#0d9488" onPointClick={() => navigate(ROUTES.BITE_CASES.LIST)} />
+                  <SdLineChart
+                    color="#0d9488"
+                    points={analytics.casesOverTime.map((d) => d.count)}
+                    labels={analytics.casesOverTime.map((d) => d.label)}
+                    onPointClick={() => navigate(ROUTES.BITE_CASES.LIST)}
+                  />
                 </div>
               </div>
 
@@ -561,7 +626,18 @@ export function SimpleDashboardPage() {
                 data-walkthrough="chart-vaccination-trend"
               >
                 <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '8px', marginBottom: '12px', flexWrap: 'wrap' }}>
-                  <p className="sd-chart-title" style={{ margin: 0 }}>Vaccination Trend <span>(last 6 months)</span></p>
+                  <p className="sd-chart-title" style={{ margin: 0 }}>
+                    Vaccination Trend{' '}
+                    <span>
+                      ({dateRangeFilter === 'this_month'
+                        ? 'this month'
+                        : dateRangeFilter === 'last_3_months'
+                        ? 'last 3 months'
+                        : dateRangeFilter === 'this_year'
+                        ? 'this year'
+                        : 'last 6 months'})
+                    </span>
+                  </p>
                   <Link
                     to={vaccinationsRoute}
                     className="sd-card-link-pill"
@@ -578,7 +654,8 @@ export function SimpleDashboardPage() {
                   <SdLineChart
                     color="#10b981"
                     unitLabel="doses"
-                    points={[32, 48, 44, 62, 58, 74, 68, 86, 79, 92, 88, 96]}
+                    points={analytics.vaccinationTrend.map((d) => d.count)}
+                    labels={analytics.vaccinationTrend.map((d) => d.label)}
                     onPointClick={() => navigate(vaccinationsRoute)}
                   />
                 </div>
@@ -669,31 +746,26 @@ export function SimpleDashboardPage() {
 
               <div style={{ flex: 1, display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
                 <SdDonutChart
-                  data={
-                    caseDistPeriod === 'daily'
-                      ? [
-                          { label: 'Category I',   pct: 20, color: '#a7e3c6', to: `${ROUTES.BITE_CASES.LIST}?tab=cases&severity=I` },
-                          { label: 'Category II',  pct: 50, color: '#34b584', to: `${ROUTES.BITE_CASES.LIST}?tab=cases&severity=II` },
-                          { label: 'Category III', pct: 30, color: '#0f766e', to: `${ROUTES.BITE_CASES.LIST}?tab=cases&severity=III` },
-                        ]
-                      : caseDistPeriod === 'weekly'
-                      ? [
-                          { label: 'Category I',   pct: 30, color: '#a7e3c6', to: `${ROUTES.BITE_CASES.LIST}?tab=cases&severity=I` },
-                          { label: 'Category II',  pct: 45, color: '#34b584', to: `${ROUTES.BITE_CASES.LIST}?tab=cases&severity=II` },
-                          { label: 'Category III', pct: 25, color: '#0f766e', to: `${ROUTES.BITE_CASES.LIST}?tab=cases&severity=III` },
-                        ]
-                      : caseDistPeriod === 'yearly'
-                      ? [
-                          { label: 'Category I',   pct: 38, color: '#a7e3c6', to: `${ROUTES.BITE_CASES.LIST}?tab=cases&severity=I` },
-                          { label: 'Category II',  pct: 42, color: '#34b584', to: `${ROUTES.BITE_CASES.LIST}?tab=cases&severity=II` },
-                          { label: 'Category III', pct: 20, color: '#0f766e', to: `${ROUTES.BITE_CASES.LIST}?tab=cases&severity=III` },
-                        ]
-                      : [
-                          { label: 'Category I',   pct: 35, color: '#a7e3c6', to: `${ROUTES.BITE_CASES.LIST}?tab=cases&severity=I` },
-                          { label: 'Category II',  pct: 40, color: '#34b584', to: `${ROUTES.BITE_CASES.LIST}?tab=cases&severity=II` },
-                          { label: 'Category III', pct: 25, color: '#0f766e', to: `${ROUTES.BITE_CASES.LIST}?tab=cases&severity=III` },
-                        ]
-                  }
+                  data={[
+                    {
+                      label: 'Category I',
+                      pct: analytics.caseDistribution[caseDistPeriod]?.percentages.I ?? 0,
+                      color: '#a7e3c6',
+                      to: `${ROUTES.BITE_CASES.LIST}?tab=cases&severity=I`,
+                    },
+                    {
+                      label: 'Category II',
+                      pct: analytics.caseDistribution[caseDistPeriod]?.percentages.II ?? 0,
+                      color: '#34b584',
+                      to: `${ROUTES.BITE_CASES.LIST}?tab=cases&severity=II`,
+                    },
+                    {
+                      label: 'Category III',
+                      pct: analytics.caseDistribution[caseDistPeriod]?.percentages.III ?? 0,
+                      color: '#0f766e',
+                      to: `${ROUTES.BITE_CASES.LIST}?tab=cases&severity=III`,
+                    },
+                  ]}
                   onSliceClick={(item) => { if (item.to) navigate(item.to); }}
                 />
               </div>
@@ -1491,12 +1563,14 @@ function SdCard({
 
 function SdLineChart({
   color = '#3b82f6',
-  points = [20, 45, 30, 60, 40, 75, 55, 80, 65, 90, 70, 85],
+  points = [],
+  labels,
   unitLabel = 'cases',
   onPointClick,
 }: {
   color?: string;
   points?: number[];
+  labels?: string[];
   unitLabel?: string;
   onPointClick?: (month: string, value: number) => void;
 }) {
@@ -1516,11 +1590,12 @@ function SdLineChart({
   const innerH = h - padTop - padBottom;
   const bottomY = padTop + innerH;
 
-  const maxV = Math.max(...points, 10);
+  const displayPoints = points.length > 0 ? points : [0, 0, 0, 0, 0, 0];
+  const maxV = Math.max(...displayPoints, 10);
   const roundedMax = Math.ceil(maxV / 20) * 20;
 
-  const coords = points.map((v, i) => ({
-    x: padLeft + (i / Math.max(1, points.length - 1)) * innerW,
+  const coords = displayPoints.map((v, i) => ({
+    x: padLeft + (i / Math.max(1, displayPoints.length - 1)) * innerW,
     y: padTop + (1 - v / roundedMax) * innerH,
     value: v,
   }));
@@ -1538,7 +1613,9 @@ function SdLineChart({
       ? `${path} L ${coords[coords.length - 1].x} ${bottomY} L ${coords[0].x} ${bottomY} Z`
       : '';
 
-  const months = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+  const defaultMonths = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+  const months = labels && labels.length === displayPoints.length ? labels : defaultMonths;
+  const showEveryLabel = displayPoints.length <= 6;
   const hovered = hoveredIdx !== null ? coords[hoveredIdx] : null;
   const tooltipX = hovered ? Math.min(Math.max(hovered.x, padLeft + 42), w - padRight - 42) : 0;
   const tooltipY = hovered ? Math.max(4, hovered.y - 40) : 0;
@@ -1655,7 +1732,7 @@ function SdLineChart({
               className="abtc-svg-point"
               style={{ '--pt-delay': `${140 + i * 35}ms` } as React.CSSProperties}
             />
-            {i % 2 === 0 && (
+            {(showEveryLabel || i % 2 === 0) && (
               <text
                 x={pt.x}
                 y={h - 5}
@@ -1664,7 +1741,7 @@ function SdLineChart({
                 fontWeight={isActive ? 700 : 500}
                 fill={isActive ? 'var(--text-h, #0f172a)' : 'var(--text-secondary, #9ca3af)'}
               >
-                {months[i]}
+                {months[i] ?? ''}
               </text>
             )}
           </g>

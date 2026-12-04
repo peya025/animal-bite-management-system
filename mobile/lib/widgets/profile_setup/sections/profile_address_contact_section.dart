@@ -87,6 +87,35 @@ class ProfileAddressContactSection extends StatelessWidget {
                     ),
                   ),
                 ),
+              if (showProvince)
+                if (controller.provinces.isNotEmpty)
+                  profileDropdownField<String>(
+                    label: 'Province',
+                    selectedValue: controller.selectedProvinceCode,
+                    isDisabled: disabled || controller.loadingProvinces,
+                    required: policy.isProfileFieldRequired('province'),
+                    allowClear: true,
+                    hint: controller.loadingProvinces
+                        ? 'Loading...'
+                        : 'Select province',
+                    items: controller.provinces
+                        .map(
+                          (p) => DropdownMenuItem(
+                            value: p.code,
+                            child: Text(p.name),
+                          ),
+                        )
+                        .toList(),
+                    onChanged: controller.setProvince,
+                  )
+                else
+                  profileInputField(
+                    'Province',
+                    controller.provinceText,
+                    hint: 'e.g. Misamis Oriental',
+                    isDisabled: disabled,
+                    required: policy.isProfileFieldRequired('province'),
+                  ),
               if (showMunicipality)
                 if (controller.useManualAddressFields)
                   profileInputField(
@@ -161,35 +190,6 @@ class ProfileAddressContactSection extends StatelessWidget {
                   isDisabled: disabled,
                   required: policy.isProfileFieldRequired('address_purok'),
                 ),
-              if (showProvince)
-                if (controller.provinces.isNotEmpty)
-                  profileDropdownField<String>(
-                    label: 'Province',
-                    selectedValue: controller.selectedProvinceCode,
-                    isDisabled: disabled || controller.loadingProvinces,
-                    required: policy.isProfileFieldRequired('province'),
-                    allowClear: true,
-                    hint: controller.loadingProvinces
-                        ? 'Loading...'
-                        : 'Select province',
-                    items: controller.provinces
-                        .map(
-                          (p) => DropdownMenuItem(
-                            value: p.code,
-                            child: Text(p.name),
-                          ),
-                        )
-                        .toList(),
-                    onChanged: controller.setProvince,
-                  )
-                else
-                  profileInputField(
-                    'Province',
-                    controller.provinceText,
-                    hint: 'e.g. Misamis Oriental',
-                    isDisabled: disabled,
-                    required: policy.isProfileFieldRequired('province'),
-                  ),
             ],
           ),
         profileSectionCard(

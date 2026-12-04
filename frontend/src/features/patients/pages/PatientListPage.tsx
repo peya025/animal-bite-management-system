@@ -1228,8 +1228,8 @@ export default function PatientList() {
   
   // Memoize statistics to avoid recalculating on every render
   const stats = useMemo(() => ({
-    activeCount: patients.filter(p => (p.status ?? 'active').toLowerCase() === 'active').length,
-    pendingCount: patients.filter(p => (p.status ?? 'active').toLowerCase() === 'pending').length,
+    activeCount: patients.filter(p => !isPreRegisteredOnly(p) && (p.status ?? 'active').toLowerCase() === 'active').length,
+    pendingCount: patients.filter(p => !isPreRegisteredOnly(p) && (p.status ?? 'active').toLowerCase() === 'pending').length,
   }), [patients]);
 
   // Build the patient table HTML for the print window
@@ -1418,7 +1418,7 @@ export default function PatientList() {
               onClick={() => handleTabChange('all')}
             >
               All Patients
-              <span className="pm-tab-badge">{tabCounts.all || total}</span>
+              <span className="pm-tab-badge">{tabCounts.all}</span>
             </button>
             <button
               data-walkthrough="tab-online-appointments"

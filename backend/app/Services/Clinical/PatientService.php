@@ -125,15 +125,14 @@ class PatientService
                 break;
 
             case 'pre_registered':
-                $query->where(function ($q) {
-                    $q->where('registration_source', 'mobile')
-                      ->orWhereHas('accounts');
-                })->whereDoesntHave('biteIntakes')
-                  ->whereDoesntHave('appointments');
+                $this->applyPreRegisteredFilter($query);
                 break;
 
             case 'all':
             default:
+                $query->whereNot(function ($q) {
+                    $this->applyPreRegisteredFilter($q);
+                });
                 break;
         }
 
@@ -184,7 +183,11 @@ class PatientService
 
         $paginated = $query->paginate($perPage);
 
-        $allCount = Patient::where('clinic_id', $clinicId)->count();
+        $allCount = Patient::where('clinic_id', $clinicId)
+            ->whereNot(function ($q) {
+                $this->applyPreRegisteredFilter($q);
+            })
+            ->count();
 
         $todayQueueCount = Patient::where('clinic_id', $clinicId)->whereHas('queues', function ($qu) use ($todayDate, $startOfDay, $endOfDay) {
             $qu->whereNull('deleted_at')
@@ -218,12 +221,11 @@ class PatientService
             })->whereIn('status', ['scheduled', 'missed']);
         })->count();
 
-        $preRegisteredCount = Patient::where('clinic_id', $clinicId)->where(function ($q) {
-            $q->where('registration_source', 'mobile')
-              ->orWhereHas('accounts');
-        })->whereDoesntHave('biteIntakes')
-          ->whereDoesntHave('appointments')
-          ->count();
+        $preRegisteredCount = Patient::where('clinic_id', $clinicId)
+            ->where(function ($q) {
+                $this->applyPreRegisteredFilter($q);
+            })
+            ->count();
 
         $res = $paginated->toArray();
         foreach ($paginated->items() as $idx => $patientModel) {
@@ -236,6 +238,41 @@ class PatientService
         $res['pre_registered_count'] = $preRegisteredCount;
 
         return $res;
+    }
+
+    /**
+     * Constraint identifying pre-registered mobile-only patients who have not yet
+     * submitted an intake, booked an active appointment, recorded a bite incident,
+     * or been checked in / treated at the clinic.
+     */
+    private function applyPreRegisteredFilter($query): void
+    {
+        $query->where(function ($q) {
+            $q->where(function ($mobile) {
+                $mobile->whereNotNull('registration_source')
+                       ->where('registration_source', 'mobile');
+            })->orWhere(function ($acc) {
+                $acc->whereNull('registered_by')
+                    ->whereHas('accounts');
+            });
+        })
+        ->whereDoesntHave('biteIntakes', function ($q) {
+            $q->where(function ($sub) {
+                $sub->whereNull('appointment_id')
+                    ->orWhereHas('appointment', fn ($aq) => $aq->where('status', '!=', 'cancelled'));
+            });
+        })
+        ->whereDoesntHave('appointments', function ($q) {
+            $q->where('status', '!=', 'cancelled');
+        })
+        ->whereDoesntHave('biteIncidents')
+        ->whereDoesntHave('queues', function ($q) {
+            $q->whereNull('deleted_at')
+              ->where('status', '!=', 'cancelled');
+        })
+        ->whereDoesntHave('treatmentRecords', function ($q) {
+            $q->whereNull('voided_at');
+        });
     }
 
     /**

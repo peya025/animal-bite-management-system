@@ -895,7 +895,30 @@ export function useGeneralTreatmentForm({
       return next;
     });
 
-    if (!enabled) {
+    if (enabled) {
+      // Clear stale prescription/prophylaxis errors since treatment orders are hidden while referring out
+      setFieldErrors((errs) => {
+        const prescriptionKeys = [
+          'prescribed_vaccine_type',
+          'tetanus_category',
+          'tetanus_passive',
+          'tetanus_notes',
+          'tetanus_vaccine',
+          'rig_weight_kg',
+          'tetanus_last_dose',
+        ];
+        const hasAny = prescriptionKeys.some((k) => Boolean(errs[k]));
+        if (!hasAny) return errs;
+        const next = { ...errs };
+        prescriptionKeys.forEach((k) => delete next[k]);
+        if (Object.keys(next).length === 0) {
+          setError('');
+        } else {
+          setError(`Required: ${Object.values(next).join(' • ')}`);
+        }
+        return next;
+      });
+    } else {
       setFieldErrors((errs) => {
         const hasReferralErrors = Boolean(errs.transferred_to_facility || errs.transfer_reason);
         if (!hasReferralErrors) {
@@ -1184,13 +1207,17 @@ export function useGeneralTreatmentForm({
       }
     }
 
-    if (requiresReExposureDecision && !treatmentPlan) {
+    const isReferralOut = Boolean(formData.is_referral || isReferralCompleted);
+
+    if (!isReferralOut && requiresReExposureDecision && !treatmentPlan) {
       newFieldErrors.treatment_plan = 'Please select a Doctor treatment decision.';
     }
 
     const isNoInjectionReassessment =
       isPendingTreatmentReassessment &&
       (formData.reassessment_decision === 'discontinue' || formData.reassessment_decision === 'no_injection_required');
+
+    const skipPrescriptionOrders = isNoInjectionReassessment || isReferralOut;
 
     if (isPendingTreatmentReassessment) {
       if (!formData.reassessment_decision) {
@@ -1204,8 +1231,8 @@ export function useGeneralTreatmentForm({
     }
 
     // Prescribed Vaccine / Medication Treatment Validation (RF2)
-    if (isSectionEnabled('treatment_section_enabled') && isFieldRequired('treatment_given')) {
-      if (formData.exposure_category !== 'I' && !isNoInjectionReassessment) {
+    if (!skipPrescriptionOrders && isSectionEnabled('treatment_section_enabled') && isFieldRequired('treatment_given')) {
+      if (formData.exposure_category !== 'I') {
         if (!formData.prescribed_vaccine_type && !formData.medication_treatment?.trim()) {
           newFieldErrors.prescribed_vaccine_type = 'Please prescribe a PEP vaccine or medication treatment.';
         }
@@ -1214,11 +1241,13 @@ export function useGeneralTreatmentForm({
 
     // Tetanus Prophylaxis Order Validation
     const pOrders = formData.prophylaxis_orders;
-    const tetanusCat = isNoInjectionReassessment
-      ? 'up_to_date'
-      : (pOrders?.tetanus_category || getTetanusCategoryFromOrders(pOrders));
+    const tetanusCat = isReferralOut
+      ? 'not_indicated'
+      : isNoInjectionReassessment
+        ? 'up_to_date'
+        : (pOrders?.tetanus_category || getTetanusCategoryFromOrders(pOrders));
 
-    if (!isNoInjectionReassessment) {
+    if (!skipPrescriptionOrders) {
       if (!tetanusCat) {
         newFieldErrors.tetanus_category = 'Please select the tetanus prophylaxis assessment.';
       } else if (tetanusCat === 'ats') {
@@ -1245,7 +1274,7 @@ export function useGeneralTreatmentForm({
       }
     }
 
-    if (!isNoInjectionReassessment && pOrders?.rig && pOrders.rig !== 'none') {
+    if (!skipPrescriptionOrders && pOrders?.rig && pOrders.rig !== 'none') {
       const weight = Number(pOrders.rig_weight_kg);
       if (!Number.isFinite(weight) || weight <= 0 || weight > 700) {
         newFieldErrors.rig_weight_kg = 'Confirm the recorded weight or enter a verified weight for RIG.';
@@ -1254,7 +1283,7 @@ export function useGeneralTreatmentForm({
     }
 
     // Validate Tetanus Last Dose (if entered, must have exactly 4-digit year and be a valid date)
-    if (pOrders?.tetanus_last_dose && pOrders.tetanus_last_dose.trim()) {
+    if (!skipPrescriptionOrders && pOrders?.tetanus_last_dose && pOrders.tetanus_last_dose.trim()) {
       const lastDoseVal = pOrders.tetanus_last_dose.trim();
       const parts = lastDoseVal.split('-');
       const yearStr = parts[0] || '';
@@ -1304,7 +1333,7 @@ export function useGeneralTreatmentForm({
         place_of_exposure: currentPlace || null,
         bite_place: currentPlace || null,
         new_bite_place: currentPlace || null,
-        treatment_plan: (formData.exposure_category === 'I' || isNoInjectionReassessment) ? 'no_vaccine' : (treatmentPlan || null),
+        treatment_plan: (formData.exposure_category === 'I' || skipPrescriptionOrders) ? 'no_vaccine' : (treatmentPlan || null),
         reassessment_decision: formData.reassessment_decision || null,
         reassessment_notes: formData.reassessment_notes?.trim() || null,
         consultation_date: formData.date_of_consultation,
@@ -1328,15 +1357,19 @@ export function useGeneralTreatmentForm({
         ),
         chief_complaints: formData.chief_complaints,
         diagnosis: formData.diagnosis,
-        medication_treatment: formData.exposure_category === 'I' ? 'No PEP vaccine prescribed' : formData.medication_treatment,
-        prescribed_vaccine_type: (formData.exposure_category === 'I' || isNoInjectionReassessment) ? null : (formData.prescribed_vaccine_type || null),
+        medication_treatment: isReferralOut
+          ? (formData.transferred_to_facility?.trim()
+              ? `Transferred/Referred to ${formData.transferred_to_facility.trim()}`
+              : 'Transferred/Referred')
+          : (formData.exposure_category === 'I' ? 'No PEP vaccine prescribed' : formData.medication_treatment),
+        prescribed_vaccine_type: (formData.exposure_category === 'I' || skipPrescriptionOrders) ? null : (formData.prescribed_vaccine_type || null),
         prophylaxis_orders: {
           ...formData.prophylaxis_orders,
           tetanus_category: tetanusCat,
-          notes: (tetanusCat === 'ats' || tetanusCat === 'ats_tt') && !formData.prophylaxis_orders?.notes?.trim()
+          notes: (!skipPrescriptionOrders && (tetanusCat === 'ats' || tetanusCat === 'ats_tt') && !formData.prophylaxis_orders?.notes?.trim())
             ? 'ATS 1500 IU IM after negative skin test'
-            : (formData.prophylaxis_orders?.notes || ''),
-          ...(isNoInjectionReassessment ? { tetanus_vaccine: 'none', tetanus_passive: 'none', rig: 'none' } : {}),
+            : (skipPrescriptionOrders ? '' : (formData.prophylaxis_orders?.notes || '')),
+          ...(skipPrescriptionOrders ? { tetanus_vaccine: 'none', tetanus_passive: 'none', rig: 'none' } : {}),
         },
         laboratory_findings: formData.laboratory_findings,
         performed_lab_test: formData.performed_lab_test,

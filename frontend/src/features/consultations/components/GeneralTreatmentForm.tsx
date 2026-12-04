@@ -511,37 +511,7 @@ export default function GeneralTreatmentForm(props: GeneralTreatmentFormProps) {
         />
         )}
 
-        {/* Prophylaxis Order (Tetanus & RIG) */}
-        {isSectionEnabled('treatment_section_enabled') && (
-        <ProphylaxisOrderSection
-          value={formData.prophylaxis_orders}
-          recordedWeight={formData.weight}
-          stock={prophylaxisStock}
-          tetanusBrands={tetanusBrands}
-          atsBrands={atsBrands}
-          rigBrands={rigBrands}
-          disabled={isFormDisabled || formData.reassessment_decision === 'discontinue' || formData.reassessment_decision === 'no_injection_required'}
-          errors={fieldErrors}
-          onChange={handleProphylaxisChange}
-        />
-        )}
-
-        {/* Prescribed PEP Vaccine */}
-        {isSectionEnabled('treatment_section_enabled') && isFieldVisible('treatment_given') && (
-        <PrescribedVaccineSection
-          prescribedVaccineType={formData.prescribed_vaccine_type}
-          medicationTreatment={formData.medication_treatment}
-          isFormDisabled={isFormDisabled || formData.reassessment_decision === 'discontinue' || formData.reassessment_decision === 'no_injection_required'}
-          vaccineNames={vaccineNames}
-          vaccineStockMap={vaccineStockMap}
-          isCategory1={isCategory1}
-          isRequired={isFieldRequired('treatment_given')}
-          error={fieldErrors.prescribed_vaccine_type}
-          onChange={handlePrescribedVaccineChange}
-        />
-        )}
-
-        {/* Optional: Transfer Out / Referral Slip (moved below core orders) */}
+        {/* Transfer Out / Referral Slip (placed before prescription orders; hides treatment orders when checked) */}
         <TransferReferralSection
           formData={formData}
           isFormDisabled={isFormDisabled}
@@ -556,6 +526,36 @@ export default function GeneralTreatmentForm(props: GeneralTreatmentFormProps) {
           onSaveAndPrint={() => handleSaveReferral(true)}
           onCompleteReferral={handleCompleteReferral}
         />
+
+        {/* Prophylaxis Order (Tetanus & RIG) — hidden when patient is being referred out */}
+        {!formData.is_referral && !isReferralCompleted && isSectionEnabled('treatment_section_enabled') && (
+        <ProphylaxisOrderSection
+          value={formData.prophylaxis_orders}
+          recordedWeight={formData.weight}
+          stock={prophylaxisStock}
+          tetanusBrands={tetanusBrands}
+          atsBrands={atsBrands}
+          rigBrands={rigBrands}
+          disabled={isFormDisabled || formData.reassessment_decision === 'discontinue' || formData.reassessment_decision === 'no_injection_required'}
+          errors={fieldErrors}
+          onChange={handleProphylaxisChange}
+        />
+        )}
+
+        {/* Prescribed PEP Vaccine — hidden when patient is being referred out */}
+        {!formData.is_referral && !isReferralCompleted && isSectionEnabled('treatment_section_enabled') && isFieldVisible('treatment_given') && (
+        <PrescribedVaccineSection
+          prescribedVaccineType={formData.prescribed_vaccine_type}
+          medicationTreatment={formData.medication_treatment}
+          isFormDisabled={isFormDisabled || formData.reassessment_decision === 'discontinue' || formData.reassessment_decision === 'no_injection_required'}
+          vaccineNames={vaccineNames}
+          vaccineStockMap={vaccineStockMap}
+          isCategory1={isCategory1}
+          isRequired={isFieldRequired('treatment_given')}
+          error={fieldErrors.prescribed_vaccine_type}
+          onChange={handlePrescribedVaccineChange}
+        />
+        )}
 
         {/* Optional: Provider & Laboratory Findings (collapsible) */}
         <ProviderFindingsSection

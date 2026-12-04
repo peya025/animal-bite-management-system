@@ -739,8 +739,15 @@ export default function VaccinationRecordForm({ open, entry, onClose, onSave, re
           : (['yes', 'no', 'unsure'].includes(intake?.past_bite_history) ? intake.past_bite_history : prev.past_history_bite),
         past_bite_dates: card?.past_bite_dates || intake?.past_bite_dates || prev.past_bite_dates,
         pep_completed: card
-          ? (card.past_pep_completed ? 'completed' : (intake?.prior_pep_status || 'none'))
-          : (intake?.prior_pep_status || prev.pep_completed || ''),
+          ? (card.past_pep_completed ? 'completed' : (intake?.prior_pep_status || (!card.past_bite_history ? 'none' : '')))
+          : (intake?.prior_pep_status || prev.pep_completed || (() => {
+              const resolvedBite = ['yes', 'no', 'unsure'].includes(intake?.past_bite_history)
+                ? intake.past_bite_history
+                : prev.past_history_bite;
+              if (resolvedBite === 'no') return 'none';
+              if (resolvedBite === 'unsure') return 'unsure';
+              return '';
+            })()),
       }));
 
       // 3. Map Doses cleanly
@@ -1974,11 +1981,24 @@ export default function VaccinationRecordForm({ open, entry, onClose, onSave, re
               ]}
               value={formData.past_history_bite || ''}
               onChange={(val) => {
-                setFormData(prev => ({ ...prev, past_history_bite: val }));
+                setFormData(prev => ({
+                  ...prev,
+                  past_history_bite: val,
+                  pep_completed:
+                    val === 'no'
+                      ? 'none'
+                      : val === 'unsure'
+                        ? 'unsure'
+                        : (prev.past_history_bite === 'no' && prev.pep_completed === 'none') ||
+                            (prev.past_history_bite === 'unsure' && prev.pep_completed === 'unsure')
+                          ? ''
+                          : prev.pep_completed,
+                }));
                 setFieldErrors(fe => {
                   const next = { ...fe };
                   delete next.past_history_bite;
                   if (val !== 'yes') delete next.past_bite_dates;
+                  if (val === 'no' || val === 'unsure') delete next.pep_completed;
                   return next;
                 });
               }}

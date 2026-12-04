@@ -389,6 +389,10 @@ Route::middleware(['auth:sanctum', 'staff.account', 'active.user'])->group(funct
             Route::post('/{patient}/accounts/{account}/reject', [PatientAccessController::class, 'reject']);
         });
 
+        // Registration Staff bulk check-in for multiple eligible patients (must precede /{id} routes)
+        Route::post('/bulk-check-in', [PatientController::class, 'bulkCheckIn'])
+            ->middleware('role:admin,registration,developer');
+
         // Registration Staff check-in for returning patients who missed initial triage
         Route::post('/{id}/check-in', [PatientController::class, 'checkIn'])
             ->middleware('role:admin,registration,developer');
@@ -648,6 +652,10 @@ Route::middleware(['auth:sanctum', 'staff.account', 'active.user'])->group(funct
 
     // Appointments (auto-scheduled follow-ups)
     Route::prefix('appointments')->group(function () {
+        // Bulk accept pending online bookings (must precede /{id} routes)
+        Route::post('/bulk-accept', [AppointmentController::class, 'bulkAccept'])
+            ->middleware('role:admin,registration,developer');
+
         // View appointments (admin, registration, triage, treatment, nurse, doctor, staff)
         Route::middleware('role:admin,registration,triage,treatment,nurse,doctor,staff')->group(function () {
             Route::get('/', [AppointmentController::class, 'index']);

@@ -160,6 +160,341 @@ class PatientController extends Controller
     }
 
     /**
+     * Bulk check in multiple eligible patients from Patient Management.
+     * Routes each patient through their appropriate clinical check-in path:
+     *  1. Due mobile bite consultation intake -> BiteIncidentIntakeService::checkIn (Doctor Triage)
+     *  2. Post-triage follow-up / treatment patient -> PatientService::checkInPatientToNurse (Treatment Queue)
+     *  3. Returning patient awaiting initial triage -> PatientService::checkInReturningPatient (Doctor Triage)
+     *
+     * POST /api/patients/bulk-check-in
+     * Access: admin, registration, developer
+     */
+    public function bulkCheckIn(Request $request): JsonResponse
+    {
+        $user = $request->user();
+        $clinicId = $user->clinic_id;
+
+        if ($denied = $this->guardStation($clinicId, StationCapabilityPolicy::STATION_REGISTRATION, 'check in selected patients')) {
+            return $denied;
+        }
+
+        $validated = $request->validate([
+            'patient_ids'   => ['required', 'array', 'min:1', 'max:50'],
+            'patient_ids.*' => ['required', 'integer', 'distinct'],
+        ]);
+
+        $todayStr = \Carbon\Carbon::now('Asia/Manila')->toDateString();
+        $nowTime = \Carbon\Carbon::now('Asia/Manila')->format('H:i');
+        $intakeService = app(\App\Services\Clinical\BiteIncidentIntakeService::class);
+
+        $results = [];
+        $checkedInCount = 0;
+        $alreadyInQueueCount = 0;
+        $failedCount = 0;
+
+        foreach ($validated['patient_ids'] as $patientId) {
+            $patientId = (int) $patientId;
+
+            try {
+                $patient = \App\Models\Patient::where('clinic_id', $clinicId)
+                    ->with([
+                        'biteIntakes',
+                        'appointments',
+                        'biteIncidents.treatmentPlan',
+                        'latestTreatmentRecord',
+                        'latestConsultationRecord',
+                    ])
+                    ->find($patientId);
+
+                if (!$patient) {
+                    $failedCount++;
+                    $results[] = [
+                        'patient_id'     => $patientId,
+                        'patient_number' => null,
+                        'patient_name'   => null,
+                        'status'         => 'failed',
+                        'code'           => 'patient_not_found',
+                        'message'        => 'This patient is no longer available in your clinic.',
+                    ];
+                    continue;
+                }
+
+                $patientName = trim(implode(' ', array_filter([$patient->first_name, $patient->middle_name, $patient->last_name])));
+                $statusSummary = $patient->resolveEpisodeStatusSummary();
+                $pendingSummary = $statusSummary['pending_treatment_summary'] ?? null;
+
+                // Never bypass Doctor Reassessment via bulk check-in (reassessment requires updated vitals)
+                if (!empty($pendingSummary['has_pending_treatment']) && !empty($pendingSummary['can_check_in_for_reassessment'])) {
+                    $failedCount++;
+                    $results[] = [
+                        'patient_id'     => $patientId,
+                        'patient_number' => $patient->patient_number,
+                        'patient_name'   => $patientName,
+                        'status'         => 'failed',
+                        'code'           => 'REASSESSMENT_REQUIRED',
+                        'message'        => 'Reassessment required before check-in. Please use the row Reassess action to record updated vitals.',
+                    ];
+                    continue;
+                }
+
+                // 1. Check for a due pending mobile bite consultation intake
+                $dueIntake = $patient->biteIntakes->first(function ($intake) use ($patient, $todayStr) {
+                    if ($intake->status !== 'pending') {
+                        return false;
+                    }
+                    $appt = $patient->appointments->firstWhere('appointment_id', $intake->appointment_id);
+                    if (
+                        !$appt
+                        || !$appt->booked_by_account_id
+                        || $appt->appointment_type !== 'consultation'
+                        || !in_array($appt->status, ['pending', 'scheduled', 'confirmed', 'missed'], true)
+                    ) {
+                        return false;
+                    }
+                    $scheduledDate = $appt->scheduled_date ?? $appt->appointment_date;
+                    return $scheduledDate && \Carbon\Carbon::parse($scheduledDate)->toDateString() <= $todayStr;
+                });
+
+                if ($dueIntake) {
+                    if ($denied = $this->guardStation($clinicId, StationCapabilityPolicy::STATION_TRIAGE, 'check in mobile bite intake')) {
+                        $deniedData = $denied->getData(true);
+                        $failedCount++;
+                        $results[] = [
+                            'patient_id'     => $patientId,
+                            'patient_number' => $patient->patient_number,
+                            'patient_name'   => $patientName,
+                            'status'         => 'failed',
+                            'code'           => $deniedData['code'] ?? 'station_disabled',
+                            'message'        => $deniedData['message'] ?? 'Triage station is disabled for this clinic.',
+                        ];
+                        continue;
+                    }
+
+                    $intakeRes = $intakeService->checkIn($dueIntake, $user, [
+                        'consultation_date'   => $todayStr,
+                        'consultation_time'   => $nowTime,
+                        'mode_of_transaction' => $dueIntake->referral_facility ? 'referral' : 'online',
+                        'bite_place'          => $dueIntake->bite_place,
+                    ]);
+                    $data = $intakeRes['data'] ?? [];
+                    $status = (int) ($intakeRes['status'] ?? 500);
+                    $queue = $data['queue'] ?? $data['existing_queue'] ?? null;
+                    $queueNumber = $data['queue_number'] ?? ($queue?->queue_number ?? null);
+
+                    if ($status === 409 || !empty($data['already_checked_in'])) {
+                        $alreadyInQueueCount++;
+                        $results[] = [
+                            'patient_id'     => $patientId,
+                            'patient_number' => $patient->patient_number,
+                            'patient_name'   => $patientName,
+                            'status'         => 'already_in_queue',
+                            'queue_number'   => $queueNumber,
+                            'station'        => 'Doctor Assessment',
+                            'message'        => $data['message'] ?? 'Already in today\'s queue.',
+                        ];
+                    } elseif ($status >= 200 && $status < 300) {
+                        $checkedInCount++;
+                        $results[] = [
+                            'patient_id'     => $patientId,
+                            'patient_number' => $patient->patient_number,
+                            'patient_name'   => $patientName,
+                            'status'         => 'checked_in',
+                            'queue_number'   => $queueNumber,
+                            'station'        => 'Doctor Assessment',
+                            'message'        => $data['message'] ?? 'Checked in to Doctor Assessment.',
+                        ];
+                    } else {
+                        $failedCount++;
+                        $results[] = [
+                            'patient_id'     => $patientId,
+                            'patient_number' => $patient->patient_number,
+                            'patient_name'   => $patientName,
+                            'status'         => 'failed',
+                            'code'           => $data['code'] ?? null,
+                            'message'        => $data['message'] ?? 'Unable to check in mobile intake.',
+                        ];
+                    }
+                    continue;
+                }
+
+                // 2. Determine whether patient has already passed Doctor Triage (routes to Nurse / Treatment Queue)
+                $hasCompletedDoses = $patient->latestTreatmentRecord !== null
+                    && $patient->latestTreatmentRecord->dose_number !== null;
+                $hasCompletedConsultation = $patient->latestConsultationRecord !== null && (
+                    $patient->latestConsultationRecord->status === 'completed'
+                    || !empty($patient->latestConsultationRecord->diagnosis)
+                    || !empty($patient->latestConsultationRecord->chief_complaints)
+                );
+                $hasConfirmedEpisode = $patient->biteIncidents->contains(function ($bi) {
+                    return !empty($bi->confirmed_at)
+                        || in_array($bi->status, ['active', 'completed', 'in_progress'], true)
+                        || in_array($bi->episode_type, ['primary', 're_exposure'], true);
+                });
+
+                if ($hasCompletedDoses || $hasCompletedConsultation || $hasConfirmedEpisode) {
+                    if ($denied = $this->guardStation($clinicId, StationCapabilityPolicy::STATION_TREATMENT, 'check in patient to the Treatment queue')) {
+                        $deniedData = $denied->getData(true);
+                        $failedCount++;
+                        $results[] = [
+                            'patient_id'     => $patientId,
+                            'patient_number' => $patient->patient_number,
+                            'patient_name'   => $patientName,
+                            'status'         => 'failed',
+                            'code'           => $deniedData['code'] ?? 'station_disabled',
+                            'message'        => $deniedData['message'] ?? 'Treatment station is disabled for this clinic.',
+                        ];
+                        continue;
+                    }
+
+                    $nurseSubRequest = Request::create('/api/patients/' . $patientId . '/check-in-nurse', 'POST', [
+                        'priority'          => 'normal',
+                        'consultation_date' => $todayStr,
+                        'consultation_time' => $nowTime,
+                    ]);
+                    $nurseSubRequest->setUserResolver(fn () => $user);
+
+                    $nurseRes = $this->patientService->checkInPatientToNurse($clinicId, $patientId, $user, $nurseSubRequest);
+                    $data = $nurseRes['data'] ?? [];
+                    $status = (int) ($nurseRes['status'] ?? 500);
+                    $queue = $data['queue'] ?? null;
+                    $queueNumber = $data['queue_number'] ?? ($queue?->queue_number ?? null);
+                    $stationName = $data['station'] ?? 'Station 2 · Follow-up Doses';
+
+                    if (!empty($data['already_checked_in']) || ($data['code'] ?? null) === 'ALREADY_IN_QUEUE') {
+                        $alreadyInQueueCount++;
+                        $results[] = [
+                            'patient_id'     => $patientId,
+                            'patient_number' => $patient->patient_number,
+                            'patient_name'   => $patientName,
+                            'status'         => 'already_in_queue',
+                            'queue_number'   => $queueNumber,
+                            'station'        => $stationName,
+                            'message'        => $data['message'] ?? 'Already in today\'s queue.',
+                        ];
+                    } elseif ($status >= 200 && $status < 300) {
+                        $checkedInCount++;
+                        $results[] = [
+                            'patient_id'     => $patientId,
+                            'patient_number' => $patient->patient_number,
+                            'patient_name'   => $patientName,
+                            'status'         => 'checked_in',
+                            'queue_number'   => $queueNumber,
+                            'station'        => $stationName,
+                            'message'        => $data['message'] ?? "Checked in to {$stationName}.",
+                        ];
+                    } else {
+                        $failedCount++;
+                        $results[] = [
+                            'patient_id'     => $patientId,
+                            'patient_number' => $patient->patient_number,
+                            'patient_name'   => $patientName,
+                            'status'         => 'failed',
+                            'code'           => $data['code'] ?? null,
+                            'message'        => $data['message'] ?? 'Unable to check in to Treatment queue.',
+                        ];
+                    }
+                    continue;
+                }
+
+                // 3. Returning patient awaiting Doctor Triage
+                if ($denied = $this->guardStation($clinicId, StationCapabilityPolicy::STATION_TRIAGE, 'check in returning patient for triage')) {
+                    $deniedData = $denied->getData(true);
+                    $failedCount++;
+                    $results[] = [
+                        'patient_id'     => $patientId,
+                        'patient_number' => $patient->patient_number,
+                        'patient_name'   => $patientName,
+                        'status'         => 'failed',
+                        'code'           => $deniedData['code'] ?? 'station_disabled',
+                        'message'        => $deniedData['message'] ?? 'Triage station is disabled for this clinic.',
+                    ];
+                    continue;
+                }
+
+                $triageRes = $this->patientService->checkInReturningPatient($clinicId, $patientId, $user, [
+                    'consultation_date'   => $todayStr,
+                    'consultation_time'   => $nowTime,
+                    'mode_of_transaction' => 'walk-in',
+                    'is_reassessment'     => false,
+                ]);
+                $data = $triageRes['data'] ?? [];
+                $status = (int) ($triageRes['status'] ?? 500);
+                $queue = $data['queue'] ?? null;
+                $queueNumber = $data['queue_number'] ?? ($queue?->queue_number ?? null);
+
+                if (!empty($data['already_checked_in']) || ($data['code'] ?? null) === 'ALREADY_IN_QUEUE') {
+                    $alreadyInQueueCount++;
+                    $results[] = [
+                        'patient_id'     => $patientId,
+                        'patient_number' => $patient->patient_number,
+                        'patient_name'   => $patientName,
+                        'status'         => 'already_in_queue',
+                        'queue_number'   => $queueNumber,
+                        'station'        => $data['station'] ?? 'Doctor Assessment',
+                        'message'        => $data['message'] ?? 'Already in today\'s queue.',
+                    ];
+                } elseif ($status >= 200 && $status < 300) {
+                    $checkedInCount++;
+                    $results[] = [
+                        'patient_id'     => $patientId,
+                        'patient_number' => $patient->patient_number,
+                        'patient_name'   => $patientName,
+                        'status'         => 'checked_in',
+                        'queue_number'   => $queueNumber,
+                        'station'        => $data['station'] ?? 'Doctor Assessment',
+                        'message'        => $data['message'] ?? 'Checked in to Doctor Assessment.',
+                    ];
+                } else {
+                    $failedCount++;
+                    $results[] = [
+                        'patient_id'     => $patientId,
+                        'patient_number' => $patient->patient_number,
+                        'patient_name'   => $patientName,
+                        'status'         => 'failed',
+                        'code'           => $data['code'] ?? null,
+                        'message'        => $data['message'] ?? 'Unable to check in this patient.',
+                    ];
+                }
+            } catch (\Throwable $e) {
+                $failedCount++;
+                $results[] = [
+                    'patient_id'     => $patientId,
+                    'patient_number' => null,
+                    'patient_name'   => null,
+                    'status'         => 'failed',
+                    'code'           => 'internal_error',
+                    'message'        => 'Unable to check in this patient.',
+                ];
+            }
+        }
+
+        $parts = [];
+        if ($checkedInCount > 0) {
+            $parts[] = "{$checkedInCount} patient" . ($checkedInCount === 1 ? '' : 's') . ' checked in';
+        }
+        if ($alreadyInQueueCount > 0) {
+            $parts[] = "{$alreadyInQueueCount} already in queue";
+        }
+        if ($failedCount > 0) {
+            $parts[] = "{$failedCount} could not be checked in";
+        }
+
+        $succeeded = ($checkedInCount + $alreadyInQueueCount) > 0;
+        $summaryMessage = !empty($parts)
+            ? implode(', ', $parts) . '.'
+            : 'No patients were checked in.';
+
+        return $this->json([
+            'success'                => $succeeded,
+            'checked_in_count'       => $checkedInCount,
+            'already_in_queue_count' => $alreadyInQueueCount,
+            'failed_count'           => $failedCount,
+            'results'                => $results,
+            'message'                => $summaryMessage,
+        ], $succeeded ? 200 : 422);
+    }
+
+    /**
      * Check in a returning patient who missed their initial triage schedule
      * and place them into today's Triage Doctor queue.
      * POST /api/patients/{id}/check-in

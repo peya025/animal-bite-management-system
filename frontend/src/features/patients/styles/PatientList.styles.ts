@@ -784,6 +784,127 @@ export const PatientListRoot = styled('div')`
     color: #94a3b8 !important;
   }
 
+  .pm-quick-select-bar {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 8px 14px;
+    background: #f8fafc;
+    border: 1px solid var(--border-glow, #e2e8f0);
+    border-radius: 10px;
+    margin-bottom: 8px;
+    gap: 10px;
+    flex-wrap: wrap;
+  }
+  [data-theme='dark'] & .pm-quick-select-bar,
+  [data-theme='dark'] .pm-quick-select-bar {
+    background: rgba(255, 255, 255, 0.03) !important;
+    border-color: rgba(16, 185, 129, 0.22) !important;
+  }
+  .pm-quick-select-label {
+    font-size: 12px;
+    font-weight: 600;
+    color: var(--text-secondary, #64748b);
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+  }
+  .pm-quick-select-actions {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    flex-wrap: wrap;
+  }
+  .pm-quick-pill {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    padding: 5px 12px;
+    border-radius: 8px;
+    font-size: 12px;
+    font-weight: 600;
+    cursor: pointer;
+    font-family: inherit;
+    transition: all 0.15s ease;
+    border: 1px solid transparent;
+  }
+  .pm-quick-pill--accept {
+    background: rgba(2, 132, 199, 0.1);
+    color: #0369a1;
+    border-color: rgba(2, 132, 199, 0.3);
+  }
+  .pm-quick-pill--accept:hover {
+    background: #0284c7;
+    color: #ffffff;
+    border-color: #0284c7;
+  }
+  [data-theme='dark'] & .pm-quick-pill--accept,
+  [data-theme='dark'] .pm-quick-pill--accept {
+    background: rgba(56, 189, 248, 0.14) !important;
+    color: #7dd3fc !important;
+    border-color: rgba(56, 189, 248, 0.35) !important;
+  }
+  [data-theme='dark'] & .pm-quick-pill--accept:hover,
+  [data-theme='dark'] .pm-quick-pill--accept:hover {
+    background: #0284c7 !important;
+    color: #ffffff !important;
+  }
+  .pm-quick-pill--checkin {
+    background: rgba(16, 185, 129, 0.1);
+    color: #047857;
+    border-color: rgba(16, 185, 129, 0.32);
+  }
+  .pm-quick-pill--checkin:hover {
+    background: #059669;
+    color: #ffffff;
+    border-color: #059669;
+  }
+  [data-theme='dark'] & .pm-quick-pill--checkin,
+  [data-theme='dark'] .pm-quick-pill--checkin {
+    background: rgba(16, 185, 129, 0.16) !important;
+    color: #6ee7b7 !important;
+    border-color: rgba(16, 185, 129, 0.35) !important;
+  }
+  [data-theme='dark'] & .pm-quick-pill--checkin:hover,
+  [data-theme='dark'] .pm-quick-pill--checkin:hover {
+    background: #059669 !important;
+    color: #ffffff !important;
+  }
+
+  .pm-header-select-wrap {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 1px;
+  }
+  .pm-header-select-trigger {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 18px;
+    height: 20px;
+    padding: 0;
+    border: none;
+    border-radius: 4px;
+    background: transparent;
+    color: #64748b;
+    cursor: pointer;
+    transition: background 0.15s, color 0.15s;
+  }
+  .pm-header-select-trigger:hover {
+    background: rgba(15, 23, 42, 0.08);
+    color: #0f172a;
+  }
+  [data-theme='dark'] & .pm-header-select-trigger,
+  [data-theme='dark'] .pm-header-select-trigger {
+    color: #94a3b8 !important;
+  }
+  [data-theme='dark'] & .pm-header-select-trigger:hover,
+  [data-theme='dark'] .pm-header-select-trigger:hover {
+    background: rgba(255, 255, 255, 0.1) !important;
+    color: #f8fafc !important;
+  }
+
   .pm-bulk-bar {
     display: flex;
     align-items: center;
@@ -797,6 +918,11 @@ export const PatientListRoot = styled('div')`
     flex-wrap: wrap;
     animation: pm-fadeIn 0.2s ease-out;
   }
+  [data-theme='dark'] & .pm-bulk-bar,
+  [data-theme='dark'] .pm-bulk-bar {
+    background: rgba(16, 185, 129, 0.12) !important;
+    border-color: rgba(16, 185, 129, 0.35) !important;
+  }
   @keyframes pm-fadeIn {
     from { opacity: 0; transform: translateY(-4px); }
     to { opacity: 1; transform: translateY(0); }
@@ -809,10 +935,65 @@ export const PatientListRoot = styled('div')`
     font-weight: 600;
     color: #065f46;
   }
+  [data-theme='dark'] & .pm-bulk-bar-info,
+  [data-theme='dark'] .pm-bulk-bar-info {
+    color: #a7f3d0 !important;
+  }
   .pm-bulk-bar-actions {
     display: flex;
     align-items: center;
     gap: 8px;
+    flex-wrap: wrap;
+  }
+  .pm-btn-bulk-accept {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    padding: 7px 14px;
+    background: #0284c7;
+    color: #ffffff;
+    border: none;
+    border-radius: 7px;
+    font-size: 12.5px;
+    font-weight: 600;
+    font-family: inherit;
+    cursor: pointer;
+    box-shadow: 0 2px 4px rgba(2, 132, 199, 0.24);
+    transition: all 0.15s;
+  }
+  .pm-btn-bulk-accept:hover:not(:disabled) {
+    background: #0369a1;
+    transform: translateY(-1px);
+    box-shadow: 0 3px 8px rgba(2, 132, 199, 0.34);
+  }
+  .pm-btn-bulk-accept:disabled {
+    opacity: 0.6;
+    cursor: not-allowed;
+  }
+  .pm-btn-bulk-checkin {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    padding: 7px 14px;
+    background: #1D9E75;
+    color: #ffffff;
+    border: none;
+    border-radius: 7px;
+    font-size: 12.5px;
+    font-weight: 600;
+    font-family: inherit;
+    cursor: pointer;
+    box-shadow: 0 2px 4px rgba(29, 158, 117, 0.24);
+    transition: all 0.15s;
+  }
+  .pm-btn-bulk-checkin:hover:not(:disabled) {
+    background: #158360;
+    transform: translateY(-1px);
+    box-shadow: 0 3px 8px rgba(29, 158, 117, 0.34);
+  }
+  .pm-btn-bulk-checkin:disabled {
+    opacity: 0.6;
+    cursor: not-allowed;
   }
   .pm-btn-bulk-send {
     display: inline-flex;
@@ -825,6 +1006,7 @@ export const PatientListRoot = styled('div')`
     border-radius: 7px;
     font-size: 12.5px;
     font-weight: 600;
+    font-family: inherit;
     cursor: pointer;
     box-shadow: 0 2px 4px rgba(5, 150, 105, 0.2);
     transition: all 0.15s;
@@ -848,12 +1030,23 @@ export const PatientListRoot = styled('div')`
     border-radius: 7px;
     font-size: 12px;
     font-weight: 500;
+    font-family: inherit;
     cursor: pointer;
     transition: all 0.15s;
   }
   .pm-btn-bulk-clear:hover {
     background: #f3f4f6;
     color: #111827;
+  }
+  [data-theme='dark'] & .pm-btn-bulk-clear,
+  [data-theme='dark'] .pm-btn-bulk-clear {
+    color: #e2e8f0 !important;
+    border-color: rgba(255, 255, 255, 0.22) !important;
+  }
+  [data-theme='dark'] & .pm-btn-bulk-clear:hover,
+  [data-theme='dark'] .pm-btn-bulk-clear:hover {
+    background: rgba(255, 255, 255, 0.08) !important;
+    color: #ffffff !important;
   }
   .pm-checkbox {
     width: 16px;

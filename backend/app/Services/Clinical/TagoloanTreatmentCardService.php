@@ -186,7 +186,7 @@ class TagoloanTreatmentCardService
                 'bite_date' => $latestBite->bite_date
                     ? Carbon::parse($latestBite->bite_date)->format('Y-m-d')
                     : ($latestIntake?->exposure_date ? Carbon::parse($latestIntake->exposure_date)->format('Y-m-d') : null),
-                'bite_place' => $latestBite->bite_place ?? $latestIntake?->exposure_place,
+                'bite_place' => $latestBite->bite_place ?? $latestIntake?->bite_place,
                 'animal_type' => $latestBite->animal_type ?? $existingCard?->animal_type ?? $latestIntake?->animal_species,
                 'animal_status' => $latestBite->animal_status ?? $latestIntake?->animal_ownership,
                 'animal_type_others' => $latestBite->animal_type_others ?? $existingCard?->animal_type_others ?? $latestIntake?->animal_species_other,
@@ -477,9 +477,9 @@ class TagoloanTreatmentCardService
             'handling_ingestion_raw_meat' => 'other',
             default => null,
         };
+        // Place of exposure is owned by Registration & Doctor (Form 1 / Form 2) and is read-only for Nurse Form 3.
         $incidentUpdates = array_filter([
             'bite_date' => $validated['date_of_exposure'] ?? null,
-            'bite_place' => $validated['place_of_exposure'] ?? null,
             'exposure_mode' => $validated['mode_of_exposure'] ?? null,
             'exposure_type' => $exposureType,
             'body_part_exposed' => $validated['body_part_exposed'] ?? null,

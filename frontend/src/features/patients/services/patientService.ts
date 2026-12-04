@@ -99,6 +99,7 @@ export async function createPatientRecord(
     // II. For CHU / RHU Personnel Only & III. Consultation Details & Vitals
     // Forwarded to backend so PatientController can create an initial TreatmentRecord for this episode.
     mode_of_transaction: enrolment.mode_of_transaction || 'walk-in',
+    bite_place: cleanField(enrolment.bite_place || ''),
     animal_type: enrolment.animal_type || undefined,
     animal_type_others: enrolment.animal_type_others || undefined,
     animal_status: enrolment.animal_status || undefined,

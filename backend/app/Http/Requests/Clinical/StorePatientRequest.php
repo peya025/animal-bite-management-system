@@ -29,6 +29,9 @@ class StorePatientRequest extends FormRequest
         if (!$this->has('emergency_contact_number') && $this->has('emergency_contact_phone')) {
             $merges['emergency_contact_number'] = $this->input('emergency_contact_phone');
         }
+        if (!$this->has('bite_place') && $this->has('place_of_exposure')) {
+            $merges['bite_place'] = $this->input('place_of_exposure');
+        }
         if (!empty($merges)) {
             $this->merge($merges);
         }
@@ -49,6 +52,8 @@ class StorePatientRequest extends FormRequest
 
         return array_merge([
             ...RegistrationAnimal::rules(),
+            'bite_place' => 'nullable|string|max:255',
+            'place_of_exposure' => 'nullable|string|max:255',
         ], $dynamicRules, $membershipService->validationRules());
     }
 

@@ -127,6 +127,7 @@ export interface EnrolmentFormData {
   mode_of_transaction: 'walk-in' | 'visited' | 'referral' | string;
   // III. Consultation Details & Vitals (entered by Registration Staff during patient registration)
   animal_bite_id?: number;
+  bite_place?: string;
   animal_type?: string;
   animal_type_others?: string;
   animal_status?: string;
@@ -192,6 +193,7 @@ export const INITIAL_ENROLMENT_DATA: EnrolmentFormData = {
   // II. For CHU / RHU Personnel Only
   mode_of_transaction: 'walk-in',
   // III. Consultation Details & Vitals
+  bite_place: '',
   reg_date_of_consultation: '',
   reg_consultation_time: '',
   reg_blood_pressure: '',

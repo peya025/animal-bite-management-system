@@ -191,6 +191,7 @@ class TriageDoctorAndReExposureTest extends TestCase
             'chief_complaints' => 'Dog bite on left arm',
             'diagnosis' => 'Category III dog bite',
             'exposure_category' => 'III',
+            'place_of_exposure' => 'Poblacion, Tagoloan',
         ]);
 
         $response->assertStatus(201);
@@ -264,7 +265,7 @@ class TriageDoctorAndReExposureTest extends TestCase
             'exposure_type' => 'scratch',
             'body_part_exposed' => 'right foot',
             'site_number' => 'Right ankle',
-            'bite_place' => 'Matangad, Gitagum',
+            'bite_place' => 'Poblacion, Tagoloan', // Form 3 cannot overwrite place of exposure (read-only for nurse).
             'animal_type' => 'cat',
         ]);
     }

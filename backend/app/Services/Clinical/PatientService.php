@@ -509,7 +509,15 @@ class PatientService
                 fn($f) => !empty($rawInput[$f])
             );
 
-            if ($hasVitals || \App\Support\RegistrationAnimal::values($validated)) {
+            $bitePlace = trim((string) (
+                $validated['bite_place']
+                ?? $validated['place_of_exposure']
+                ?? $rawInput['bite_place']
+                ?? $rawInput['place_of_exposure']
+                ?? ''
+            ));
+
+            if ($hasVitals || \App\Support\RegistrationAnimal::values($validated) || $bitePlace !== '') {
                 $biteIncident = BiteIncident::create([
                     'clinic_id'             => $clinicId,
                     'patient_id'            => $patient->patient_id,
@@ -520,7 +528,7 @@ class PatientService
                         ? Carbon::parse($rawInput['reg_date_of_consultation'])->toDateString()
                         : Carbon::now('Asia/Manila')->toDateString(),
                     ...(BiteIncident::supportsProvisionalBiteDateColumn() ? ['bite_date_is_provisional' => true] : []),
-                    'bite_place'            => null,
+                    'bite_place'            => $bitePlace !== '' ? $bitePlace : null,
                     'site_washed'           => null,
                     'exposure_type'         => 'unassessed',
                     'exposure_mode'         => null,
@@ -677,9 +685,18 @@ class PatientService
             }
             $patient->update($patientUpdate);
             if (!empty($validated['animal_bite_id'])) {
-                $patient->biteIncidents()->where('clinic_id', $patient->clinic_id)
-                    ->findOrFail($validated['animal_bite_id'])
-                    ->update(\App\Support\RegistrationAnimal::values($validated));
+                $incidentUpdates = \App\Support\RegistrationAnimal::values($validated);
+                if (array_key_exists('bite_place', $validated) || array_key_exists('place_of_exposure', $validated)) {
+                    $updatedPlace = trim((string) ($validated['bite_place'] ?? $validated['place_of_exposure'] ?? ''));
+                    if ($updatedPlace !== '') {
+                        $incidentUpdates['bite_place'] = $updatedPlace;
+                    }
+                }
+                if (!empty($incidentUpdates)) {
+                    $patient->biteIncidents()->where('clinic_id', $patient->clinic_id)
+                        ->findOrFail($validated['animal_bite_id'])
+                        ->update($incidentUpdates);
+                }
             }
 
             $detailsFields = [

@@ -1371,8 +1371,7 @@ export default function VaccinationRecordForm({ open, entry, onClose, onSave, re
     setError('');
     setSaving(true);
 
-    const activeBite = currentIncident || entry?.incident || entry?.bite_incident || entry?.biteIncident;
-    const incidentPlace = (formData.place_of_exposure || activeBite?.bite_place || '').trim();
+    const { place_of_exposure: _readOnlyPlaceOfExposure, ...submittableFormData } = formData;
 
     try {
       await api.post('/vaccination-records', {
@@ -1380,8 +1379,7 @@ export default function VaccinationRecordForm({ open, entry, onClose, onSave, re
         queue_id: entry.queue_id,
         apply_signature: Boolean(applySignature && (signatureReady || signatureVersion)),
         signature_version: (applySignature && signatureVersion) ? signatureVersion : null,
-        ...formData,
-        place_of_exposure: incidentPlace || null,
+        ...submittableFormData,
         mode_of_exposure: Object.keys(formData.mode_of_exposure).filter(
           key => formData.mode_of_exposure[key as keyof typeof formData.mode_of_exposure]
         ),
@@ -1776,6 +1774,71 @@ export default function VaccinationRecordForm({ open, entry, onClose, onSave, re
               {fieldErrors.body_part_affected_text}
             </span>
           )}
+        </div>
+
+        {/* Place of Exposure (Read-Only for Nurse — owned by Registration & Doctor Form 2) */}
+        <div id="field-place_of_exposure" style={{ marginTop: 14 }}>
+          <label
+            htmlFor="nurse-place-of-exposure"
+            style={{
+              display: 'flex',
+              alignItems: 'center',
+              gap: 6,
+              fontSize: 13,
+              fontWeight: 600,
+              color: 'var(--text-h, #374151)',
+              marginBottom: 6,
+            }}
+          >
+            <span>Place of exposure</span>
+            <span
+              style={{
+                display: 'inline-flex',
+                alignItems: 'center',
+                gap: 4,
+                fontSize: 11,
+                fontWeight: 600,
+                color: '#475569',
+                backgroundColor: '#f1f5f9',
+                border: '1px solid #cbd5e1',
+                borderRadius: 999,
+                padding: '1px 8px',
+              }}
+            >
+              <HugeiconsIcon icon={LockIcon} size={11} color="#475569" />
+              Read-only
+            </span>
+          </label>
+          <input
+            id="nurse-place-of-exposure"
+            type="text"
+            readOnly
+            disabled
+            aria-readonly="true"
+            value={
+              (formData.place_of_exposure ||
+                currentIncident?.bite_place ||
+                entry?.incident?.bite_place ||
+                entry?.bite_incident?.bite_place ||
+                entry?.biteIncident?.bite_place ||
+                '').trim() || 'Not specified'
+            }
+            style={{
+              width: '100%',
+              padding: '8px 12px',
+              border: '1px solid var(--input-border, #d1d5db)',
+              borderRadius: BORDER_RADIUS,
+              fontSize: 13,
+              backgroundColor: 'var(--bg-secondary, #f8fafc)',
+              color: 'var(--text-secondary, #475569)',
+              cursor: 'not-allowed',
+              boxSizing: 'border-box',
+              outline: 'none',
+            }}
+          />
+          <span style={{ display: 'block', fontSize: 11.5, color: 'var(--text-secondary, #64748b)', marginTop: 4 }}>
+            Recorded at Registration / Doctor Assessment and cannot be edited in Form 3.
+          </span>
         </div>
 
         {/* Animal Section */}

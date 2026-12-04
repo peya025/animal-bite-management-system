@@ -31,6 +31,8 @@ class CheckInBiteIntakeRequest extends FormRequest
             'attending_provider'  => ['nullable', 'string', 'max:255'],
             'referred_by'         => ['nullable', 'string', 'max:255'],
             'mode_of_transaction' => ['nullable', 'string', 'in:walk-in,online,referral,visited'],
+            'bite_place'          => ['nullable', 'string', 'max:255'],
+            'place_of_exposure'   => ['nullable', 'string', 'max:255'],
             'registration_fee'    => ['nullable'],
         ];
     }

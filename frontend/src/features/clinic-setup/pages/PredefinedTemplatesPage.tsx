@@ -387,6 +387,7 @@ export default function PredefinedTemplatesPage() {
         rig_fee: nextFeeRule(currentRules.rig_fee),
         anti_rabies_fee: nextFeeRule(currentRules.anti_rabies_fee),
         additional_fees: nextFeeRule(currentRules.additional_fees),
+        date_of_birth: 'required' as const,
         exposure_category: 'required' as const,
       };
 

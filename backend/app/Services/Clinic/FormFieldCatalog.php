@@ -12,7 +12,7 @@ final class FormFieldCatalog
     public const INTAKE_SECTIONS = ['bite_intake_section_enabled'];
 
     public const PROFILE_FIELDS = [
-        'blood_type', 'mother_maiden_name', 'civil_status', 'spouse_name',
+        'date_of_birth', 'blood_type', 'mother_maiden_name', 'civil_status', 'spouse_name',
         'address_municipality', 'address_barangay', 'address_purok', 'province',
         'educational_attainment', 'employment_status', 'family_member',
         'philhealth_member', 'philhealth_status', 'philhealth_no', 'philhealth_category',
@@ -38,9 +38,9 @@ final class FormFieldCatalog
     {
         return match (true) {
             in_array($field, self::PROFILE_FIELDS, true) => match (true) {
-                in_array($field, array_slice(self::PROFILE_FIELDS, 0, 4), true) => 'patient_registration_enabled',
-                in_array($field, array_slice(self::PROFILE_FIELDS, 4, 4), true) => 'address_section_enabled',
-                in_array($field, array_slice(self::PROFILE_FIELDS, 8, 3), true) => 'socioeconomic_section_enabled',
+                in_array($field, ['date_of_birth', 'blood_type', 'mother_maiden_name', 'civil_status', 'spouse_name'], true) => 'patient_registration_enabled',
+                in_array($field, ['address_municipality', 'address_barangay', 'address_purok', 'province'], true) => 'address_section_enabled',
+                in_array($field, ['educational_attainment', 'employment_status', 'family_member'], true) => 'socioeconomic_section_enabled',
                 default => 'gov_programs_section_enabled',
             },
             in_array($field, self::INTAKE_FIELDS, true) => 'bite_intake_section_enabled',

@@ -1702,7 +1702,7 @@ export default function UserListPage() {
                   }
                   sx={{
                     '& .MuiOutlinedInput-root': {
-                      borderRadius: 2,
+                      borderRadius: '9999px',
                       fontFamily: "'Poppins', sans-serif",
                       fontSize: 13.5,
                       bgcolor: 'var(--input-bg, #ffffff)',
@@ -1758,7 +1758,7 @@ export default function UserListPage() {
                   }
                   sx={{
                     '& .MuiOutlinedInput-root': {
-                      borderRadius: 2,
+                      borderRadius: '9999px',
                       fontFamily: "'Poppins', sans-serif",
                       fontSize: 13.5,
                       bgcolor: 'var(--input-bg, #ffffff)',
@@ -1813,7 +1813,7 @@ export default function UserListPage() {
                   inputProps={{ maxLength: 11, pattern: '[0-9]*' }}
                   sx={{
                     '& .MuiOutlinedInput-root': {
-                      borderRadius: 2,
+                      borderRadius: '9999px',
                       fontFamily: "'Poppins', sans-serif",
                       fontSize: 13.5,
                       bgcolor: 'var(--input-bg, #ffffff)',
@@ -1862,7 +1862,7 @@ export default function UserListPage() {
                   size="small"
                   sx={{
                     '& .MuiOutlinedInput-root': {
-                      borderRadius: 2,
+                      borderRadius: '9999px',
                       fontFamily: "'Poppins', sans-serif",
                       fontSize: 13.5,
                       bgcolor: 'var(--input-bg, #ffffff)',
@@ -1910,7 +1910,7 @@ export default function UserListPage() {
                   inputProps={{ style: { fontFamily: 'monospace' } }}
                   sx={{
                     '& .MuiOutlinedInput-root': {
-                      borderRadius: 2,
+                      borderRadius: '9999px',
                       fontFamily: "'Poppins', sans-serif",
                       fontSize: 13.5,
                       bgcolor: 'var(--input-bg, #ffffff)',
@@ -1966,7 +1966,7 @@ export default function UserListPage() {
                   }
                   sx={{
                     '& .MuiOutlinedInput-root': {
-                      borderRadius: 2,
+                      borderRadius: '9999px',
                       fontFamily: "'Poppins', sans-serif",
                       fontSize: 13.5,
                       bgcolor: 'var(--input-bg, #ffffff)',

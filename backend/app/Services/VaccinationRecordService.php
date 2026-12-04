@@ -855,7 +855,7 @@ class VaccinationRecordService
                 continue;
             }
 
-            $appt = Appointment::create([
+            $appt = \App\Services\Messaging\AppointmentEmailEvents::withoutCreatedObserver(fn () => Appointment::create([
                 'clinic_id'                  => $clinicId,
                 'patient_id'                 => $patientId,
                 'bite_id'                    => $biteId,
@@ -870,7 +870,7 @@ class VaccinationRecordService
                 'status'                     => 'scheduled',
                 'notes'                      => $noteText,
                 'created_by'                 => $userId,
-            ]);
+            ]));
 
             app(\App\Services\NotificationService::class)->notifyAppointmentEvent($appt, 'scheduled', request()->user());
 
@@ -893,6 +893,13 @@ class VaccinationRecordService
         $patient = Patient::with(['accounts' => fn ($q) => $q->where('is_active', true)])->find($patientId);
         $primaryAppt = $createdFollowUps[0]['appointment'];
         $appointmentIds = array_map(fn ($item) => $item['appointment']->appointment_id, $createdFollowUps);
+
+        try {
+            app(\App\Services\Messaging\AppointmentEmailEvents::class)
+                ->recordFollowUpSchedule($patient, $clinic, $createdFollowUps);
+        } catch (\Throwable $e) {
+            Log::error('Follow-up schedule email could not be queued.', ['exception' => get_class($e)]);
+        }
 
         if ($patient && $patient->accounts->isNotEmpty()) {
             $verifiedAccounts = $patient->accounts->filter(fn ($a) => $a->pivot?->status === 'verified');

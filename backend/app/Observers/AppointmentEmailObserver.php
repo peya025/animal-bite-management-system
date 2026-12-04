@@ -10,7 +10,7 @@ class AppointmentEmailObserver
 {
     public function created(Appointment $appointment): void
     {
-        if ($appointment->status === 'scheduled') {
+        if ($appointment->status === 'scheduled' && ! AppointmentEmailEvents::isCreatedObserverSuppressed()) {
             $this->record($appointment, 'scheduled');
         }
     }

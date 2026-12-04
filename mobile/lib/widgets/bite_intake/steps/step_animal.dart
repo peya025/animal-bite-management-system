@@ -251,8 +251,12 @@ class StepAnimal extends StatelessWidget {
             isExpanded: true,
             initialValue: animalAvailable,
             items: const [
-              DropdownMenuItem(value: true, child: Text('Yes')),
-              DropdownMenuItem(value: false, child: Text('No')),
+              DropdownMenuItem<bool?>(
+                value: null,
+                child: Text('Unsure / not known'),
+              ),
+              DropdownMenuItem<bool?>(value: true, child: Text('Yes')),
+              DropdownMenuItem<bool?>(value: false, child: Text('No')),
             ],
             hint: const Text('Unsure / not known'),
             onChanged: isSubmitting ? null : onAnimalAvailableChanged,

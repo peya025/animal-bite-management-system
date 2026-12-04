@@ -418,6 +418,8 @@ abstract final class ConfiguredPayloadBuilder {
     String? animalSpeciesOther,
     String? animalOwnership,
     bool? animalCaptured,
+    bool? animalAvailableForObservation,
+    String? animalConditionReported,
     String? bodyPartGroup,
     String? bodyPartDetail,
     String? incidentNarrative,
@@ -457,6 +459,12 @@ abstract final class ConfiguredPayloadBuilder {
     if (policy.isIntakeFieldVisible('animal_captured') &&
         animalCaptured != null) {
       map['animal_captured'] = animalCaptured;
+    }
+    if (animalAvailableForObservation != null) {
+      map['animal_available_for_observation'] = animalAvailableForObservation;
+    }
+    if (_clean(animalConditionReported) != null) {
+      map['animal_condition_reported'] = _clean(animalConditionReported);
     }
     if (policy.isIntakeFieldVisible('wound_location')) {
       if (_clean(bodyPartGroup) != null) {

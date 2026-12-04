@@ -180,6 +180,9 @@ class TagoloanTreatmentCardService
         if ($latestBite) {
             $intakeModes = is_array($latestIntake?->exposure_modes) ? ($latestIntake->exposure_modes[0] ?? null) : null;
             $intakeSites = is_array($latestIntake?->exposure_sites) ? implode(', ', $latestIntake->exposure_sites) : null;
+            $verifiedAnimalStatus = in_array($latestBite->animal_status, ['owned', 'stray', 'unknown'], true)
+                ? $latestBite->animal_status
+                : null;
             $biteData = [
                 'bite_id' => $latestBite->bite_id,
                 'case_number' => $latestBite->case_number,
@@ -188,11 +191,14 @@ class TagoloanTreatmentCardService
                     : ($latestIntake?->exposure_date ? Carbon::parse($latestIntake->exposure_date)->format('Y-m-d') : null),
                 'bite_place' => $latestBite->bite_place ?? $latestIntake?->bite_place,
                 'animal_type' => $latestBite->animal_type ?? $existingCard?->animal_type ?? $latestIntake?->animal_species,
-                'animal_status' => $latestBite->animal_status ?? $latestIntake?->animal_ownership,
+                'animal_status' => $verifiedAnimalStatus ?? $latestIntake?->animal_ownership,
                 'animal_type_others' => $latestBite->animal_type_others ?? $existingCard?->animal_type_others ?? $latestIntake?->animal_species_other,
-                'animal_available' => $latestBite->animal_available,
-                'animal_observation_status' => $latestBite->animal_observation_status ?? $latestIntake?->animal_condition,
-                'animal_condition_reported' => $latestBite->animal_condition_reported ?? $latestIntake?->animal_condition,
+                'animal_available' => $latestBite->animal_available_answered
+                    ? $latestBite->animal_available
+                    : ($latestBite->animal_available ?? $latestIntake?->animal_available),
+                'animal_available_answered' => (bool) $latestBite->animal_available_answered,
+                'animal_observation_status' => $latestBite->animal_observation_status ?? $latestIntake?->animal_condition_reported,
+                'animal_condition_reported' => $latestBite->animal_condition_reported ?? $latestIntake?->animal_condition_reported,
                 'referred_from' => $latestBite->referred_from ?? $existingCard?->referred_by ?? $latestConsultation?->referred_from,
                 'mode_of_exposure' => $latestBite->exposure_mode ?? $existingCard?->mode_of_exposure ?? $intakeModes,
                 'exposure_type' => $latestBite->exposure_type,

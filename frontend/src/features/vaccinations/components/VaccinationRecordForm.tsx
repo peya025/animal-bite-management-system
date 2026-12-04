@@ -628,8 +628,9 @@ export default function VaccinationRecordForm({ open, entry, onClose, onSave, re
       setPastHistoryRecords(vacRes?.data?.past_history_records || []);
 
       const bite = vacRes?.data?.active_bite_incident || cardRes?.data?.bite_incident || entry?.incident;
+      const cardBite = cardRes?.data?.bite_incident;
       const card = cardRes?.data?.existing_card;
-      const intake = cardRes?.data?.patient_reported_intake;
+      const intake = cardRes?.data?.patient_reported_intake || vacRes?.data?.active_bite_incident?.intake;
       setPatientReportedIntake(intake || null);
       const consultation = cardRes?.data?.latest_consultation;
       setLatestConsultation(consultation || null);
@@ -723,17 +724,59 @@ export default function VaccinationRecordForm({ open, entry, onClose, onSave, re
             : prev.animal_type,
         animal_type_other: animalOther || (animal && !FORM3_ANIMAL_SPECIES_OPTIONS.some((option) => option.value === animal.toLowerCase()) ? animal : ''),
         animal_status: (() => {
-          const raw = bite?.animal_status || intake?.animal_ownership || intake?.animal_status || prev.animal_status || '';
-          return ['owned', 'stray', 'unknown'].includes(raw) ? raw : '';
+          const validOwnership = (val: unknown) =>
+            typeof val === 'string' && ['owned', 'stray', 'unknown'].includes(val.trim().toLowerCase())
+              ? val.trim().toLowerCase()
+              : '';
+          return (
+            validOwnership(bite?.animal_status) ||
+            validOwnership(cardBite?.animal_status) ||
+            validOwnership(intake?.animal_ownership) ||
+            validOwnership(intake?.animal_status) ||
+            validOwnership(prev.animal_status) ||
+            ''
+          );
         })() as any,
-        animal_available: (bite?.animal_available != null
-          ? (bite.animal_available ? 'yes' : 'no')
-          : (intake?.animal_available != null
-            ? (intake.animal_available ? 'yes' : 'no')
-            : (bite?.animal_available_answered || intake?.animal_available_answered ? 'unknown' : (prev.animal_available || '')))) as any,
-        animal_condition: (bite?.animal_observation_status
-          ? (bite.animal_observation_status === 'apparently_healthy' ? 'healthy' : (bite.animal_observation_status === 'dead' ? 'died' : bite.animal_observation_status))
-          : (intake?.animal_condition_reported === 'apparently_healthy' ? 'healthy' : (intake?.animal_condition_reported === 'dead' ? 'died' : (bite?.animal_condition_reported || intake?.animal_condition_reported || prev.animal_condition || '')))) as any,
+        animal_available: (() => {
+          if (bite?.animal_available !== null && bite?.animal_available !== undefined) {
+            return bite.animal_available ? 'yes' : 'no';
+          }
+          if (bite?.animal_available_answered) {
+            return 'unknown';
+          }
+          if (cardBite?.animal_available !== null && cardBite?.animal_available !== undefined) {
+            return cardBite.animal_available ? 'yes' : 'no';
+          }
+          if (cardBite?.animal_available_answered) {
+            return 'unknown';
+          }
+          if (intake?.animal_available !== null && intake?.animal_available !== undefined) {
+            return intake.animal_available ? 'yes' : 'no';
+          }
+          if (intake?.animal_available_answered) {
+            return 'unknown';
+          }
+          return prev.animal_available || '';
+        })() as any,
+        animal_condition: (() => {
+          const normalizeCond = (val: unknown) => {
+            if (typeof val !== 'string' || !val.trim()) return '';
+            const low = val.trim().toLowerCase();
+            if (low === 'apparently_healthy' || low === 'healthy') return 'healthy';
+            if (low === 'dead' || low === 'died') return 'died';
+            if (low === 'sick' || low === 'unknown') return low;
+            return '';
+          };
+          return (
+            normalizeCond(bite?.animal_observation_status) ||
+            normalizeCond(bite?.animal_condition_reported) ||
+            normalizeCond(cardBite?.animal_observation_status) ||
+            normalizeCond(cardBite?.animal_condition_reported) ||
+            normalizeCond(intake?.animal_condition_reported) ||
+            normalizeCond(prev.animal_condition) ||
+            ''
+          );
+        })() as any,
         past_history_bite: card
           ? (card.past_bite_history ? 'yes' : 'no')
           : (['yes', 'no', 'unsure'].includes(intake?.past_bite_history) ? intake.past_bite_history : prev.past_history_bite),

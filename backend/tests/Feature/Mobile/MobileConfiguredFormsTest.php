@@ -281,4 +281,60 @@ class MobileConfiguredFormsTest extends TestCase
             ->assertUnprocessable()
             ->assertJsonValidationErrors('profile.date_of_birth');
     }
+
+    public function test_mobile_animal_ownership_availability_and_condition_prefill_nurse_form3_while_incident_stays_unassessed(): void
+    {
+        $payload = $this->booking([
+            'animal_type' => 'dog',
+            'animal_status' => 'stray',
+            'animal_available_for_observation' => false,
+            'animal_condition_reported' => 'apparently_healthy',
+        ]);
+        $payload['scheduled_date'] = now()->toDateString();
+        $this->postJson('/api/mobile/appointments', $payload)->assertCreated();
+
+        $intake = BiteIncidentIntake::firstOrFail();
+        $this->assertSame('stray', $intake->animal_status);
+        $this->assertFalse($intake->animal_available);
+        $this->assertSame('apparently_healthy', $intake->animal_condition_reported);
+
+        $regStaff = User::create([
+            'clinic_id' => $this->clinic->id, 'name' => 'Registration Staff',
+            'email' => 'reg-animal@example.test', 'password' => 'password',
+            'role' => 'registration', 'is_active' => true,
+        ]);
+        $regRole = Role::firstOrCreate(['slug' => 'registration'], [
+            'name' => 'registration', 'display_name' => 'Registration', 'default_route' => '/patients',
+        ]);
+        $regStaff->roles()->attach($regRole->id, ['assigned_at' => now()]);
+        Sanctum::actingAs($regStaff);
+
+        $this->postJson("/api/bite-intakes/{$intake->intake_id}/check-in")->assertCreated();
+
+        // Clinical invariant: BiteIncident remains unassessed until a clinician verifies it
+        $this->assertDatabaseHas('bite_incidents', [
+            'patient_id' => $this->patient->patient_id,
+            'animal_status' => 'unassessed',
+            'status' => 'awaiting_assessment',
+        ]);
+
+        // Nurse Form 3 prefill endpoint falls back cleanly past 'unassessed' to patient-reported intake
+        $nurse = User::create([
+            'clinic_id' => $this->clinic->id, 'name' => 'Nurse Staff',
+            'email' => 'nurse-animal@example.test', 'password' => 'password',
+            'role' => 'treatment', 'is_active' => true,
+        ]);
+        Sanctum::actingAs($nurse);
+
+        $this->getJson("/api/tagoloan-treatment-cards/patient/{$this->patient->patient_id}")
+            ->assertOk()
+            ->assertJsonPath('bite_incident.animal_type', 'dog')
+            ->assertJsonPath('bite_incident.animal_status', 'stray')
+            ->assertJsonPath('bite_incident.animal_available', false)
+            ->assertJsonPath('bite_incident.animal_observation_status', 'apparently_healthy')
+            ->assertJsonPath('bite_incident.animal_condition_reported', 'apparently_healthy')
+            ->assertJsonPath('patient_reported_intake.animal_ownership', 'stray')
+            ->assertJsonPath('patient_reported_intake.animal_available', false)
+            ->assertJsonPath('patient_reported_intake.animal_condition_reported', 'apparently_healthy');
+    }
 }

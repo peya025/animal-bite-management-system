@@ -142,9 +142,13 @@ void main() {
       await tester.enterText(find.byType(TextFormField).at(1), 'Reyes');
       await tapVisible(tester, find.text('Female'));
 
-      // Missing required blood type blocks advancing
+      // Missing required date of birth and blood type block advancing
       await tapVisible(tester, find.widgetWithText(ElevatedButton, 'Continue'));
+      expect(find.text('Date of birth is required.'), findsWidgets);
       expect(find.text('Blood type is required.'), findsWidgets);
+
+      await tapVisible(tester, find.byIcon(Icons.calendar_today_outlined));
+      await tapVisible(tester, find.text('OK'));
 
       await tapVisible(tester, find.text('Select'));
       await tapVisible(tester, find.text('O+').last);
@@ -210,6 +214,8 @@ void main() {
       await tester.enterText(find.byType(TextFormField).at(0), 'Pedro');
       await tester.enterText(find.byType(TextFormField).at(1), 'Cruz');
       await tapVisible(tester, find.text('Male'));
+      await tapVisible(tester, find.byIcon(Icons.calendar_today_outlined));
+      await tapVisible(tester, find.text('OK'));
       await tapVisible(tester, find.widgetWithText(ElevatedButton, 'Continue'));
 
       expect(find.text('Step 2 of 2 — Address & contact'), findsOneWidget);
@@ -326,6 +332,7 @@ void main() {
         name: 'Juan Dela Cruz',
         firstName: 'Juan',
         lastName: 'Dela Cruz',
+        dateOfBirth: '1990-05-15',
         relationship: 'self',
         status: 'verified',
         details: PatientDetailsProfile(
@@ -386,6 +393,7 @@ void main() {
         name: 'Juan Dela Cruz',
         firstName: 'Juan',
         lastName: 'Dela Cruz',
+        dateOfBirth: '1990-05-15',
         relationship: 'self',
         status: 'verified',
         details: PatientDetailsProfile(
@@ -471,6 +479,7 @@ void main() {
         name: 'Juan Dela Cruz',
         firstName: 'Juan',
         lastName: 'Dela Cruz',
+        dateOfBirth: '1990-05-15',
         relationship: 'self',
         status: 'verified',
         details: PatientDetailsProfile(

@@ -24,7 +24,7 @@ class ClinicModuleConfigService
     public const SCHEMA_VERSION = 1;
 
     /**
-     * Get default field rules for all 41 configurable canonical fields.
+     * Get default field rules for all 49 canonical fields.
      *
      * @return array<string, string>
      */
@@ -32,6 +32,7 @@ class ClinicModuleConfigService
     {
         return [
             // 1. PATIENT REGISTRATION FIELDS
+            'date_of_birth'                 => 'required', // Locked Identity Invariant (Duplicate Prevention)
             'blood_type'                    => 'optional',
             'mother_maiden_name'            => 'optional',
             'civil_status'                  => 'optional',
@@ -139,6 +140,7 @@ class ClinicModuleConfigService
     public function getLockedFieldRules(): array
     {
         return [
+            'date_of_birth'     => 'required',
             'exposure_category' => 'required',
         ];
     }
@@ -172,7 +174,7 @@ class ClinicModuleConfigService
         $normalized = $this->getDefaultFieldRules();
 
         // Preserve saved values for newly introduced keys if an older client payload omits them
-        $preservedNewKeys = ['rig_fee', 'anti_rabies_fee', 'additional_fees', 'blood_pressure', 'temperature', 'weight', 'height'];
+        $preservedNewKeys = ['date_of_birth', 'rig_fee', 'anti_rabies_fee', 'additional_fees', 'blood_pressure', 'temperature', 'weight', 'height'];
         if (!empty($fallbackRules)) {
             foreach ($preservedNewKeys as $newKey) {
                 if (isset($fallbackRules[$newKey]) && in_array($fallbackRules[$newKey], ['required', 'optional', 'hidden'], true)) {

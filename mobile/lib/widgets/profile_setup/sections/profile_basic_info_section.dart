@@ -126,11 +126,12 @@ class ProfileBasicInfoSection extends StatelessWidget {
                     controller.birthDate,
                     hint: 'MM / DD / YYYY',
                     isDisabled: disabled,
+                    required: true,
                     readOnly: true,
                     onTap: onChooseBirthDate,
                     validator: (v) => AppValidators.dateOfBirth(
                       controller.selectedBirthDate,
-                      required: false,
+                      required: true,
                     ),
                     suffixIcon: IconButton(
                       onPressed: onChooseBirthDate,

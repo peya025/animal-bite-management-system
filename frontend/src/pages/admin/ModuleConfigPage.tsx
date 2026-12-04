@@ -59,6 +59,14 @@ const CANONICAL_SECTIONS: SectionMeta[] = [
     icon: 'users',
     description: 'Patient identity, name, demographics, and relationship fields',
     fields: [
+      {
+        key: 'date_of_birth',
+        label: 'Date of Birth',
+        description: 'Patient birth date used for age calculation and duplicate-patient prevention across Web & Mobile.',
+        locked: true,
+        lockedValue: 'required',
+        lockedReason: 'Essential Identity Safeguard (Duplicate Prevention)',
+      },
       { key: 'blood_type', label: 'Blood Type', description: 'Patient blood type (A, B, AB, O)' },
       { key: 'mother_maiden_name', label: "Mother's Maiden Name", description: 'Full maiden name of patientâ€™s mother' },
       { key: 'civil_status', label: 'Civil Status', description: 'Single, Married, Widowed, Separated' },
@@ -301,6 +309,7 @@ export default function ModuleConfigPage() {
         fieldRules: {
           ...DEFAULT_CANONICAL_FIELD_RULES,
           ...data.field_rules,
+          date_of_birth: 'required', // Permanently locked identity invariant
           exposure_category: 'required', // Permanently locked invariant
         },
         clinicalOptions: cloneClinicalOptions(data.clinical_options),
@@ -415,6 +424,7 @@ export default function ModuleConfigPage() {
       fieldRules: {
         ...DEFAULT_CANONICAL_FIELD_RULES,
         ...savedBaseline.field_rules,
+        date_of_birth: 'required',
         exposure_category: 'required',
       },
       clinicalOptions: cloneClinicalOptions(savedBaseline.clinical_options),
@@ -445,6 +455,7 @@ export default function ModuleConfigPage() {
         ...draft.sections,
         field_rules: {
           ...draft.fieldRules,
+          date_of_birth: 'required', // Permanently locked identity invariant
           exposure_category: 'required', // Permanently locked invariant
         },
         clinical_options: draft.clinicalOptions,
@@ -469,6 +480,7 @@ export default function ModuleConfigPage() {
         },
         fieldRules: {
           ...updatedConfig.field_rules,
+          date_of_birth: 'required',
           exposure_category: 'required',
         },
         clinicalOptions: cloneClinicalOptions(updatedConfig.clinical_options),
@@ -520,7 +532,7 @@ export default function ModuleConfigPage() {
 
   // Field rule change handler
   const handleFieldRuleChange = (fieldKey: keyof FieldRules, value: FieldRuleValue) => {
-    if (!canEdit || fieldKey === 'exposure_category') return;
+    if (!canEdit || fieldKey === 'exposure_category' || fieldKey === 'date_of_birth') return;
     setDraft((prev) => ({
       ...prev,
       fieldRules: {

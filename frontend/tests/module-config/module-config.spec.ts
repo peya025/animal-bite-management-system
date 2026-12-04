@@ -14,11 +14,12 @@ import {
 } from '../../src/hooks/useClinicModuleConfig';
 
 test.describe('Person 2: Module Configuration Types, API, and Provider State', () => {
-  test('P2-M01 & AC-07: Canonical Catalog Defaults have exactly 41 keys and locked exposure_category', () => {
+  test('P2-M01 & AC-07: Canonical Catalog Defaults have all 49 keys and locked safeguards', () => {
     const keys = Object.keys(DEFAULT_CANONICAL_FIELD_RULES);
-    expect(keys.length).toBe(41);
+    expect(keys.length).toBe(49);
 
-    // Essential clinical invariant LF1
+    // Essential clinical & identity invariants
+    expect(DEFAULT_CANONICAL_FIELD_RULES.date_of_birth).toBe('required');
     expect(DEFAULT_CANONICAL_FIELD_RULES.exposure_category).toBe('required');
 
     // Baseline required fields
@@ -128,10 +129,11 @@ test.describe('Person 2: Module Configuration Types, API, and Provider State', (
   test('P2-M04 & AC-10: Baseline required fields preserved on failure; do not turn all fields optional', () => {
     // When config is null (e.g. initial load failure)
     const isFieldRequiredFallback = (fieldName: keyof typeof DEFAULT_CANONICAL_FIELD_RULES) => {
-      if (fieldName === 'exposure_category') return true;
+      if (fieldName === 'exposure_category' || fieldName === 'date_of_birth') return true;
       return DEFAULT_CANONICAL_FIELD_RULES[fieldName] === 'required';
     };
 
+    expect(isFieldRequiredFallback('date_of_birth')).toBe(true);
     expect(isFieldRequiredFallback('exposure_category')).toBe(true);
     expect(isFieldRequiredFallback('bite_date')).toBe(true);
     expect(isFieldRequiredFallback('wound_location')).toBe(true);

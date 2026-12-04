@@ -48,6 +48,7 @@ export const ENCLOSING_SECTION_BY_FIELD: Record<
   keyof ClinicModuleSections | null
 > = {
   // Section 1A: Patient Information (Profile / Registration)
+  date_of_birth: 'patient_registration_enabled',
   blood_type: 'patient_registration_enabled',
   mother_maiden_name: 'patient_registration_enabled',
   civil_status: 'patient_registration_enabled',
@@ -148,6 +149,7 @@ export const SECTION_SURFACES: Record<
 };
 
 export const FIELD_SURFACES: Record<keyof FieldRules, FieldPolicySurface[]> = {
+  date_of_birth: ['mobile_profile', 'web_form1'],
   blood_type: ['mobile_profile', 'web_form1'],
   mother_maiden_name: ['mobile_profile', 'web_form1'],
   civil_status: ['mobile_profile', 'web_form1'],
@@ -226,7 +228,7 @@ export function getRawFieldRule(
   config: ClinicModuleConfig | null | undefined,
   fieldName: keyof FieldRules
 ): FieldRuleValue {
-  if (fieldName === 'exposure_category') {
+  if (fieldName === 'exposure_category' || fieldName === 'date_of_birth') {
     return 'required';
   }
   return (
@@ -272,8 +274,8 @@ export function evaluateFieldPolicy(
       ? 'registration_module_enabled'
       : null;
 
-  // Clinical safeguard invariant (LF1): exposure_category is permanently required.
-  if (fieldName === 'exposure_category') {
+  // Locked safeguard invariants: exposure_category (clinical) and date_of_birth (identity / duplicate prevention) are permanently required.
+  if (fieldName === 'exposure_category' || fieldName === 'date_of_birth') {
     return {
       rule: 'required',
       visible: true,

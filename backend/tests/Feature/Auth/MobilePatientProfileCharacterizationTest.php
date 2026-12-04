@@ -345,6 +345,7 @@ class MobilePatientProfileCharacterizationTest extends TestCase
             'first_name'   => 'Juan',
             'last_name'    => 'dela Cruz',
             'gender'       => 'male',
+            'date_of_birth' => '1994-06-15',
             'address_municipality' => 'Tagoloan',
             'address_barangay' => 'Poblacion',
             'province' => 'Misamis Oriental',
@@ -368,5 +369,22 @@ class MobilePatientProfileCharacterizationTest extends TestCase
 
         $this->assertFalse(Cache::has($cacheKey));
         $this->assertFalse(Cache::has("mobile:account:me:{$this->account->id}"));
+    }
+
+    public function test_store_rejects_missing_date_of_birth(): void
+    {
+        Sanctum::actingAs($this->account);
+
+        $this->postJson('/api/mobile/patients', [
+            'clinic_id'            => $this->clinic->id,
+            'relationship'         => 'self',
+            'first_name'           => 'Juan',
+            'last_name'            => 'dela Cruz',
+            'gender'               => 'male',
+            'address_municipality' => 'Tagoloan',
+            'address_barangay'     => 'Poblacion',
+            'province'             => 'Misamis Oriental',
+        ])->assertStatus(422)
+            ->assertJsonValidationErrors(['date_of_birth']);
     }
 }

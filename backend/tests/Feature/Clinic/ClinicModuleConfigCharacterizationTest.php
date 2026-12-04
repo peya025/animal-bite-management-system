@@ -151,7 +151,8 @@ class ClinicModuleConfigCharacterizationTest extends TestCase
 
         $data = $response->json();
         $this->assertIsArray($data['field_rules']);
-        $this->assertCount(48, $data['field_rules']);
+        $this->assertCount(49, $data['field_rules']);
+        $this->assertEquals('required', $data['field_rules']['date_of_birth']);
         $this->assertEquals('required', $data['field_rules']['blood_pressure']);
         $this->assertEquals('required', $data['field_rules']['temperature']);
         $this->assertEquals('required', $data['field_rules']['weight']);
@@ -221,6 +222,15 @@ class ClinicModuleConfigCharacterizationTest extends TestCase
         ]);
         $response->assertStatus(422)
             ->assertJsonValidationErrors(['field_rules.spouse_name']);
+
+        // Attempting to weaken locked date_of_birth identity safeguard is rejected
+        $weakenedDobRules = $this->getSampleFieldRules();
+        $weakenedDobRules['date_of_birth'] = 'optional';
+        $this->putJson('/api/setup/module-config', [
+            'triage_module_enabled' => true,
+            'field_rules' => $weakenedDobRules,
+        ])->assertStatus(422)
+            ->assertJsonValidationErrors(['field_rules.date_of_birth']);
     }
 
     public function test_admin_can_update_module_config_successfully(): void

@@ -40,7 +40,7 @@ class StoreMobilePatientRequest extends FormRequest
             'last_name'                => ['required', 'string', 'max:255'],
             'suffix'                   => ['nullable', 'string', 'max:50'],
             'gender'                   => ['required', 'in:male,female'],
-            'date_of_birth'            => ['nullable', 'date', 'before:today'],
+            'date_of_birth'            => ['required', 'date', 'before_or_equal:today'],
             'address'                  => ['nullable', 'string', 'max:255'],
             'contact_number'           => ['nullable', 'string', 'regex:/^09\d{9}$/'],
             'email'                    => ['nullable', 'string', 'email', 'max:255'],
@@ -78,6 +78,7 @@ class StoreMobilePatientRequest extends FormRequest
     public function messages(): array
     {
         return [
+            'date_of_birth.required'         => 'Date of birth is required.',
             'contact_number.regex'           => 'Mobile number must start with 09 and contain 11 digits.',
             'emergency_contact_number.regex' => 'Mobile number must start with 09 and contain 11 digits.',
         ];

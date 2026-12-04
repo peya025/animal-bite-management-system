@@ -60,6 +60,7 @@ class StorePatientRequest extends FormRequest
     public function messages(): array
     {
         return [
+            'date_of_birth.required' => 'Date of birth is required.',
             'contact_number.regex' => 'Mobile number must start with 09 and contain 11 digits.',
             'emergency_contact_number.regex' => 'Mobile number must start with 09 and contain 11 digits.',
             'blood_type.required' => 'Blood type is required.',

@@ -29,6 +29,9 @@ class MobileFormPolicy
 
     public function visible(string $field): bool
     {
+        if ($field === 'date_of_birth') {
+            return true;
+        }
         $section = FormFieldCatalog::sectionFor($field);
         if (($section !== null && ! (bool) ($this->config->{$section} ?? true))
             || ($this->rules[$field] ?? 'optional') === 'hidden') {
@@ -46,6 +49,9 @@ class MobileFormPolicy
 
     public function required(string $field, array $input = []): bool
     {
+        if ($field === 'date_of_birth') {
+            return true;
+        }
         if (! $this->visible($field) || ($this->rules[$field] ?? 'optional') !== 'required') {
             return false;
         }
@@ -93,11 +99,11 @@ class MobileFormPolicy
             if (! $this->visible($field)) {
                 $base[$field] = ['prohibited'];
             } elseif ($this->required($field, $input)) {
-                $base[$field] = array_values(array_filter($base[$field], fn ($rule) => $rule !== 'nullable'));
-                array_unshift($base[$field], $update ? 'sometimes' : 'required');
-                if ($update) {
-                    array_splice($base[$field], 1, 0, ['required']);
-                }
+                $base[$field] = array_values(array_filter(
+                    $base[$field],
+                    fn ($rule) => ! in_array($rule, ['nullable', 'required', 'sometimes'], true)
+                ));
+                array_unshift($base[$field], ...($update ? ['sometimes', 'required'] : ['required']));
             }
         }
         return $base;

@@ -442,6 +442,7 @@ Route::middleware(['auth:sanctum', 'staff.account', 'active.user'])->group(funct
         Route::get('/', [BiteCaseController::class, 'index']); // All roles
         Route::get('/puroks', [BiteCaseController::class, 'getPuroks']); // All roles
         Route::get('/statistics', [BiteCaseController::class, 'statistics']); // All roles
+        Route::get('/dashboard-analytics', [BiteCaseController::class, 'dashboardAnalytics']); // All roles
         Route::get('/clinical-alerts/summary', [BiteCaseController::class, 'clinicalAlertSummary'])
             ->middleware('role:admin,registration,triage,treatment,doctor,nurse,developer');
         Route::get('/location-summary', [BiteCaseController::class, 'locationRiskSummary']); // All roles - descriptive analytics

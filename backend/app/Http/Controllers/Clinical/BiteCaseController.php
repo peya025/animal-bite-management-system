@@ -181,6 +181,24 @@ class BiteCaseController extends Controller
     }
 
     /**
+     * Dashboard trend and distribution analytics (cases over time, vaccination trend, category distribution).
+     */
+    public function dashboardAnalytics(Request $request): JsonResponse
+    {
+        $validated = $request->validate([
+            'status'     => 'nullable|string|max:50',
+            'date_range' => 'nullable|in:this_month,last_3_months,last_6_months,this_year',
+        ]);
+
+        $analytics = $this->biteCaseService->getDashboardAnalytics(
+            $request->user()->clinic_id,
+            $validated
+        );
+
+        return $this->json($analytics);
+    }
+
+    /**
      * Descriptive bite surveillance grouped by place of exposure.
      */
     public function locationRiskSummary(Request $request): JsonResponse

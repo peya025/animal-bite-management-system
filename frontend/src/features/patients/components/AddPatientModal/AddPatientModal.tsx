@@ -82,6 +82,7 @@ export default function AddPatientModal({
   const expLoc = useAddressLocation();
   const expLocTouchedRef = useRef(false);
   const showExposurePlace = isSectionEnabled('bite_intake_section_enabled') && isFieldVisible('bite_place');
+  const isExposurePlaceRequired = showExposurePlace && isFieldRequired('bite_place');
   const dialogRef = useRef<HTMLDivElement>(null);
   const formRef = useRef<HTMLFormElement>(null);
   const summaryRef = useRef<HTMLParagraphElement>(null);
@@ -541,11 +542,15 @@ export default function AddPatientModal({
       newFieldErrors.nature_of_visit = 'Please select Nature of Visit';
     }
 
-    // Place of Exposure partial-entry validation (optional overall, but if started both Municipality and Barangay are required)
+    // Place of Exposure validation (respects Module Configuration required/optional rule, plus partial-entry guard)
     if (showExposurePlace) {
       const expMun = (expLoc.useManual ? expLoc.manualMun : expLoc.munName).trim();
       const expBrgy = (expLoc.useManual ? expLoc.manualBrgy : expLoc.brgyName).trim();
-      if ((expMun && !expBrgy) || (!expMun && expBrgy)) {
+      if (isExposurePlaceRequired && !expMun && !expBrgy) {
+        newFieldErrors.bite_place = expLoc.useManual
+          ? 'Place of exposure is required. Please enter Municipality and Barangay.'
+          : 'Place of exposure is required. Please select Municipality and Barangay.';
+      } else if ((expMun && !expBrgy) || (!expMun && expBrgy)) {
         newFieldErrors.bite_place = expLoc.useManual
           ? 'Please enter both Municipality and Barangay for Place of Exposure.'
           : 'Please select both Municipality and Barangay for Place of Exposure.';
@@ -829,7 +834,7 @@ export default function AddPatientModal({
                 });
               }}
               disabled={saving}
-              required={false}
+              required={isExposurePlaceRequired}
             />
           )}
           <RegistrationVitalsSection

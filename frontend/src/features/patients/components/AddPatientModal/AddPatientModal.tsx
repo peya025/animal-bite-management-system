@@ -649,7 +649,7 @@ export default function AddPatientModal({
     if (hasExactDuplicate && !confirmedDifferentPerson) {
       setHighlightDuplicateConfirmation(true);
       setError(
-        'Exact duplicate patient detected with the same name and birth date. Please click "Use existing record" in Section I, or check the confirmation box if you verified this is a different person.'
+        'Exact duplicate patient detected with the same name and birth date. Please click "Use record" in Section I, or check the confirmation box if you verified this is a different person.'
       );
       requestAnimationFrame(() => {
         const confirmBox = dialogRef.current?.querySelector<HTMLElement>('#duplicate-confirmation-box');

@@ -647,6 +647,16 @@ class VaccinationRecordService
                     }
                 }
 
+                // Mark checked-in consultation appointment as completed only when the entire series/episode is completed
+                if ($incident && $incident->status === 'completed') {
+                    Appointment::where('clinic_id', $clinicId)
+                        ->where('patient_id', $patientId)
+                        ->where('bite_id', $biteId)
+                        ->where('appointment_type', 'consultation')
+                        ->whereIn('status', ['scheduled', 'confirmed', 'in_progress', 'checked_in'])
+                        ->update(['status' => 'completed']);
+                }
+
                 // Queue one vaccination-series-completed email when a vaccine regimen finishes
                 if ($incident && $incident->status === 'completed' && $finalPlanType !== 'no_vaccine' && !empty($savedDoseNumbers)) {
                     $this->queueVaccinationCompletedEmail(

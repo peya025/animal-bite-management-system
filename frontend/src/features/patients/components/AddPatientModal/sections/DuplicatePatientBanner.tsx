@@ -77,6 +77,7 @@ export const DuplicatePatientBanner: React.FC<DuplicatePatientBannerProps> = ({
   }
 
   const hasHighMatch = matches.some((m) => m.match_tier === 'high');
+  const hasHighMatchWithDob = matches.some((m) => m.match_tier === 'high' && Boolean(m.date_of_birth));
   const primaryTier: 'exact' | 'high' | 'homonym' = hasExactMatch
     ? 'exact'
     : hasHighMatch
@@ -546,7 +547,7 @@ export const DuplicatePatientBanner: React.FC<DuplicatePatientBannerProps> = ({
             Enter <strong>Date of Birth</strong> above to confirm whether this is the same patient or a different person.
           </span>
         </div>
-      ) : checking || (!hasExactMatch && primaryTier === 'high') ? (
+      ) : checking || (!hasExactMatch && hasHighMatchWithDob) ? (
         <div
           aria-live="polite"
           style={{
@@ -657,7 +658,15 @@ export const DuplicatePatientBanner: React.FC<DuplicatePatientBannerProps> = ({
             lineHeight: 1.45,
           }}
         >
-          Different birthdate or details detected. Click <strong>Use existing record</strong> above if this is the same person, or continue below to register as a new patient.
+          {primaryTier === 'high' ? (
+            <>
+              Existing record has no birthdate on file. Click <strong>Use existing record</strong> above if this is the same person, or continue below to register as a new patient.
+            </>
+          ) : (
+            <>
+              Different birthdate or details detected. Click <strong>Use existing record</strong> above if this is the same person, or continue below to register as a new patient.
+            </>
+          )}
         </div>
       )}
     </div>

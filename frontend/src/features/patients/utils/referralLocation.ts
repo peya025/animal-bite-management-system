@@ -194,6 +194,10 @@ export function isAmbiguousBarangayName(barangayName: string): boolean {
   const normalized = normalizeLocationText(barangayName).replace(/^barangay\s+/, '');
   if (!normalized) return false;
 
+  if (MUNICIPALITY_ALIASES.some((m) => m.aliases.includes(normalized))) {
+    return true;
+  }
+
   let matchCount = 0;
   for (const list of Object.values(EXTENDED_FALLBACK_BARANGAYS)) {
     if (list.some((item) => normalizeLocationText(item.name) === normalized)) {

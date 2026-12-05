@@ -169,7 +169,6 @@ const createClusterCustomIcon = (cluster: any) => {
     html: `
       <div 
         data-tour="bite-map-cluster" data-walkthrough="bitemap-cluster" title="${tooltipText}"
-        onclick="window.dispatchEvent(new CustomEvent('abtc:bitemap-show-pins-popup'))"
         style="
           width: 42px;
           height: 42px;
@@ -307,11 +306,6 @@ export default function BiteMap({ cases, mapCenter, mapZoom, viewMode = 'pins', 
           <MarkerClusterGroup
             chunkedLoading
             iconCreateFunction={createClusterCustomIcon}
-            eventHandlers={{
-              clusterclick: () => {
-                window.dispatchEvent(new CustomEvent('abtc:bitemap-show-pins-popup'));
-              },
-            }}
           >
             {cases.map((caseData, idx) => (
               <Marker

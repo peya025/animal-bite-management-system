@@ -226,18 +226,34 @@ export function PatientHistoryInlineView({
 
   // Vaccination progress tracking
   const givenDoseNumbers = new Set<number>();
-  (p.vaccinationRecords || p.vaccination_records || []).forEach((r: any) => {
-    if (r.dose_number !== null && r.dose_number !== undefined) {
-      givenDoseNumbers.add(Number(r.dose_number));
+  const addCompletedDose = (r: any) => {
+    if (r?.dose_number === null || r?.dose_number === undefined) return;
+    const n = Number(r.dose_number);
+    if (Number.isNaN(n) || n >= 200) return; // Exclude prophylaxis codes (200=ERIG, 300=TT, etc.)
+    const status = String(r.status || '').toLowerCase();
+    if (
+      status === 'completed' ||
+      status === 'administered' ||
+      (!status && (r.treatment_date || r.administered_at || r.date_given))
+    ) {
+      givenDoseNumbers.add(n);
     }
-  });
-  (cData.administered_doses || []).forEach((d: any) => {
-    if (d.dose_number !== null && d.dose_number !== undefined) {
-      givenDoseNumbers.add(Number(d.dose_number));
-    }
-  });
+  };
+  (p.vaccinationRecords || p.vaccination_records || []).forEach(addCompletedDose);
+  (cData.administered_doses || []).forEach(addCompletedDose);
+  (cData.treatment_records || []).forEach(addCompletedDose);
+  if (!Array.isArray(cData.treatment_records)) {
+    const activeBiteId = bite?.bite_id ? Number(bite.bite_id) : null;
+    (p.treatmentRecords || p.treatment_records || []).forEach((r: any) => {
+      if (activeBiteId && r.bite_id && Number(r.bite_id) !== activeBiteId) return;
+      addCompletedDose(r);
+    });
+  }
 
-  const appointments: any[] = p.appointments || [];
+  const appointments: any[] =
+    Array.isArray(cData.appointments) && cData.appointments.length > 0
+      ? cData.appointments
+      : p.appointments || [];
   const upcomingAppointments = appointments
     .filter((a) => {
       const st = String(a.status || '').toLowerCase();
@@ -387,7 +403,7 @@ export function PatientHistoryInlineView({
                       </Button>
                     )}
                   </Box>
-                    {(c.referred_to || adminStatus === 'Transferred/Referred' || c.outcome === 'Transferred/Referred') && (
+                    {(adminStatus === 'Transferred/Referred' || c.outcome === 'Transferred/Referred') && (
                       <Button
                         size="small"
                         variant="outlined"

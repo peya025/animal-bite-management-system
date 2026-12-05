@@ -275,10 +275,7 @@ class TagoloanTreatmentCardService
             $hasAdministeredInWindow = $windowDoses->isNotEmpty() || $windowProphylaxis->isNotEmpty();
             $hasPrescription = (bool) ($prescribedPep || $prescribedTt || $prescribedAts || $prescribedRig);
 
-            $isReferralConsultation = $c->outcome === 'Transferred/Referred'
-                || (!empty($c->referred_to) && TreatmentRecord::isExternalReferralDestination($c->referred_to))
-                || (!empty($c->actions_taken) && str_contains(strtolower($c->actions_taken), 'transferred/referred'))
-                || ($c->mode_of_transaction === 'referral' && !empty($c->referred_to));
+            $isReferralConsultation = $c->isOutgoingReferral();
 
             if ($isReferralConsultation) {
                 $adminStatus = 'Transferred/Referred';
@@ -343,7 +340,9 @@ class TagoloanTreatmentCardService
                 'not_administered_reason' => $notAdminReason,
                 'referred_to' => $c->referred_to,
                 'reason_for_referral' => $c->reason_for_referral,
-                'outcome' => $isReferralConsultation ? 'Transferred/Referred' : $c->outcome,
+                'outcome' => $isReferralConsultation
+                    ? 'Transferred/Referred'
+                    : ($c->outcome === 'Transferred/Referred' ? null : $c->outcome),
                 'administered_items' => $administeredItems,
             ];
         })->values();

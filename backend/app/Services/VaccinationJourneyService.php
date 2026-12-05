@@ -94,54 +94,84 @@ class VaccinationJourneyService
             if ($channelFilter === 'walk_in' && $isOnline)  continue;
             if ($channelFilter === 'online'   && !$isOnline) continue;
 
-            $allTreatmentRecords = $p->treatmentRecords->whereNotNull('dose_number');
-            $appointments        = $p->appointments;
+            $allTreatmentRecords = $p->treatmentRecords
+                ->whereNotNull('dose_number')
+                ->filter(fn($r) => empty($r->voided_at));
+            $appointments = $p->appointments;
 
-            // Primary vs re-exposure episodes
-            $primaryIncident = $p->biteIncidents->firstWhere('episode_number', 1)
-                ?? $p->biteIncidents->firstWhere('episode_type', 'primary')
-                ?? $p->biteIncidents->first();
+            // Focus the matrix row on the patient's active / latest episode so re-exposure episodes
+            // never concatenate onto previous completed episodes or overflow the card layout.
+            $sortedIncidents = $p->biteIncidents
+                ->sortBy(fn($b) => [(int) ($b->episode_number ?? 1), (int) $b->bite_id])
+                ->values();
+            $totalEpisodes  = $sortedIncidents->count();
+            $activeIncident = $sortedIncidents->last();
+            $activeEpisodeNumber = (int) ($activeIncident->episode_number ?? 1);
 
-            $reExposureIncidents = $p->biteIncidents->filter(function ($b) use ($primaryIncident) {
-                if ($b->episode_type === 're_exposure' || (int) $b->episode_number > 1) return true;
-                if ($primaryIncident && $b->bite_id !== $primaryIncident->bite_id)       return true;
-                return false;
-            })->sortBy('episode_number');
+            $activePlan = $activeIncident?->treatmentPlan;
+            $planType   = $activePlan?->plan_type;
 
-            $primaryRecords = $allTreatmentRecords->filter(function ($r) use ($primaryIncident) {
-                if ($primaryIncident && $r->bite_id) {
-                    return $r->bite_id === $primaryIncident->bite_id;
+            $isActiveCat1 = $activeIncident && (
+                $activeIncident->exposure_category === 'I' ||
+                $activeIncident->severity === 'minor' ||
+                $planType === 'no_vaccine'
+            );
+            $isBoosterPlan = in_array($planType, ['single_booster', 'two_dose_booster'], true);
+
+            if ($isActiveCat1) {
+                $orderedDays = [];
+            } elseif ($activePlan && !empty($activePlan->ordered_dose_days)) {
+                $orderedDays = array_values(array_unique(array_map('intval', $activePlan->ordered_dose_days)));
+            } elseif ($planType === 'single_booster') {
+                $orderedDays = [0];
+            } elseif ($planType === 'two_dose_booster') {
+                $orderedDays = [0, 3];
+            } else {
+                $orderedDays = [0, 3, 7];
+            }
+
+            $activeRecords = $allTreatmentRecords->filter(function ($r) use ($activeIncident, $activeEpisodeNumber) {
+                if ($activeIncident && $r->bite_id) {
+                    return (int) $r->bite_id === (int) $activeIncident->bite_id;
                 }
-                return true; // legacy null bite_id belongs to primary
+                // Legacy null bite_id only belongs to Episode 1
+                return !$activeIncident || $activeEpisodeNumber === 1;
             })->keyBy('dose_number');
 
-            $isPrimaryCat1 = $primaryIncident && (
-                $primaryIncident->severity === 'minor' ||
-                $primaryIncident->treatmentPlan?->plan_type === 'no_vaccine'
-            );
-            $standardDoses  = $isPrimaryCat1 ? [] : [0, 3, 7];
-            $dosesMatrix    = [];
-            $hasAnyDose     = $allTreatmentRecords->isNotEmpty();
-            $hasForm2       = (bool) $primaryIncident;
-            $patientStatus  = 'on_track';
-            $nextAppt       = null;
-            $maxPrimaryDoseDone = -1;
+            $dosesMatrix          = [];
+            $hasAnyDose           = $allTreatmentRecords->isNotEmpty();
+            $hasForm2             = (bool) $activeIncident;
+            $patientStatus        = 'on_track';
+            $nextAppt             = null;
+            $maxDoseDone          = -1;
+            $completedOrderedCount = 0;
 
-            // 1. Primary PEP doses (Day 0, 3, 7)
-            foreach ($standardDoses as $doseNum) {
-                $record = $primaryRecords->get($doseNum);
-                $appt   = $appointments->first(fn($a) =>
-                    $a->dose_number === $doseNum &&
-                    (!$a->bite_id || ($primaryIncident && $a->bite_id === $primaryIncident->bite_id))
-                );
+            foreach ($orderedDays as $doseNum) {
+                $record = $activeRecords->get($doseNum);
+                $appt   = $appointments->first(function ($a) use ($doseNum, $activeIncident, $activeEpisodeNumber) {
+                    if ((int) $a->dose_number !== (int) $doseNum) {
+                        return false;
+                    }
+                    if ($activeIncident && $a->bite_id) {
+                        return (int) $a->bite_id === (int) $activeIncident->bite_id;
+                    }
+                    return !$activeIncident || $activeEpisodeNumber === 1;
+                });
+
+                $doseLabel = $isBoosterPlan
+                    ? ($doseNum === 0 ? 'Booster (Day 0)' : "Booster (Day {$doseNum})")
+                    : ($doseNum === 0 ? 'Day 0 (Initial)' : "Day {$doseNum}");
 
                 if ($record && ($record->status === 'completed' || $record->treatment_date)) {
-                    $maxPrimaryDoseDone = max($maxPrimaryDoseDone, $doseNum);
+                    $maxDoseDone = max($maxDoseDone, $doseNum);
+                    $completedOrderedCount++;
                     $dosesMatrix[] = [
+                        'treatment_id'      => $record->treatment_id,
                         'dose_number'       => $doseNum,
-                        'label'             => $doseNum === 0 ? 'Day 0 (Initial)' : "Day {$doseNum}",
+                        'label'             => $doseLabel,
                         'status'            => 'completed',
-                        'is_booster'        => false,
+                        'is_booster'        => $isBoosterPlan,
+                        'episode_number'    => $activeEpisodeNumber,
                         'administered_date' => $record->treatment_date
                             ? Carbon::parse($record->treatment_date)->format('Y-m-d')
                             : ($record->date_administered
@@ -154,20 +184,23 @@ class VaccinationJourneyService
                     ];
                 } elseif ($appt) {
                     $apptDate = Carbon::parse($appt->scheduled_date ?? $appt->appointment_date);
-                    $isPast   = $apptDate->lt($today) && $appt->status === 'scheduled';
-                    $isToday  = $apptDate->isSameDay($today) && $appt->status === 'scheduled';
+                    $isActiveAppt = in_array($appt->status, ['scheduled', 'confirmed', 'missed'], true);
+                    $isPast   = $apptDate->lt($today) && $isActiveAppt;
+                    $isToday  = $apptDate->isSameDay($today) && $isActiveAppt;
 
                     $doseStatus = 'scheduled';
-                    if ($isPast)                          $doseStatus = 'missed';
-                    elseif ($isToday)                    $doseStatus = 'due_today';
-                    elseif ($appt->status === 'cancelled') $doseStatus = 'cancelled';
+                    if ($isPast)                             $doseStatus = 'missed';
+                    elseif ($isToday)                        $doseStatus = 'due_today';
+                    elseif ($appt->status === 'cancelled')   $doseStatus = 'cancelled';
 
-                    if (!$nextAppt && $appt->status === 'scheduled') {
+                    if (!$nextAppt && $isActiveAppt) {
                         $lateDays = $isPast ? abs((int) $today->diffInDays($apptDate, false)) : 0;
                         $nextAppt = [
                             'appointment_id'           => $appt->appointment_id,
                             'dose_number'              => $doseNum,
-                            'label'                    => $doseNum === 0 ? 'Day 0' : "Day {$doseNum}",
+                            'label'                    => $isBoosterPlan
+                                ? ($doseNum === 0 ? 'Booster Day 0' : "Booster Day {$doseNum}")
+                                : ($doseNum === 0 ? 'Day 0' : "Day {$doseNum}"),
                             'scheduled_date'           => $apptDate->format('Y-m-d'),
                             'scheduled_date_formatted' => $apptDate->format('M j, Y'),
                             'time_slot'                => $appt->time_slot ?? 'regular',
@@ -183,9 +216,10 @@ class VaccinationJourneyService
 
                     $dosesMatrix[] = [
                         'dose_number'         => $doseNum,
-                        'label'               => $doseNum === 0 ? 'Day 0 (Initial)' : "Day {$doseNum}",
+                        'label'               => $doseLabel,
                         'status'              => $doseStatus,
-                        'is_booster'          => false,
+                        'is_booster'          => $isBoosterPlan,
+                        'episode_number'      => $activeEpisodeNumber,
                         'scheduled_date'      => $apptDate->format('Y-m-d'),
                         'appointment_id'      => $appt->appointment_id,
                         'reminder_sent_count' => $appt->reminder_sent_count ?? 0,
@@ -193,104 +227,21 @@ class VaccinationJourneyService
                     ];
                 } else {
                     $dosesMatrix[] = [
-                        'dose_number' => $doseNum,
-                        'label'       => $doseNum === 0 ? 'Day 0 (Initial)' : "Day {$doseNum}",
-                        'status'      => 'pending',
-                        'is_booster'  => false,
+                        'dose_number'    => $doseNum,
+                        'label'          => $doseLabel,
+                        'status'         => 'pending',
+                        'is_booster'     => $isBoosterPlan,
+                        'episode_number' => $activeEpisodeNumber,
                     ];
                 }
             }
 
-            // 2. Booster / re-exposure doses
-            $hasBoosterRecord      = false;
-            $hasBoosterDueOrMissed = false;
-            $processedTreatmentIds = [];
+            // Overall patient compliance status based on the active episode
+            $isCompletedCat1 = $isActiveCat1 && $activeIncident && $activeIncident->status === 'completed';
+            $isEpisodeCompleted = (!empty($orderedDays) && $completedOrderedCount >= count($orderedDays))
+                || ($activeIncident && $activeIncident->status === 'completed');
 
-            foreach ($reExposureIncidents as $reIncident) {
-                $plan            = $reIncident->treatmentPlan;
-                $incidentRecords = $allTreatmentRecords->where('bite_id', $reIncident->bite_id);
-                $orderedDays     = $plan?->ordered_dose_days ?? [0];
-
-                foreach ($orderedDays as $idx => $dayOffset) {
-                    $rec          = $incidentRecords->firstWhere('dose_number', $dayOffset);
-                    $boosterLabel = count($orderedDays) > 1
-                        ? ($dayOffset === 0 ? 'Booster (Day 0)' : "Booster (Day {$dayOffset})")
-                        : 'Booster (Day 0)';
-                    $boosterDoseNumber = 100 + $idx;
-
-                    if ($rec && ($rec->status === 'completed' || $rec->treatment_date)) {
-                        $hasBoosterRecord        = true;
-                        $processedTreatmentIds[] = $rec->treatment_id;
-                        $dosesMatrix[] = [
-                            'treatment_id'    => $rec->treatment_id,
-                            'dose_number'     => $boosterDoseNumber,
-                            'label'           => $boosterLabel,
-                            'status'          => 'completed',
-                            'is_booster'      => true,
-                            'episode_number'  => $reIncident->episode_number,
-                            'administered_date' => $rec->treatment_date
-                                ? Carbon::parse($rec->treatment_date)->format('Y-m-d')
-                                : null,
-                            'vaccine_brand'   => $rec->vaccine_brand,
-                            'route'           => $rec->route,
-                            'site'            => $rec->anatomical_site ?? $rec->injection_site,
-                            'administered_by' => $rec->administeredBy?->name ?? 'Staff Nurse',
-                        ];
-                    } else {
-                        $appt      = $appointments->firstWhere('bite_id', $reIncident->bite_id);
-                        $apptDate  = $appt ? Carbon::parse($appt->scheduled_date ?? $appt->appointment_date) : null;
-                        $isPast    = $apptDate && $apptDate->lt($today) && $appt->status === 'scheduled';
-                        $isToday   = $apptDate && $apptDate->isSameDay($today) && $appt->status === 'scheduled';
-
-                        $doseStatus = 'scheduled';
-                        if ($isPast)     { $doseStatus = 'missed';    $hasBoosterDueOrMissed = true; }
-                        elseif ($isToday){ $doseStatus = 'due_today'; $hasBoosterDueOrMissed = true; }
-
-                        $dosesMatrix[] = [
-                            'dose_number'    => $boosterDoseNumber,
-                            'label'          => $boosterLabel,
-                            'status'         => $doseStatus,
-                            'is_booster'     => true,
-                            'episode_number' => $reIncident->episode_number,
-                            'scheduled_date' => $apptDate?->format('Y-m-d'),
-                            'appointment_id' => $appt?->appointment_id,
-                        ];
-                    }
-                }
-            }
-
-            // Standalone booster records (dose 90/365) not linked to an incident
-            $unlinkedBoosters = $allTreatmentRecords->filter(function ($r) use ($primaryIncident, $processedTreatmentIds) {
-                if (in_array($r->treatment_id, $processedTreatmentIds)) return false;
-                return in_array((int) $r->dose_number, [90, 365, 100, 101]);
-            });
-
-            foreach ($unlinkedBoosters as $bRec) {
-                $hasBoosterRecord = true;
-                $label = match ((int) $bRec->dose_number) {
-                    90  => 'Booster 1',
-                    365 => 'Booster 2',
-                    default => 'Booster',
-                };
-                $dosesMatrix[] = [
-                    'treatment_id'      => $bRec->treatment_id,
-                    'dose_number'       => $bRec->dose_number,
-                    'label'             => $label,
-                    'status'            => $bRec->status === 'completed' ? 'completed' : 'scheduled',
-                    'is_booster'        => true,
-                    'administered_date' => $bRec->treatment_date
-                        ? Carbon::parse($bRec->treatment_date)->format('Y-m-d')
-                        : null,
-                    'vaccine_brand'    => $bRec->vaccine_brand,
-                    'route'            => $bRec->route,
-                    'site'             => $bRec->anatomical_site ?? $bRec->injection_site,
-                    'administered_by'  => $bRec->administeredBy?->name ?? 'Staff Nurse',
-                ];
-            }
-
-            // Overall patient compliance status
-            $isCompletedCat1 = $isPrimaryCat1 && $primaryIncident->status === 'completed';
-            if ($p->is_category1_no_treatment || ($isCompletedCat1 && !$hasBoosterDueOrMissed) || ($maxPrimaryDoseDone >= 7 && !$hasBoosterDueOrMissed)) {
+            if (($p->is_category1_no_treatment && $totalEpisodes <= 1) || $isCompletedCat1 || $isEpisodeCompleted) {
                 $patientStatus = 'completed';
                 $kpi['completed']++;
             } elseif (!$hasForm2 && !$hasAnyDose) {
@@ -328,7 +279,7 @@ class VaccinationJourneyService
                 continue;
             }
 
-            $activeBite = $reExposureIncidents->last() ?? $primaryIncident;
+            $activeBite = $activeIncident;
 
             $matrix[] = [
                 'patient_id'     => $p->patient_id,
@@ -340,19 +291,23 @@ class VaccinationJourneyService
                 'email'          => $p->email,
                 'channel'        => $isOnline ? 'online' : 'walk_in',
                 'compliance_status' => $patientStatus,
-                'max_dose_done'  => $maxPrimaryDoseDone,
+                'max_dose_done'  => $maxDoseDone,
                 'bite_incident'  => $activeBite ? [
-                    'bite_id'    => $activeBite->bite_id,
-                    'bite_date'  => $activeBite->bite_date
+                    'bite_id'        => $activeBite->bite_id,
+                    'episode_number' => $activeEpisodeNumber,
+                    'episode_type'   => $activeBite->episode_type ?? 'primary',
+                    'total_episodes' => $totalEpisodes,
+                    'plan_type'      => $planType,
+                    'bite_date'      => $activeBite->bite_date
                         ? Carbon::parse($activeBite->bite_date)->format('M j, Y')
                         : null,
-                    'category'   => $activeBite->severity
+                    'category'       => $activeBite->severity
                         ? 'Category ' . match ($activeBite->severity) {
                             'severe' => 'III', 'minor' => 'I', default => 'II'
                           }
                         : 'Category II',
-                    'animal_type' => $activeBite->animal_type ?? 'Dog',
-                    'body_part'  => $activeBite->site_number ?? 'N/A',
+                    'animal_type'    => $activeBite->animal_type ?? 'Dog',
+                    'body_part'      => $activeBite->site_number ?? 'N/A',
                 ] : null,
                 'doses'            => $dosesMatrix,
                 'next_appointment' => $nextAppt,

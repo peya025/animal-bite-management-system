@@ -86,6 +86,10 @@ interface PatientJourney {
   max_dose_done: number;
   bite_incident?: {
     bite_id: number;
+    episode_number?: number;
+    episode_type?: string;
+    total_episodes?: number;
+    plan_type?: string | null;
     bite_date: string;
     category: string;
     animal_type: string;
@@ -1206,7 +1210,21 @@ export default function VaccinationSchedulePage() {
                           {patient.patient_number} • {patient.age ? `${patient.age}y` : ''} {patient.gender} • {patient.contact_number || 'No Phone'}
                         </Typography>
                         {patient.bite_incident ? (
-                          <Box sx={{ mt: 0.5, display: 'inline-flex', alignItems: 'center', gap: 0.5 }}>
+                          <Box sx={{ mt: 0.5, display: 'inline-flex', alignItems: 'center', gap: 0.5, flexWrap: 'wrap' }}>
+                            {(patient.bite_incident.episode_number ?? 1) > 1 && (
+                              <Chip
+                                label={`Episode #${patient.bite_incident.episode_number}`}
+                                size="small"
+                                sx={{
+                                  fontSize: '10px',
+                                  height: '18px',
+                                  bgcolor: isDark ? 'rgba(59, 130, 246, 0.2)' : '#eff6ff',
+                                  color: isDark ? '#93c5fd' : '#1d4ed8',
+                                  border: `1px solid ${isDark ? 'rgba(59, 130, 246, 0.4)' : '#bfdbfe'}`,
+                                  fontWeight: 700,
+                                }}
+                              />
+                            )}
                             <Chip
                               label={`${patient.bite_incident.category} • ${patient.bite_incident.animal_type} (${patient.bite_incident.body_part})`}
                               size="small"
@@ -1237,6 +1255,7 @@ export default function VaccinationSchedulePage() {
                       data-walkthrough={pIdx === 0 ? 'vax-sched-dose-stepper' : undefined}
                       sx={{
                         display: 'flex',
+                        flexWrap: 'wrap',
                         gap: 1,
                         bgcolor: isDark ? '#111827' : '#f8fafc',
                         p: '8px 10px',
@@ -1246,6 +1265,8 @@ export default function VaccinationSchedulePage() {
                         justifyContent: 'center',
                         alignSelf: 'center',
                         width: 'fit-content',
+                        maxWidth: '100%',
+                        minWidth: 0,
                         mx: 'auto',
                       }}
                     >

@@ -68,7 +68,7 @@ const CANONICAL_SECTIONS: SectionMeta[] = [
         lockedReason: 'Essential Identity Safeguard (Duplicate Prevention)',
       },
       { key: 'blood_type', label: 'Blood Type', description: 'Patient blood type (A, B, AB, O)' },
-      { key: 'mother_maiden_name', label: "Mother's Maiden Name", description: 'Full maiden name of patientâ€™s mother' },
+      { key: 'mother_maiden_name', label: "Mother's Maiden Name", description: "Full maiden name of patient's mother" },
       { key: 'civil_status', label: 'Civil Status', description: 'Single, Married, Widowed, Separated' },
       { key: 'spouse_name', label: "Spouse's Name", description: 'Shown conditionally when civil status is Married' },
     ],
@@ -190,7 +190,7 @@ const STATION_MODULES_CONFIG: Array<{
     key: 'registration_module_enabled',
     label: 'Registration Module',
     desc: 'Front desk intake, patient registration, walk-in queue ticketing',
-    icon: 'ðŸ“‹',
+    icon: '\u{1F4CB}',
     color: '#10b981',
     whenOn: 'Patients check in at registration before entering triage or queue.',
     whenOff: 'Registration desk disabled. Direct registration queue creation is disabled.',
@@ -199,16 +199,16 @@ const STATION_MODULES_CONFIG: Array<{
     key: 'triage_module_enabled',
     label: 'Triage Module',
     desc: 'Doctor assessment, Form 2, WHO Category I/II/III evaluation',
-    icon: 'ðŸ©º',
+    icon: '\u{1FA7A}',
     color: '#10b981',
-    whenOn: 'Standard workflow: Registration â†’ Triage â†’ Treatment',
+    whenOn: 'Standard workflow: Registration \u2192 Triage \u2192 Treatment',
     whenOff: 'Triage desk is disabled. Registration must also be disabled (only Treatment-only mode 001 is supported).',
   },
   {
     key: 'treatment_module_enabled',
     label: 'Treatment Module',
     desc: 'Nurse vaccination, Form 3, stock deduction, follow-up doses',
-    icon: 'ðŸ’‰',
+    icon: '\u{1F489}',
     color: '#10b981',
     whenOn: 'Nurses can record vaccinations, administer doses, and deduct stock.',
     whenOff: 'Treatment desk disabled. Vaccine administration forms are unavailable.',
@@ -592,7 +592,7 @@ export default function ModuleConfigPage() {
     if (stats.required > 0) parts.push(`${stats.required} required`);
     if (stats.optional > 0) parts.push(`${stats.optional} optional`);
     if (stats.hidden > 0) parts.push(`${stats.hidden} hidden`);
-    return parts.join(' Â· ') || 'No fields';
+    return parts.join(' \u00B7 ') || 'No fields';
   };
 
   const renderFieldRuleControl = (field: FieldMeta, currentRule: FieldRuleValue, hasFieldError: boolean) => {
@@ -672,7 +672,7 @@ export default function ModuleConfigPage() {
 
   return (
     <Box sx={{ width: '100%', pb: hasChanges && canEdit ? 8 : 2 }}>
-      {/* â”€â”€ Page Header â”€â”€ */}
+      {/* -- Page Header -- */}
       <Box
         data-walkthrough="module-config-header"
         sx={{
@@ -730,9 +730,9 @@ export default function ModuleConfigPage() {
             >
               Dashboard
             </button>
-            <span style={{ color: '#9ca3af' }}>â€º</span>
+            <span style={{ color: '#9ca3af' }}>&rsaquo;</span>
             <span style={{ color: '#6b7280' }}>Clinic Setup</span>
-            <span style={{ color: '#9ca3af' }}>â€º</span>
+            <span style={{ color: '#9ca3af' }}>&rsaquo;</span>
             <span style={{ color: '#6b7280' }}>Module Configuration</span>
           </div>
         </Box>
@@ -795,7 +795,7 @@ export default function ModuleConfigPage() {
         </Box>
       </Box>
 
-      {/* â”€â”€ Initial Load Error State with Functioning Retry Action â”€â”€ */}
+      {/* -- Initial Load Error State with Functioning Retry Action -- */}
       {loadError && (
         <div
           role="alert"
@@ -851,7 +851,7 @@ export default function ModuleConfigPage() {
         </div>
       )}
 
-      {/* â”€â”€ Save Error Banner (Retaining Drafts) â”€â”€ */}
+      {/* -- Save Error Banner (Retaining Drafts) -- */}
       {saveError && (
         <div
           role="alert"
@@ -877,7 +877,7 @@ export default function ModuleConfigPage() {
         </div>
       )}
 
-      {/* â”€â”€ Validation Error Summary (HTTP 422) â”€â”€ */}
+      {/* -- Validation Error Summary (HTTP 422) -- */}
       {Object.keys(validationErrors).length > 0 && (
         <div
           role="alert"
@@ -904,7 +904,7 @@ export default function ModuleConfigPage() {
         </div>
       )}
 
-      {/* â”€â”€ Loading Spinner State â”€â”€ */}
+      {/* -- Loading Spinner State -- */}
       {loading ? (
         <div
           style={{
@@ -930,7 +930,7 @@ export default function ModuleConfigPage() {
         </div>
       ) : loadError ? null : (
         <>
-          {/* â”€â”€ Borderless Navigation Tabs â”€â”€ */}
+          {/* -- Borderless Navigation Tabs -- */}
           <Box sx={{ borderBottom: '1px solid var(--border-glow, #e2e8f0)', mb: 3 }}>
             <Tabs
               value={activeTab}
@@ -992,7 +992,7 @@ export default function ModuleConfigPage() {
             </div>
           )}
 
-          {/* â”€â”€ TAB 1: MODULES & FLOW â”€â”€ */}
+          {/* -- TAB 1: MODULES & FLOW -- */}
           {activeTab === 'modules' && (
             <Paper
               elevation={0}
@@ -1120,7 +1120,7 @@ export default function ModuleConfigPage() {
                     { label: 'Treatment', enabled: draft.stations.treatment_module_enabled },
                   ].map((step, idx) => (
                     <span key={step.label} style={{ display: 'flex', alignItems: 'center', gap: '0.45rem' }}>
-                      {idx > 0 && <span style={{ fontSize: '0.78rem', color: '#94a3b8' }}>â†’</span>}
+                      {idx > 0 && <span style={{ fontSize: '0.78rem', color: '#94a3b8' }}>&rarr;</span>}
                       <span
                         style={{
                           fontSize: '0.78rem',
@@ -1139,7 +1139,7 @@ export default function ModuleConfigPage() {
             </Paper>
           )}
 
-          {/* â”€â”€ TAB 2: FORM 1 â€” REGISTRATION â”€â”€ */}
+          {/* -- TAB 2: FORM 1 - REGISTRATION -- */}
           {activeTab === 'form1' && (
             <Paper
               data-walkthrough="module-config-registration-group"
@@ -1152,7 +1152,7 @@ export default function ModuleConfigPage() {
               }}
             >
               <Typography sx={{ fontSize: '13px', fontWeight: 600, color: '#277a4b', mb: 0.5, textTransform: 'uppercase', letterSpacing: '0.05em' }}>
-                FORM 1 â€” PATIENT REGISTRATION SECTIONS &amp; FIELDS
+                FORM 1 &mdash; PATIENT REGISTRATION SECTIONS &amp; FIELDS
               </Typography>
               <Box sx={{ height: '2px', width: '40px', bgcolor: '#10b981', mb: 2.5 }} />
 
@@ -1173,7 +1173,7 @@ export default function ModuleConfigPage() {
             </Paper>
           )}
 
-          {/* â”€â”€ TAB 3: FORM 2 â€” TRIAGE â”€â”€ */}
+          {/* -- TAB 3: FORM 2 - TRIAGE -- */}
           {activeTab === 'form2' && (
             <Paper
               data-walkthrough="module-config-triage-group"
@@ -1186,7 +1186,7 @@ export default function ModuleConfigPage() {
               }}
             >
               <Typography sx={{ fontSize: '13px', fontWeight: 600, color: '#277a4b', mb: 0.5, textTransform: 'uppercase', letterSpacing: '0.05em' }}>
-                FORM 2 â€” TRIAGE &amp; CLINICAL ASSESSMENT
+                FORM 2 &mdash; TRIAGE &amp; CLINICAL ASSESSMENT
               </Typography>
               <Box sx={{ height: '2px', width: '40px', bgcolor: '#10b981', mb: 2.5 }} />
 
@@ -1205,7 +1205,7 @@ export default function ModuleConfigPage() {
             </Paper>
           )}
 
-          {/* â”€â”€ TAB 4: FORM 3 â€” TREATMENT â”€â”€ */}
+          {/* -- TAB 4: FORM 3 - TREATMENT -- */}
           {activeTab === 'form3' && (
             <Paper
               data-walkthrough="module-config-treatment-group"
@@ -1218,7 +1218,7 @@ export default function ModuleConfigPage() {
               }}
             >
               <Typography sx={{ fontSize: '13px', fontWeight: 600, color: '#277a4b', mb: 0.5, textTransform: 'uppercase', letterSpacing: '0.05em' }}>
-                FORM 3 â€” TREATMENT &amp; VACCINATION
+                FORM 3 &mdash; TREATMENT &amp; VACCINATION
               </Typography>
               <Box sx={{ height: '2px', width: '40px', bgcolor: '#10b981', mb: 2.5 }} />
 
@@ -1237,7 +1237,7 @@ export default function ModuleConfigPage() {
             </Paper>
           )}
 
-          {/* â”€â”€ Sticky Save Bar (appears only when there are unsaved changes) â”€â”€ */}
+          {/* -- Sticky Save Bar (appears only when there are unsaved changes) -- */}
           {hasChanges && canEdit && (
             <Paper
               elevation={4}
@@ -1314,7 +1314,7 @@ export default function ModuleConfigPage() {
         </>
       )}
 
-      {/* â”€â”€ Success Modal â”€â”€ */}
+      {/* -- Success Modal -- */}
       {showSuccessModal && (
         <ConfirmationDialog
           variant="success"
@@ -1326,7 +1326,7 @@ export default function ModuleConfigPage() {
         />
       )}
 
-      {/* â”€â”€ Leave Page Guard Confirmation Dialog â”€â”€ */}
+      {/* -- Leave Page Guard Confirmation Dialog -- */}
       {showLeaveConfirmDialog && (
         <ConfirmationDialog
           variant="warning"
@@ -1347,7 +1347,7 @@ export default function ModuleConfigPage() {
         />
       )}
 
-      {/* â”€â”€ Revision Conflict Modal (HTTP 409) â”€â”€ */}
+      {/* -- Revision Conflict Modal (HTTP 409) -- */}
       {conflictData && (
         <div
           role="dialog"
@@ -1464,7 +1464,7 @@ export default function ModuleConfigPage() {
         </div>
       )}
 
-      {/* â”€â”€ Configuration Audit History Modal â”€â”€ */}
+      {/* -- Configuration Audit History Modal -- */}
       {showHistoryModal && (
         <div
           role="dialog"
@@ -1522,7 +1522,7 @@ export default function ModuleConfigPage() {
                   padding: '0.25rem',
                 }}
               >
-                âœ•
+                &#10005;
               </button>
             </div>
 
@@ -1565,7 +1565,7 @@ export default function ModuleConfigPage() {
                             {item.description || item.action}
                           </div>
                           <div style={{ fontSize: '0.75rem', color: '#64748b', marginTop: '0.1rem' }}>
-                            By {item.user?.name ?? 'System'} ({item.user?.role ?? 'Staff'}) Â·{' '}
+                            By {item.user?.name ?? 'System'} ({item.user?.role ?? 'Staff'}) &middot;{' '}
                             {item.user?.email ?? ''}
                           </div>
                         </div>
@@ -1769,7 +1769,7 @@ export default function ModuleConfigPage() {
               {formatSectionStatsText(stats)}
             </div>
 
-            {/* Accessible Switch Button â€” Stop propagation to prevent accordion toggling */}
+            {/* Accessible Switch Button - Stop propagation to prevent accordion toggling */}
             <div style={{ display: 'flex', alignItems: 'center', gap: '0.4rem' }}>
               <button
                 type="button"
@@ -1948,7 +1948,7 @@ export default function ModuleConfigPage() {
                                 fontWeight: 600,
                               }}
                             >
-                              Staff-controlled Â· UI gating pending
+                              Staff-controlled &middot; UI gating pending
                             </span>
                           )}
                         </div>
@@ -2202,7 +2202,7 @@ export default function ModuleConfigPage() {
     const isExpanded = expandedSections.includes('vitals_config');
     const vitalFields: FieldMeta[] = [
       { key: 'blood_pressure', label: 'Blood Pressure (mmHg)', description: 'Systolic/diastolic BP captured at registration, online check-in, reassessment, and follow-up visits' },
-      { key: 'temperature', label: 'Temperature (Â°C)', description: 'Body temperature in Celsius captured at registration and check-in' },
+      { key: 'temperature', label: 'Temperature (\u00B0C)', description: 'Body temperature in Celsius captured at registration and check-in' },
       { key: 'weight', label: 'Weight (kg)', description: 'Patient weight in kg (also used for weight-based RIG dosing)' },
       { key: 'height', label: 'Height (cm)', description: 'Patient height in cm captured at registration and check-in' },
     ];
@@ -2233,7 +2233,7 @@ export default function ModuleConfigPage() {
             <div style={{ fontSize: '0.9rem', fontWeight: 700, color: '#0f172a', display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
               <span>Vital Signs (BP, Temperature, Weight, Height)</span>
               <span style={{ fontSize: '0.7rem', fontWeight: 600, padding: '2px 8px', borderRadius: 999, background: '#dcfce7', color: '#166534' }}>
-                Form 1 Â· Online Â· Follow-Up Check-In
+                Form 1 &middot; Online &middot; Follow-Up Check-In
               </span>
             </div>
             <div style={{ fontSize: '0.75rem', color: '#64748b', marginTop: '0.15rem' }}>
@@ -2241,7 +2241,7 @@ export default function ModuleConfigPage() {
             </div>
           </div>
           <span style={{ fontSize: '0.8rem', fontWeight: 600, color: '#059669' }}>
-            {isExpanded ? 'Hide â–²' : 'Configure â–¼'}
+            {isExpanded ? 'Hide \u25B2' : 'Configure \u25BC'}
           </span>
         </div>
 
@@ -2456,7 +2456,7 @@ export default function ModuleConfigPage() {
                     flexShrink: 0,
                   }}
                 >
-                  Ã—
+                  &times;
                 </button>
               )}
             </div>
@@ -2547,7 +2547,7 @@ export default function ModuleConfigPage() {
             </div>
           </div>
           <span style={{ fontSize: '0.8rem', fontWeight: 600, color: '#059669' }}>
-            {isExpanded ? 'Hide â–²' : 'Configure â–¼'}
+            {isExpanded ? 'Hide \u25B2' : 'Configure \u25BC'}
           </span>
         </div>
 

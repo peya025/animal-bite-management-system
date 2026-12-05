@@ -45,6 +45,7 @@ class OutboundDelivery
             $todayDateString = today($reminderService->reminderTimezone())->toDateString();
             $isEvent = $message->purpose === 'appointment_update';
             $isEpisodeFollowup = $message->purpose === 'episode_followup';
+            $isVaccinationCompleted = $message->purpose === 'vaccination_completed';
             $appointment = $message->appointment_id
                 ? Appointment::with(['patient.accounts', 'clinic', 'biteIncident.treatmentPlan'])->find($message->appointment_id)
                 : null;
@@ -57,6 +58,20 @@ class OutboundDelivery
                     || $appointment->clinic_id != $message->clinic_id
                     || $patient->clinic_id != $message->clinic_id
                     || ! $eventValid) {
+                    $this->finish($message, new SmsResult('skipped', error: 'appointment_changed_or_message_expired'));
+
+                    return;
+                }
+            } elseif ($isVaccinationCompleted) {
+                $incident = BiteIncident::with(['patient.accounts', 'clinic'])->find($message->context['bite_id'] ?? null);
+                $patient = $incident?->patient;
+                $completedValid = $incident && $patient && $incident->clinic
+                    && $incident->clinic_id == $message->clinic_id
+                    && $incident->patient_id == $message->patient_id
+                    && $patient->clinic_id == $message->clinic_id
+                    && $incident->status === 'completed'
+                    && now()->lessThan($message->context['expires_at'] ?? now());
+                if (! $completedValid) {
                     $this->finish($message, new SmsResult('skipped', error: 'appointment_changed_or_message_expired'));
 
                     return;
@@ -109,7 +124,12 @@ class OutboundDelivery
                             : (string) $patient->contact_number;
                         $current = SmsManager::normalize($rawContact);
                     } else {
-                        $current = PatientEmailResolver::resolve($patient, $appointment?->booked_by_account_id ? (int) $appointment->booked_by_account_id : null);
+                        $bookedByAccountId = $appointment?->booked_by_account_id
+                            ? (int) $appointment->booked_by_account_id
+                            : (isset($message->context['booked_by_account_id']) && $message->context['booked_by_account_id'] !== null
+                                ? (int) $message->context['booked_by_account_id']
+                                : null);
+                        $current = PatientEmailResolver::resolve($patient, $bookedByAccountId);
                     }
                 } catch (\InvalidArgumentException) {
                     $current = '';

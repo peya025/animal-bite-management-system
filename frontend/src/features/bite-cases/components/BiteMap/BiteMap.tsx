@@ -109,8 +109,7 @@ function createCustomIcon(severity: string) {
   });
 }
 
-// Custom cluster icon with multi-category segmented donut ring & breakdown tooltip
-const createClusterCustomIcon = (cluster: any) => {
+function getClusterCategoryCounts(cluster: any) {
   const count = cluster.getChildCount();
   const markers = cluster.getAllChildMarkers();
 
@@ -119,12 +118,74 @@ const createClusterCustomIcon = (cluster: any) => {
   let cat1 = 0; // minor (Category I - green)
 
   markers.forEach((m: any) => {
-    const sev = m._caseData?.severity || m.options?.title;
+    const sev = m._caseData?.severity || m.options?.alt || m.options?.title;
     if (sev === 'severe') cat3++;
     else if (sev === 'moderate') cat2++;
     else if (sev === 'minor') cat1++;
     else cat2++;
   });
+
+  return { count, cat3, cat2, cat1 };
+}
+
+function buildClusterTooltipHtml(cluster: any): string {
+  const { count, cat3, cat2, cat1 } = getClusterCategoryCounts(cluster);
+  const rows: string[] = [];
+
+  if (cat3 > 0) {
+    rows.push(`
+      <div class="bite-cluster-tooltip__row">
+        <span class="bite-cluster-tooltip__label">
+          <span class="bite-cluster-tooltip__dot" style="background:#ef4444;"></span>
+          <span>Category III (Severe)</span>
+        </span>
+        <span class="bite-cluster-tooltip__count" style="background:rgba(239,68,68,0.12);color:#dc2626;">${cat3}</span>
+      </div>
+    `);
+  }
+  if (cat2 > 0) {
+    rows.push(`
+      <div class="bite-cluster-tooltip__row">
+        <span class="bite-cluster-tooltip__label">
+          <span class="bite-cluster-tooltip__dot" style="background:#f59e0b;"></span>
+          <span>Category II (Moderate)</span>
+        </span>
+        <span class="bite-cluster-tooltip__count" style="background:rgba(245,158,11,0.14);color:#d97706;">${cat2}</span>
+      </div>
+    `);
+  }
+  if (cat1 > 0) {
+    rows.push(`
+      <div class="bite-cluster-tooltip__row">
+        <span class="bite-cluster-tooltip__label">
+          <span class="bite-cluster-tooltip__dot" style="background:#10b981;"></span>
+          <span>Category I (Minor)</span>
+        </span>
+        <span class="bite-cluster-tooltip__count" style="background:rgba(16,185,129,0.14);color:#059669;">${cat1}</span>
+      </div>
+    `);
+  }
+
+  return `
+    <div class="bite-cluster-tooltip__card">
+      <div class="bite-cluster-tooltip__header">
+        <span class="bite-cluster-tooltip__title">Area Cluster</span>
+        <span class="bite-cluster-tooltip__badge">${count} ${count === 1 ? 'Case' : 'Cases'}</span>
+      </div>
+      <div class="bite-cluster-tooltip__list">
+        ${rows.join('')}
+      </div>
+      <div class="bite-cluster-tooltip__footer">
+        <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/><line x1="11" y1="8" x2="11" y2="14"/><line x1="8" y1="11" x2="14" y2="11"/></svg>
+        <span>Click to zoom in</span>
+      </div>
+    </div>
+  `;
+}
+
+// Custom cluster icon with multi-category segmented donut ring
+const createClusterCustomIcon = (cluster: any) => {
+  const { count, cat3, cat2, cat1 } = getClusterCategoryCounts(cluster);
 
   const total = cat3 + cat2 + cat1 || count || 1;
   const p3 = (cat3 / total) * 100;
@@ -158,17 +219,10 @@ const createClusterCustomIcon = (cluster: any) => {
     ringBackground = `conic-gradient(${stops.join(', ')})`;
   }
 
-  // Pre-calculate hover breakdown tooltip (visible before zooming in)
-  const breakdown: string[] = [];
-  if (cat3 > 0) breakdown.push(`• ${cat3} Category III (Severe)`);
-  if (cat2 > 0) breakdown.push(`• ${cat2} Category II (Moderate)`);
-  if (cat1 > 0) breakdown.push(`• ${cat1} Category I (Minor)`);
-  const tooltipText = `Area Cluster (${count} Cases):\n${breakdown.join('\n')}\nClick to zoom in`;
-
   return divIcon({
     html: `
       <div 
-        data-tour="bite-map-cluster" data-walkthrough="bitemap-cluster" title="${tooltipText}"
+        data-tour="bite-map-cluster" data-walkthrough="bitemap-cluster"
         style="
           width: 42px;
           height: 42px;
@@ -208,6 +262,80 @@ const createClusterCustomIcon = (cluster: any) => {
 export default function BiteMap({ cases, mapCenter, mapZoom, viewMode = 'pins', onMarkerClick }: Props) {
   const [selectedCase, setSelectedCase] = useState<BiteMapCase | null>(null);
   const firstMarkerRef = useRef<any>(null);
+  const closePopupTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const pinnedLayerRef = useRef<any>(null);
+  const reopeningPinnedRef = useRef(false);
+
+  const cancelPopupClose = () => {
+    if (closePopupTimerRef.current) {
+      clearTimeout(closePopupTimerRef.current);
+      closePopupTimerRef.current = null;
+    }
+  };
+
+  const schedulePopupClose = (layer: any, delayMs = 200) => {
+    if (pinnedLayerRef.current === layer) return;
+    cancelPopupClose();
+    closePopupTimerRef.current = setTimeout(() => {
+      if (pinnedLayerRef.current !== layer) {
+        layer?.closePopup?.();
+      }
+      closePopupTimerRef.current = null;
+    }, delayMs);
+  };
+
+  const createHoverPopupHandlers = (onClickCallback?: () => void) => ({
+    mouseover: (e: any) => {
+      if (pinnedLayerRef.current && pinnedLayerRef.current !== e.target) return;
+      cancelPopupClose();
+      e.target.openPopup();
+    },
+    mouseout: (e: any) => {
+      schedulePopupClose(e.target, 200);
+    },
+    click: (e: any) => {
+      cancelPopupClose();
+      const layer = e.target;
+      if (pinnedLayerRef.current === layer) {
+        pinnedLayerRef.current = null;
+        layer.closePopup();
+      } else {
+        pinnedLayerRef.current = layer;
+        reopeningPinnedRef.current = true;
+        setTimeout(() => {
+          reopeningPinnedRef.current = false;
+          if (pinnedLayerRef.current === layer && !layer.isPopupOpen?.()) {
+            layer.openPopup();
+          }
+        }, 0);
+      }
+      onClickCallback?.();
+    },
+    popupopen: (e: any) => {
+      const popupEl = e.popup?.getElement?.() as HTMLElement | undefined;
+      if (!popupEl) return;
+      const onEnter = () => cancelPopupClose();
+      const onLeave = () => schedulePopupClose(e.target, 150);
+      (e.popup as any)._hoverCleanup?.();
+      popupEl.addEventListener('mouseenter', onEnter);
+      popupEl.addEventListener('mouseleave', onLeave);
+      (e.popup as any)._hoverCleanup = () => {
+        popupEl.removeEventListener('mouseenter', onEnter);
+        popupEl.removeEventListener('mouseleave', onLeave);
+      };
+    },
+    popupclose: (e: any) => {
+      (e.popup as any)._hoverCleanup?.();
+      delete (e.popup as any)._hoverCleanup;
+      if (!reopeningPinnedRef.current && pinnedLayerRef.current === e.target) {
+        pinnedLayerRef.current = null;
+      }
+    },
+  });
+
+  useEffect(() => {
+    return () => cancelPopupClose();
+  }, []);
 
   useEffect(() => {
     const handleOpenPopup = () => {
@@ -278,6 +406,7 @@ export default function BiteMap({ cases, mapCenter, mapZoom, viewMode = 'pins', 
                       fillColor: color,
                       fillOpacity: 0.9,
                     }}
+                    eventHandlers={createHoverPopupHandlers()}
                   >
                     <Popup>
                       <div style={{ minWidth: 200 }}>
@@ -306,6 +435,24 @@ export default function BiteMap({ cases, mapCenter, mapZoom, viewMode = 'pins', 
           <MarkerClusterGroup
             chunkedLoading
             iconCreateFunction={createClusterCustomIcon}
+            onMouseOver={(e: any) => {
+              const cluster = e.layer;
+              if (!cluster) return;
+              cluster
+                .bindTooltip(buildClusterTooltipHtml(cluster), {
+                  direction: 'top',
+                  offset: [0, -22],
+                  opacity: 1,
+                  className: 'bite-cluster-tooltip',
+                })
+                .openTooltip();
+            }}
+            onMouseOut={(e: any) => {
+              e.layer?.closeTooltip?.();
+            }}
+            onClick={(e: any) => {
+              e.layer?.closeTooltip?.();
+            }}
           >
             {cases.map((caseData, idx) => (
               <Marker
@@ -317,12 +464,12 @@ export default function BiteMap({ cases, mapCenter, mapZoom, viewMode = 'pins', 
                 }}
                 position={[caseData.latitude, caseData.longitude]}
                 icon={createCustomIcon(caseData.severity)}
-                title={caseData.severity}
+                alt={caseData.severity}
                 eventHandlers={{
+                  ...createHoverPopupHandlers(() => onMarkerClick?.(caseData)),
                   add: (e) => {
                     (e.target as any)._caseData = caseData;
                   },
-                  click: () => onMarkerClick?.(caseData),
                 }}
               >
                 <Popup>

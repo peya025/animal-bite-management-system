@@ -792,10 +792,62 @@ export default function QueuePatientDetailModal({
         );
       }
       case 'form2': {
-        const editable = !historicalEpisode && canEdit(userRole, 'triage');
+        const isInForm3Stage = !historicalEpisode && (
+          entry.visit_type === 'vaccination' ||
+          entry.visit_type === 'follow_up'
+        );
+        const isForm2Finalized = !historicalEpisode && (
+          isInForm3Stage ||
+          entry.status === 'completed'
+        );
+        const editable = !historicalEpisode && !isForm2Finalized && canEdit(userRole, 'triage');
         return (
           <Box sx={{ p: 2.5 }}>
             {episodeContext}
+            {isForm2Finalized && (
+              <Box
+                sx={{
+                  display: 'flex',
+                  alignItems: 'center',
+                  justifyContent: 'space-between',
+                  gap: 1.5,
+                  mb: 2,
+                  px: 2,
+                  py: 1.25,
+                  border: '1px solid #bfdbfe',
+                  borderRadius: 2,
+                  bgcolor: '#eff6ff',
+                }}
+              >
+                <Box>
+                  <Typography sx={{ fontSize: 12.5, fontWeight: 700, color: '#1e40af' }}>
+                    {isInForm3Stage && entry.status !== 'completed'
+                      ? 'Form 2 Finalized · Patient is now in Form 3 (Nurse Treatment)'
+                      : 'Form 2 Finalized · Queue Visit Completed'}
+                  </Typography>
+                  <Typography sx={{ fontSize: 11.5, color: '#1d4ed8' }}>
+                    Form 2 is locked in read-only mode to protect the saved clinical assessment and prescription.
+                  </Typography>
+                </Box>
+                {isInForm3Stage && entry.status !== 'completed' && (
+                  <Button
+                    size="small"
+                    variant="contained"
+                    onClick={() => setActiveTab('form3')}
+                    sx={{
+                      textTransform: 'none',
+                      fontWeight: 700,
+                      whiteSpace: 'nowrap',
+                      bgcolor: '#059669',
+                      '&:hover': { bgcolor: '#047857' },
+                      boxShadow: 'none',
+                    }}
+                  >
+                    Go to Form 3 →
+                  </Button>
+                )}
+              </Box>
+            )}
             <GeneralTreatmentForm
               open={true}
               entry={formEntry}

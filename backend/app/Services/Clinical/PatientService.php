@@ -305,15 +305,16 @@ class PatientService
 
         // Narrow by first-name token in SQL before limit(50) so common surnames
         // (e.g., Dela Cruz, Santos, Reyes) never truncate true matches out of the result window.
+        // Use '!' as ESCAPE character (portable across both MySQL and SQLite without backslash quoting issues).
         $firstToken = explode(' ', $firstName)[0];
-        $escapedFirstToken = addcslashes($firstToken, '\\%_');
+        $escapedFirstToken = str_replace(['!', '%', '_'], ['!!', '!%', '!_'], $firstToken);
 
         $candidates = Patient::where('clinic_id', $clinicId)
             ->when($excludeId, fn($q) => $q->where('patient_id', '!=', $excludeId))
             ->whereRaw('LOWER(TRIM(last_name)) = ?', [$lastName])
             ->where(function ($q) use ($firstToken, $escapedFirstToken) {
                 $q->whereRaw('LOWER(TRIM(first_name)) = ?', [$firstToken])
-                    ->orWhereRaw("LOWER(TRIM(first_name)) LIKE ? ESCAPE '\\'", [$escapedFirstToken . ' %']);
+                    ->orWhereRaw("LOWER(TRIM(first_name)) LIKE ? ESCAPE '!'", [$escapedFirstToken . ' %']);
             })
             ->with([
                 'details',

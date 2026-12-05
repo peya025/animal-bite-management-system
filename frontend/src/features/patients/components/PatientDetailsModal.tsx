@@ -641,10 +641,14 @@ export default function PatientDetailsModal({
       errors.bite_date = 'Date of re-exposure cannot be in the future.';
     }
 
-    // Place of Exposure partial-entry guard
+    // Place of Exposure (required for Bite Map & Bite Cases)
     const reExpMun = (reExpLoc.useManual ? reExpLoc.manualMun : reExpLoc.munName).trim();
     const reExpBrgy = (reExpLoc.useManual ? reExpLoc.manualBrgy : reExpLoc.brgyName).trim();
-    if ((reExpMun && !reExpBrgy) || (!reExpMun && reExpBrgy)) {
+    if (!reExpMun && !reExpBrgy) {
+      errors.bite_place = reExpLoc.useManual
+        ? 'Place of exposure is required. Please enter Municipality and Barangay.'
+        : 'Place of exposure is required. Please select Municipality and Barangay.';
+    } else if ((reExpMun && !reExpBrgy) || (!reExpMun && reExpBrgy)) {
       errors.bite_place = reExpLoc.useManual
         ? 'Please enter both Municipality and Barangay for Place of Exposure.'
         : 'Please select both Municipality and Barangay for Place of Exposure.';
@@ -732,6 +736,7 @@ export default function PatientDetailsModal({
 
       const errorKeysPriority = [
         'bite_date',
+        'bite_place',
         'reg_referred_by',
         'nature_of_visit',
         'reg_date_of_consultation',
@@ -744,7 +749,14 @@ export default function PatientDetailsModal({
       ];
       const firstKey = errorKeysPriority.find((k) => errors[k]);
       if (firstKey) {
-        if (firstKey === 'reg_blood_pressure') {
+        if (firstKey === 'bite_place') {
+          const sectionEl = reExposureFormRef.current?.querySelector<HTMLElement>('#field-place_of_exposure');
+          const focusEl = sectionEl?.querySelector<HTMLElement>(
+            'input[aria-invalid="true"], button[role="combobox"][aria-invalid="true"], input:not([disabled]), button[role="combobox"]:not([disabled])'
+          );
+          (focusEl || sectionEl)?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+          focusEl?.focus({ preventScroll: true });
+        } else if (firstKey === 'reg_blood_pressure') {
           const el = reExposureFormRef.current?.querySelector<HTMLInputElement>('input[name="bp_systolic"]');
           el?.focus();
         } else {
@@ -1391,7 +1403,8 @@ export default function PatientDetailsModal({
                 >
                   <span style={{ display: "flex", alignItems: "center", flexShrink: 0, marginTop: 1 }}><Icon name="reports" size={16} color="#1d4ed8" /></span>
                   <span>
-                    <strong>Station 1 Registration Check-In:</strong> Record the re-exposure incident date and fill in{' '}
+                    <strong>Station 1 Registration Check-In:</strong> Record the re-exposure incident date,{' '}
+                    <strong>Place of Exposure</strong>, and fill in{' '}
                     <strong>Section III. Consultation Details &amp; Vitals</strong> before booking to proceed to the Doctor.
                     The attending Doctor will review these vitals in Form 2.
                   </span>
@@ -1492,9 +1505,10 @@ export default function PatientDetailsModal({
                         delete next.bite_place;
                         return next;
                       });
+                      if (submitError) setSubmitError(null);
                     }}
                     disabled={savingExposure}
-                    required={false}
+                    required={true}
                   />
                 </div>
                 <RegistrationVitalsSection
@@ -1579,6 +1593,11 @@ export default function PatientDetailsModal({
                 <div style={{ marginBottom: 4 }}>
                   <strong>Re-Exposure Date:</strong> {newExposure.bite_date}
                 </div>
+                {newExposure.bite_place && (
+                  <div style={{ marginBottom: 4 }}>
+                    <strong>Place of Exposure:</strong> {newExposure.bite_place}
+                  </div>
+                )}
                 {newExposure.reg_date_of_consultation && (
                   <div style={{ marginBottom: 4 }}>
                     <strong>Consultation Date:</strong> {newExposure.reg_date_of_consultation}{' '}

@@ -72,8 +72,8 @@ export default function Login() {
   const [gisReady, setGisReady]           = useState(false);
   const googleBtnRef                      = useRef<HTMLDivElement>(null);
 
-  // Demo accounts quick-access buttons enabled on login page
-  const SHOW_DEMO_ACCOUNTS = true;
+  // Demo accounts quick-access buttons hidden by default on login page (append ?demo=true to show)
+  const SHOW_DEMO_ACCOUNTS = false;
   const showDemoAccounts = SHOW_DEMO_ACCOUNTS || searchParams.get('demo') === 'true' || searchParams.get('demo') === '1';
 
   // Detect ?reason=idle-timeout, show user-friendly message, and clean URL with replace: true

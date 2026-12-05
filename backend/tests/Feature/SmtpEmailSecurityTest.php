@@ -794,4 +794,233 @@ class SmtpEmailSecurityTest extends TestCase
             ->expectsOutputToContain('MESSAGING_TEST_MODE is true with 0 MESSAGING_TEST_RECIPIENTS')
             ->assertExitCode(0);
     }
+
+    public function test_form3_full_pep_sends_future_schedule_after_each_dose_and_completion_email_on_day7(): void
+    {
+        Queue::fake();
+        config(['messaging.appointment_events_enabled' => true]);
+
+        $clinic = Clinic::create(['name' => 'Tagoloan ABTC']);
+        $doctor = User::factory()->create(['clinic_id' => $clinic->id, 'role' => 'triage', 'is_active' => true]);
+        $nurse = User::factory()->create(['clinic_id' => $clinic->id, 'role' => 'treatment', 'is_active' => true]);
+
+        $patient = Patient::create([
+            'clinic_id' => $clinic->id,
+            'patient_number' => 'PAT-FULL-01',
+            'first_name' => 'Juan',
+            'last_name' => 'Dela Cruz',
+            'gender' => 'male',
+            'email' => null,
+        ]);
+        $account = PatientAccount::create([
+            'name' => 'Juan Dela Cruz',
+            'email' => 'patient@example.test',
+            'password' => 'password123',
+            'is_active' => true,
+        ]);
+        $account->patients()->attach($patient->patient_id, [
+            'relationship' => 'self',
+            'is_primary' => true,
+            'status' => 'verified',
+        ]);
+
+        $incident = \App\Models\BiteIncident::create([
+            'clinic_id' => $clinic->id,
+            'patient_id' => $patient->patient_id,
+            'episode_number' => 1,
+            'episode_type' => 'primary',
+            'bite_date' => today()->subDays(10)->toDateString(),
+            'bite_place' => 'Poblacion, Tagoloan',
+            'exposure_type' => 'bite',
+            'exposure_category' => 'II',
+            'severity' => 'moderate',
+            'animal_type' => 'dog',
+            'status' => 'active',
+            'confirmed_by' => $doctor->id,
+            'confirmed_at' => now(),
+            'created_by' => $doctor->id,
+        ]);
+        \App\Models\TreatmentPlan::create([
+            'clinic_id' => $clinic->id,
+            'bite_id' => $incident->bite_id,
+            'patient_id' => $patient->patient_id,
+            'plan_type' => 'full_pep',
+            'status' => 'approved',
+            'decided_by' => $doctor->id,
+            'decided_at' => now(),
+        ]);
+        \App\Models\VaccineInventory::create([
+            'clinic_id' => $clinic->id,
+            'vaccine_type' => 'Verorab',
+            'brand_name' => 'Verorab',
+            'batch_number' => 'VER-2026-10',
+            'current_quantity' => 50,
+            'expiration_date' => today()->addYear()->toDateString(),
+            'status' => 'active',
+        ]);
+
+        $basePayload = [
+            'patient_id' => $patient->patient_id,
+            'bite_id' => $incident->bite_id,
+            'mode_of_exposure' => ['transdermal_bite'],
+            'body_part_affected' => ['lower_extremities'],
+            'animal_type' => 'dog',
+        ];
+
+        $day0Date = today()->subDays(7)->toDateString();
+        $day3Date = today()->subDays(4)->toDateString();
+        $day7Date = today()->toDateString();
+
+        // 1. Administer Day 0 -> sends future schedule (Day 3 & Day 7)
+        $this->actingAs($nurse)->postJson('/api/vaccination-records', $basePayload + [
+            'doses' => [[
+                'period' => 'Day 0',
+                'date' => $day0Date,
+                'route' => 'IM',
+                'vaccine_type' => 'Verorab',
+            ]],
+        ])->assertCreated();
+
+        $day0Msg = OutboundMessage::where('purpose', 'appointment_update')->latest('id')->firstOrFail();
+        $this->assertStringContainsString('Your Day 0 vaccination dose has been recorded.', $day0Msg->body);
+        $this->assertStringContainsString('Day 3:', $day0Msg->body);
+        $this->assertStringContainsString('Day 7:', $day0Msg->body);
+        app(OutboundDelivery::class)->deliver($day0Msg->id);
+        $this->assertSame('accepted', $day0Msg->fresh()->status, (string) $day0Msg->fresh()->error_code);
+
+        // 2. Administer Day 3 -> sends remaining future schedule (Day 7 only)
+        $this->actingAs($nurse)->postJson('/api/vaccination-records', $basePayload + [
+            'doses' => [
+                ['period' => 'Day 0', 'date' => $day0Date, 'route' => 'IM', 'vaccine_type' => 'Verorab'],
+                ['period' => 'Day 3', 'date' => $day3Date, 'route' => 'IM', 'vaccine_type' => 'Verorab'],
+            ],
+        ])->assertCreated();
+
+        $this->assertSame(2, OutboundMessage::where('purpose', 'appointment_update')->count());
+        $day3Msg = OutboundMessage::where('purpose', 'appointment_update')->latest('id')->firstOrFail();
+        $this->assertStringContainsString('Your Day 3 vaccination dose has been recorded.', $day3Msg->body);
+        $this->assertStringNotContainsString('Day 3:', $day3Msg->body);
+        $this->assertStringContainsString('Day 7:', $day3Msg->body);
+        app(OutboundDelivery::class)->deliver($day3Msg->id);
+        $this->assertSame('accepted', $day3Msg->fresh()->status, (string) $day3Msg->fresh()->error_code);
+
+        // Re-saving after Day 3 must NOT duplicate
+        $this->actingAs($nurse)->postJson('/api/vaccination-records', $basePayload + [
+            'doses' => [
+                ['period' => 'Day 0', 'date' => $day0Date, 'route' => 'IM', 'vaccine_type' => 'Verorab'],
+                ['period' => 'Day 3', 'date' => $day3Date, 'route' => 'IM', 'vaccine_type' => 'Verorab'],
+            ],
+        ])->assertCreated();
+        $this->assertSame(2, OutboundMessage::where('purpose', 'appointment_update')->count());
+
+        // 3. Administer Day 7 -> marks episode completed & sends Vaccination Series Completed email
+        $this->actingAs($nurse)->postJson('/api/vaccination-records', $basePayload + [
+            'doses' => [
+                ['period' => 'Day 0', 'date' => $day0Date, 'route' => 'IM', 'vaccine_type' => 'Verorab'],
+                ['period' => 'Day 3', 'date' => $day3Date, 'route' => 'IM', 'vaccine_type' => 'Verorab'],
+                ['period' => 'Day 7', 'date' => $day7Date, 'route' => 'IM', 'vaccine_type' => 'Verorab'],
+            ],
+        ])->assertCreated();
+
+        $this->assertSame('completed', $incident->fresh()->status);
+        $this->assertSame(2, OutboundMessage::where('purpose', 'appointment_update')->count());
+        $this->assertSame(1, OutboundMessage::where('purpose', 'vaccination_completed')->count());
+
+        $doneMsg = OutboundMessage::where('purpose', 'vaccination_completed')->firstOrFail();
+        $this->assertSame('patient@example.test', $doneMsg->recipient);
+        $this->assertSame('Vaccination Series Completed', $doneMsg->subject);
+        $this->assertStringContainsString('Your Day 7 vaccination dose has been recorded.', $doneMsg->body);
+        $this->assertStringContainsString('successfully completed your rabies vaccination series', $doneMsg->body);
+
+        app(OutboundDelivery::class)->deliver($doneMsg->id);
+        $this->assertSame('accepted', $doneMsg->fresh()->status, (string) $doneMsg->fresh()->error_code);
+
+        // Re-saving after completion must NOT send duplicate completion email
+        $this->actingAs($nurse)->postJson('/api/vaccination-records', $basePayload + [
+            'doses' => [
+                ['period' => 'Day 0', 'date' => $day0Date, 'route' => 'IM', 'vaccine_type' => 'Verorab'],
+                ['period' => 'Day 3', 'date' => $day3Date, 'route' => 'IM', 'vaccine_type' => 'Verorab'],
+                ['period' => 'Day 7', 'date' => $day7Date, 'route' => 'IM', 'vaccine_type' => 'Verorab'],
+            ],
+        ])->assertCreated();
+        $this->assertSame(1, OutboundMessage::where('purpose', 'vaccination_completed')->count());
+    }
+
+    public function test_form3_single_booster_dose0_sends_vaccination_completed_email(): void
+    {
+        Queue::fake();
+        config(['messaging.appointment_events_enabled' => true]);
+
+        $clinic = Clinic::create(['name' => 'Tagoloan ABTC']);
+        $doctor = User::factory()->create(['clinic_id' => $clinic->id, 'role' => 'triage', 'is_active' => true]);
+        $nurse = User::factory()->create(['clinic_id' => $clinic->id, 'role' => 'treatment', 'is_active' => true]);
+
+        $patient = Patient::create([
+            'clinic_id' => $clinic->id,
+            'patient_number' => 'PAT-SB-01',
+            'first_name' => 'Liza',
+            'last_name' => 'Mendoza',
+            'gender' => 'female',
+            'email' => 'patient@example.test',
+        ]);
+
+        $incident = \App\Models\BiteIncident::create([
+            'clinic_id' => $clinic->id,
+            'patient_id' => $patient->patient_id,
+            'episode_number' => 2,
+            'episode_type' => 're_exposure',
+            'bite_date' => today()->subDay()->toDateString(),
+            'bite_place' => 'Poblacion, Tagoloan',
+            'exposure_type' => 'bite',
+            'exposure_category' => 'II',
+            'severity' => 'moderate',
+            'animal_type' => 'dog',
+            'status' => 'active',
+            'confirmed_by' => $doctor->id,
+            'confirmed_at' => now(),
+            'created_by' => $doctor->id,
+        ]);
+        \App\Models\TreatmentPlan::create([
+            'clinic_id' => $clinic->id,
+            'bite_id' => $incident->bite_id,
+            'patient_id' => $patient->patient_id,
+            'plan_type' => 'single_booster',
+            'status' => 'approved',
+            'decided_by' => $doctor->id,
+            'decided_at' => now(),
+        ]);
+        \App\Models\VaccineInventory::create([
+            'clinic_id' => $clinic->id,
+            'vaccine_type' => 'Verorab',
+            'brand_name' => 'Verorab',
+            'batch_number' => 'VER-2026-11',
+            'current_quantity' => 50,
+            'expiration_date' => today()->addYear()->toDateString(),
+            'status' => 'active',
+        ]);
+
+        $this->actingAs($nurse)->postJson('/api/vaccination-records', [
+            'patient_id' => $patient->patient_id,
+            'bite_id' => $incident->bite_id,
+            'mode_of_exposure' => ['transdermal_bite'],
+            'body_part_affected' => ['lower_extremities'],
+            'animal_type' => 'dog',
+            'doses' => [[
+                'period' => 'Day 0',
+                'date' => today()->toDateString(),
+                'route' => 'IM',
+                'vaccine_type' => 'Verorab',
+            ]],
+        ])->assertCreated();
+
+        $this->assertSame('completed', $incident->fresh()->status);
+        $this->assertSame(0, OutboundMessage::where('purpose', 'appointment_update')->count());
+        $this->assertSame(1, OutboundMessage::where('purpose', 'vaccination_completed')->count());
+
+        $doneMsg = OutboundMessage::where('purpose', 'vaccination_completed')->firstOrFail();
+        $this->assertSame('Vaccination Series Completed', $doneMsg->subject);
+        $this->assertStringContainsString('Your Day 0 vaccination dose has been recorded.', $doneMsg->body);
+        app(OutboundDelivery::class)->deliver($doneMsg->id);
+        $this->assertSame('accepted', $doneMsg->fresh()->status, (string) $doneMsg->fresh()->error_code);
+    }
 }

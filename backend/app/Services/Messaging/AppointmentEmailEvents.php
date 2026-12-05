@@ -4,6 +4,7 @@ namespace App\Services\Messaging;
 
 use App\Jobs\DeliverOutboundMessage;
 use App\Models\Appointment;
+use App\Models\BiteIncident;
 use App\Models\Clinic;
 use App\Models\OutboundMessage;
 use App\Models\Patient;
@@ -114,12 +115,18 @@ class AppointmentEmailEvents
     }
 
     /**
-     * Queue one consolidated next-dose schedule email when Form 3 auto-schedules follow-up doses.
+     * Queue one consolidated next-dose schedule email when Form 3 records a dose or auto-schedules follow-up doses.
      *
      * @param  list<array{appointment: Appointment, period: string, resolved_date: \Carbon\CarbonInterface, drift_days: int, adjustment_reason: ?string}>  $createdFollowUps
+     * @param  list<string>  $administeredDoseLabels
      */
-    public function recordFollowUpSchedule(?Patient $patient, ?Clinic $clinic, array $createdFollowUps): ?OutboundMessage
-    {
+    public function recordFollowUpSchedule(
+        ?Patient $patient,
+        ?Clinic $clinic,
+        array $createdFollowUps,
+        array $administeredDoseLabels = [],
+        ?string $dedupeKey = null,
+    ): ?OutboundMessage {
         if (! $patient || ! $clinic || $createdFollowUps === []) {
             return null;
         }
@@ -198,13 +205,30 @@ class AppointmentEmailEvents
             fn (array $item) => $item['period'].': '.$item['resolved_date']->format('M j, Y'),
             $createdFollowUps
         );
-        $body = 'Hello '.$patient->first_name.'. Your next vaccination schedule has been set: '.implode('; ', $scheduleParts).'.';
+        $cleanDoseLabels = array_values(array_filter(array_map('trim', $administeredDoseLabels), fn (string $v) => $v !== ''));
+        $dosePrefix = $cleanDoseLabels !== []
+            ? 'Your '.implode(' & ', $cleanDoseLabels).' vaccination dose has been recorded. '
+            : '';
+
+        $body = 'Hello '.$patient->first_name.'. '.$dosePrefix.'Your next vaccination schedule has been set: '.implode('; ', $scheduleParts).'.';
         if ($snapshot['time']) {
             $body .= ' Clinic arrival time: '.$snapshot['time'].'.';
         }
         $body .= ' Please open your patient portal for schedule details or contact '.$clinic->name.' for assistance.';
 
         $appointmentIds = array_map(fn (array $item) => (int) $item['appointment']->appointment_id, $createdFollowUps);
+
+        $context = [
+            'event' => 'follow_up_schedule',
+            'bite_id' => $primaryAppt->bite_id ? (int) $primaryAppt->bite_id : null,
+            'snapshot' => $snapshot,
+            'follow_up_appointment_ids' => $appointmentIds,
+            'administered_doses' => $cleanDoseLabels,
+            'expires_at' => now()->addDay()->toIso8601String(),
+        ];
+        if ($dedupeKey !== null && $dedupeKey !== '') {
+            $context['dedupe_key'] = $dedupeKey;
+        }
 
         $message = OutboundMessage::create([
             'clinic_id' => $primaryAppt->clinic_id,
@@ -218,12 +242,7 @@ class AppointmentEmailEvents
             'body' => $body,
             'status' => 'queued',
             'idempotency_key' => hash('sha256', Str::uuid()->toString()),
-            'context' => [
-                'event' => 'follow_up_schedule',
-                'snapshot' => $snapshot,
-                'follow_up_appointment_ids' => $appointmentIds,
-                'expires_at' => now()->addDay()->toIso8601String(),
-            ],
+            'context' => $context,
         ]);
 
         DeliverOutboundMessage::dispatch($message->id);
@@ -233,6 +252,114 @@ class AppointmentEmailEvents
             'patient_id' => (int) $patient->patient_id,
             'appointment_id' => (int) $primaryAppt->appointment_id,
             'bite_id' => $primaryAppt->bite_id,
+            'provider' => $message->provider,
+        ]);
+
+        return $message;
+    }
+
+    /**
+     * Queue a vaccination completion email when the patient finishes their prescribed vaccine series.
+     *
+     * @param  list<string>  $administeredDoseLabels
+     */
+    public function recordVaccinationCompleted(
+        ?Patient $patient,
+        ?Clinic $clinic,
+        ?BiteIncident $incident,
+        ?int $bookedByAccountId = null,
+        array $administeredDoseLabels = [],
+    ): ?OutboundMessage {
+        if (! $patient || ! $clinic || ! $incident) {
+            return null;
+        }
+        if (! config('messaging.appointment_events_enabled') || ! config('messaging.email_enabled')) {
+            Log::info('Vaccination completion email skipped.', [
+                'patient_id' => (int) $patient->patient_id,
+                'clinic_id' => (int) $clinic->id,
+                'bite_id' => (int) $incident->bite_id,
+                'reason' => ! config('messaging.email_enabled') ? 'email_disabled' : 'appointment_events_disabled',
+            ]);
+
+            return null;
+        }
+        if ($patient->clinic_id != $clinic->id || $incident->clinic_id != $clinic->id) {
+            Log::warning('Vaccination completion email skipped.', [
+                'patient_id' => (int) $patient->patient_id,
+                'clinic_id' => (int) $clinic->id,
+                'bite_id' => (int) $incident->bite_id,
+                'reason' => 'clinic_mismatch',
+            ]);
+
+            return null;
+        }
+
+        $recipient = PatientEmailResolver::resolve($patient, $bookedByAccountId);
+        if ($recipient === '') {
+            Log::info('Vaccination completion email skipped.', [
+                'patient_id' => (int) $patient->patient_id,
+                'bite_id' => (int) $incident->bite_id,
+                'reason' => 'no_email_address',
+            ]);
+
+            return null;
+        }
+        if (! CommunicationConsent::allows((int) $patient->patient_id, 'email')) {
+            Log::info('Vaccination completion email skipped.', [
+                'patient_id' => (int) $patient->patient_id,
+                'bite_id' => (int) $incident->bite_id,
+                'reason' => 'email_consent_disabled',
+            ]);
+
+            return null;
+        }
+        $policyError = app(DeliveryPolicy::class)->error('email', $recipient);
+        if ($policyError !== null) {
+            Log::warning('Vaccination completion email skipped by delivery policy.', [
+                'patient_id' => (int) $patient->patient_id,
+                'bite_id' => (int) $incident->bite_id,
+                'reason' => $policyError,
+            ]);
+
+            return null;
+        }
+
+        $cleanDoseLabels = array_values(array_filter(array_map('trim', $administeredDoseLabels), fn (string $v) => $v !== ''));
+        $dosePrefix = $cleanDoseLabels !== []
+            ? 'Your '.implode(' & ', $cleanDoseLabels).' vaccination dose has been recorded. '
+            : '';
+
+        $body = 'Hello '.$patient->first_name.'. '.$dosePrefix
+            .'Congratulations! You have successfully completed your rabies vaccination series at '.$clinic->name.'. '
+            .'Please open your patient portal to view your updated digital vaccination card or contact '.$clinic->name.' for assistance.';
+
+        $message = OutboundMessage::create([
+            'clinic_id' => $clinic->id,
+            'patient_id' => $patient->patient_id,
+            'appointment_id' => null,
+            'channel' => 'email',
+            'purpose' => 'vaccination_completed',
+            'provider' => DeliveryPolicy::emailProvider(),
+            'recipient' => $recipient,
+            'subject' => 'Vaccination Series Completed',
+            'body' => $body,
+            'status' => 'queued',
+            'idempotency_key' => hash('sha256', Str::uuid()->toString()),
+            'context' => [
+                'event' => 'vaccination_completed',
+                'bite_id' => (int) $incident->bite_id,
+                'booked_by_account_id' => $bookedByAccountId,
+                'administered_doses' => $cleanDoseLabels,
+                'expires_at' => now()->addDay()->toIso8601String(),
+            ],
+        ]);
+
+        DeliverOutboundMessage::dispatch($message->id);
+
+        Log::info('Queued vaccination completion email.', [
+            'outbound_message_id' => (int) $message->id,
+            'patient_id' => (int) $patient->patient_id,
+            'bite_id' => (int) $incident->bite_id,
             'provider' => $message->provider,
         ]);
 

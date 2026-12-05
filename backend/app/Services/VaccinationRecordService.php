@@ -327,6 +327,7 @@ class VaccinationRecordService
 
             // ── Per-dose processing loop ─────────────────────────────────────────
             $savedDoseNumbers = [];
+            $newlyAdministeredDoseNumbers = [];
 
             foreach ($doses as $doseData) {
                 if (empty($doseData['vaccine_type']) && empty($doseData['date'])) {
@@ -439,6 +440,7 @@ class VaccinationRecordService
                     ]);
                 }
                 $savedDoseNumbers[] = $doseNumber;
+                $newlyAdministeredDoseNumbers[] = $doseNumber;
 
                 if (!$record->inventory_id && !$isExternal) {
                     $usage = $this->inventoryUsageService->administerDoseAutomated(
@@ -517,7 +519,7 @@ class VaccinationRecordService
 
             // ── Follow-up appointments ───────────────────────────────────────────
             $this->createFollowUpAppointments(
-                $clinicId, $patientId, $biteId, $userId, $doses, $validated
+                $clinicId, $patientId, $biteId, $userId, $doses, $validated, $newlyAdministeredDoseNumbers
             );
 
             // ── BiteIncident card sync ───────────────────────────────────────────
@@ -624,19 +626,35 @@ class VaccinationRecordService
 
                 // BiteIncident completion
                 $incident = BiteIncident::find($biteId);
+                $finalPlanType = $incident
+                    ? TreatmentPlan::where('clinic_id', $clinicId)->where('bite_id', $incident->bite_id)->value('plan_type')
+                    : null;
                 if ($incident && $incident->status !== 'completed') {
-                    $finalPlanType = TreatmentPlan::where('clinic_id', $clinicId)->where('bite_id', $incident->bite_id)->value('plan_type');
-                    $isBooster     = $incident->isReExposure();
+                    $isTwoDoseBooster = $finalPlanType === 'two_dose_booster'
+                        || ($finalPlanType === null && $incident->isReExposure());
+                    $isFullPep = $finalPlanType === 'full_pep'
+                        || ($finalPlanType === null && !$incident->isReExposure());
+
                     if ($finalPlanType === 'no_vaccine' && ($hasConfirmedProphylaxis || $hasNotAdministeredProphylaxis)) {
                         $incident->update(['status' => 'completed']);
                         TreatmentPlan::where('clinic_id', $clinicId)->where('bite_id', $incident->bite_id)->update(['status' => 'completed']);
-                    } elseif ($finalPlanType === 'single_booster' && in_array(0, $savedDoseNumbers)) {
+                    } elseif ($finalPlanType === 'single_booster' && in_array(0, $savedDoseNumbers, true)) {
                         $incident->update(['status' => 'completed']);
-                    } elseif ($isBooster && in_array(3, $savedDoseNumbers)) {
+                    } elseif ($isTwoDoseBooster && in_array(3, $savedDoseNumbers, true)) {
                         $incident->update(['status' => 'completed']);
-                    } elseif (!$isBooster && in_array(7, $savedDoseNumbers)) {
+                    } elseif ($isFullPep && in_array(7, $savedDoseNumbers, true)) {
                         $incident->update(['status' => 'completed']);
                     }
+                }
+
+                // Queue one vaccination-series-completed email when a vaccine regimen finishes
+                if ($incident && $incident->status === 'completed' && $finalPlanType !== 'no_vaccine' && !empty($savedDoseNumbers)) {
+                    $this->queueVaccinationCompletedEmail(
+                        $clinicId,
+                        $patientId,
+                        $incident,
+                        $newlyAdministeredDoseNumbers
+                    );
                 }
             }
 
@@ -730,6 +748,7 @@ class VaccinationRecordService
         int   $userId,
         array $doses,
         array $validated,
+        array $newlyAdministeredDoseNumbers = [],
     ): void {
         $hasDay0 = false;
         $day0Date = null;
@@ -797,21 +816,7 @@ class VaccinationRecordService
 
         // Propagate the mobile booking/intake account onto auto-created follow-up appointments
         // so PatientEmailResolver consistently prioritizes the booking account (e.g. parent booking for dependent).
-        $episodeAccountId = Appointment::where('clinic_id', $clinicId)
-            ->where('patient_id', $patientId)
-            ->where('bite_id', $biteId)
-            ->whereNotNull('booked_by_account_id')
-            ->latest('appointment_id')
-            ->value('booked_by_account_id');
-        if (!$episodeAccountId) {
-            $episodeAccountId = BiteIncidentIntake::where('clinic_id', $clinicId)
-                ->where('patient_id', $patientId)
-                ->where('bite_id', $biteId)
-                ->whereNotNull('patient_account_id')
-                ->latest('intake_id')
-                ->value('patient_account_id');
-        }
-        $episodeAccountId = $episodeAccountId ? (int) $episodeAccountId : null;
+        $episodeAccountId = $this->resolveEpisodeAccountId($clinicId, $patientId, $biteId);
 
         foreach ($schedule as $followUp) {
             $doseNum          = $followUp['dose_number'];
@@ -919,6 +924,13 @@ class VaccinationRecordService
             $activeFollowUps[]  = $followUpItem;
         }
 
+        $sortedNewDoses = array_values(array_unique(array_map('intval', $newlyAdministeredDoseNumbers)));
+        sort($sortedNewDoses);
+        $administeredDoseLabels = array_map(
+            fn (int $doseNum) => self::DOSE_NUMBER_TO_LABEL[$doseNum] ?? "Day {$doseNum}",
+            $sortedNewDoses
+        );
+
         if ($createdFollowUps === []) {
             if ($activeFollowUps === []) {
                 return;
@@ -927,14 +939,29 @@ class VaccinationRecordService
             $this->autoVerifyEligiblePendingAccount($clinicId, $patientId, $biteId, $userId);
             $patient = Patient::with(['accounts' => fn ($q) => $q->where('is_active', true)])->find($patientId);
             $activeAppointmentIds = array_map(fn ($item) => (int) $item['appointment']->appointment_id, $activeFollowUps);
+            $activeStatuses = ['queued', 'processing', 'accepted', 'delivered', 'sent', 'unknown'];
 
-            $alreadyQueuedOrSent = \App\Models\OutboundMessage::where('clinic_id', $clinicId)
-                ->where('patient_id', $patientId)
-                ->where('channel', 'email')
-                ->where('purpose', 'appointment_update')
-                ->whereIn('appointment_id', $activeAppointmentIds)
-                ->whereIn('status', ['queued', 'processing', 'accepted', 'delivered', 'sent', 'unknown'])
-                ->exists();
+            $dedupeKey = $sortedNewDoses !== []
+                ? 'dose_followup:'.$biteId.':'.implode(',', $sortedNewDoses).':'.implode(',', $activeAppointmentIds)
+                : null;
+
+            if ($dedupeKey !== null) {
+                $alreadyQueuedOrSent = \App\Models\OutboundMessage::where('clinic_id', $clinicId)
+                    ->where('patient_id', $patientId)
+                    ->where('channel', 'email')
+                    ->where('purpose', 'appointment_update')
+                    ->whereIn('status', $activeStatuses)
+                    ->get(['id', 'context'])
+                    ->contains(fn ($m) => ($m->context['dedupe_key'] ?? null) === $dedupeKey);
+            } else {
+                $alreadyQueuedOrSent = \App\Models\OutboundMessage::where('clinic_id', $clinicId)
+                    ->where('patient_id', $patientId)
+                    ->where('channel', 'email')
+                    ->where('purpose', 'appointment_update')
+                    ->whereIn('appointment_id', $activeAppointmentIds)
+                    ->whereIn('status', $activeStatuses)
+                    ->exists();
+            }
 
             if ($alreadyQueuedOrSent) {
                 Log::info('Follow-up schedule email skipped: already queued or sent for active follow-up appointments.', [
@@ -947,7 +974,7 @@ class VaccinationRecordService
 
             try {
                 app(\App\Services\Messaging\AppointmentEmailEvents::class)
-                    ->recordFollowUpSchedule($patient, $clinic, $activeFollowUps);
+                    ->recordFollowUpSchedule($patient, $clinic, $activeFollowUps, $administeredDoseLabels, $dedupeKey);
             } catch (\Throwable $e) {
                 Log::error('Follow-up schedule email could not be queued.', [
                     'exception' => get_class($e),
@@ -968,10 +995,13 @@ class VaccinationRecordService
         $patient = Patient::with(['accounts' => fn ($q) => $q->where('is_active', true)])->find($patientId);
         $primaryAppt = $createdFollowUps[0]['appointment'];
         $appointmentIds = array_map(fn ($item) => $item['appointment']->appointment_id, $createdFollowUps);
+        $createdDedupeKey = $sortedNewDoses !== []
+            ? 'dose_followup:'.$biteId.':'.implode(',', $sortedNewDoses).':'.implode(',', array_map('intval', $appointmentIds))
+            : null;
 
         try {
             app(\App\Services\Messaging\AppointmentEmailEvents::class)
-                ->recordFollowUpSchedule($patient, $clinic, $createdFollowUps);
+                ->recordFollowUpSchedule($patient, $clinic, $createdFollowUps, $administeredDoseLabels, $createdDedupeKey);
         } catch (\Throwable $e) {
             Log::error('Follow-up schedule email could not be queued.', [
                 'exception' => get_class($e),
@@ -1151,5 +1181,85 @@ class VaccinationRecordService
 
         Cache::forget("mobile:patients:account:{$targetId}");
         Cache::forget("mobile:account:me:{$targetId}");
+    }
+
+    /**
+     * Resolve the mobile PatientAccount that booked or submitted intake for this episode.
+     */
+    private function resolveEpisodeAccountId(int $clinicId, int $patientId, int $biteId): ?int
+    {
+        $accountId = Appointment::where('clinic_id', $clinicId)
+            ->where('patient_id', $patientId)
+            ->where('bite_id', $biteId)
+            ->whereNotNull('booked_by_account_id')
+            ->latest('appointment_id')
+            ->value('booked_by_account_id');
+
+        if (!$accountId) {
+            $accountId = BiteIncidentIntake::where('clinic_id', $clinicId)
+                ->where('patient_id', $patientId)
+                ->where('bite_id', $biteId)
+                ->whereNotNull('patient_account_id')
+                ->latest('intake_id')
+                ->value('patient_account_id');
+        }
+
+        return $accountId ? (int) $accountId : null;
+    }
+
+    /**
+     * Queue one vaccination-series-completed email for the bite episode (idempotent per bite_id).
+     *
+     * @param  list<int>  $newlyAdministeredDoseNumbers
+     */
+    private function queueVaccinationCompletedEmail(
+        int          $clinicId,
+        int          $patientId,
+        BiteIncident $incident,
+        array        $newlyAdministeredDoseNumbers = [],
+    ): void {
+        $biteId = (int) $incident->bite_id;
+        $activeStatuses = ['queued', 'processing', 'accepted', 'delivered', 'sent', 'unknown'];
+
+        $alreadyQueuedOrSent = \App\Models\OutboundMessage::where('clinic_id', $clinicId)
+            ->where('patient_id', $patientId)
+            ->where('channel', 'email')
+            ->where('purpose', 'vaccination_completed')
+            ->whereIn('status', $activeStatuses)
+            ->get(['id', 'context'])
+            ->contains(fn ($m) => (int) ($m->context['bite_id'] ?? 0) === $biteId);
+
+        if ($alreadyQueuedOrSent) {
+            Log::info('Vaccination completion email skipped: already queued or sent for episode.', [
+                'patient_id' => $patientId,
+                'bite_id' => $biteId,
+            ]);
+            return;
+        }
+
+        $clinic = Clinic::find($clinicId);
+        $patient = Patient::with(['accounts' => fn ($q) => $q->where('is_active', true)])->find($patientId);
+        $episodeAccountId = $this->resolveEpisodeAccountId($clinicId, $patientId, $biteId);
+
+        $sortedNewDoses = array_values(array_unique(array_map('intval', $newlyAdministeredDoseNumbers)));
+        sort($sortedNewDoses);
+        $administeredDoseLabels = array_map(
+            fn (int $doseNum) => self::DOSE_NUMBER_TO_LABEL[$doseNum] ?? "Day {$doseNum}",
+            $sortedNewDoses
+        );
+
+        try {
+            app(\App\Services\Messaging\AppointmentEmailEvents::class)
+                ->recordVaccinationCompleted($patient, $clinic, $incident, $episodeAccountId, $administeredDoseLabels);
+        } catch (\Throwable $e) {
+            Log::error('Vaccination completion email could not be queued.', [
+                'exception' => get_class($e),
+                'code' => $e->getCode(),
+                'file' => basename($e->getFile()),
+                'line' => $e->getLine(),
+                'patient_id' => $patientId,
+                'bite_id' => $biteId,
+            ]);
+        }
     }
 }

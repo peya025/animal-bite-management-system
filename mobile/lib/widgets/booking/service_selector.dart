@@ -6,13 +6,11 @@ import '../../models/booking_draft.dart';
 extension BookingServiceDetails on BookingService {
   String get description => switch (this) {
     BookingService.consultation => 'Assessment for a new bite or exposure',
-    BookingService.vaccination => 'Schedule an anti-rabies vaccine dose',
     BookingService.booster => '2-dose booster for previously vaccinated patients',
   };
 
   IconData get icon => switch (this) {
     BookingService.consultation => Icons.medical_information_outlined,
-    BookingService.vaccination => Icons.vaccines_outlined,
     BookingService.booster => Icons.shield_outlined,
   };
 }
@@ -22,13 +20,17 @@ class ServiceSelector extends StatelessWidget {
     super.key,
     required this.selected,
     required this.onSelected,
+    this.blockedBadges = const {},
   });
 
   final BookingService selected;
   final ValueChanged<BookingService> onSelected;
+  final Map<BookingService, String> blockedBadges;
 
   @override
   Widget build(BuildContext context) {
+    final isSelectedBlocked = blockedBadges.containsKey(selected);
+
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
@@ -46,44 +48,45 @@ class ServiceSelector extends StatelessWidget {
           _ServiceCard(
             service: service,
             isSelected: selected == service,
+            blockedBadge: blockedBadges[service],
             onTap: () => onSelected(service),
           ),
           const SizedBox(height: 8),
         ],
-        const SizedBox(height: 4),
-        // Teal notice box
-        Container(
-          padding: const EdgeInsets.all(12),
-          decoration: BoxDecoration(
-            color: const Color(0xFFE1F5EE),
-            borderRadius: BorderRadius.circular(10),
-          ),
-          child: Row(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              const Icon(
-                Icons.info_outline_rounded,
-                size: 16,
-                color: Color(0xFF085041),
-              ),
-              const SizedBox(width: 8),
-              Expanded(
-                child: Text(
-                  selected == BookingService.consultation
-                      ? 'Consultation bookings require a bite incident intake form before submission.'
-                      : selected == BookingService.booster
-                          ? 'Rabies booster is strictly for patients with verified prior complete rabies PEP. Per DOH NRPCP guidelines, only 2 doses (Day 0 and Day 3) are scheduled and RIG is withheld.'
-                          : 'Vaccination bookings can be submitted directly without filling out a bite incident intake form.',
-                  style: const TextStyle(
-                    color: Color(0xFF085041),
-                    fontSize: 11,
-                    height: 1.4,
+        if (!isSelectedBlocked) ...[
+          const SizedBox(height: 4),
+          // Teal notice box
+          Container(
+            padding: const EdgeInsets.all(12),
+            decoration: BoxDecoration(
+              color: const Color(0xFFE1F5EE),
+              borderRadius: BorderRadius.circular(14),
+            ),
+            child: Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                const Icon(
+                  Icons.info_outline_rounded,
+                  size: 16,
+                  color: Color(0xFF085041),
+                ),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: Text(
+                    selected == BookingService.consultation
+                        ? 'Consultation bookings require a bite incident intake form before submission.'
+                        : 'Rabies booster is strictly for patients with verified prior complete rabies PEP. Per DOH NRPCP guidelines, only 2 doses (Day 0 and Day 3) are scheduled and RIG is withheld.',
+                    style: const TextStyle(
+                      color: Color(0xFF085041),
+                      fontSize: 11,
+                      height: 1.4,
+                    ),
                   ),
                 ),
-              ),
-            ],
+              ],
+            ),
           ),
-        ),
+        ],
       ],
     );
   }
@@ -94,44 +97,75 @@ class _ServiceCard extends StatelessWidget {
     required this.service,
     required this.isSelected,
     required this.onTap,
+    this.blockedBadge,
   });
 
   final BookingService service;
   final bool isSelected;
   final VoidCallback onTap;
+  final String? blockedBadge;
 
   @override
   Widget build(BuildContext context) {
+    final isBlocked = blockedBadge != null;
+    final bgColor = isBlocked
+        ? (isSelected ? const Color(0xFFFEF2F2) : const Color(0xFFF9FAFB))
+        : (isSelected ? const Color(0xFFE1F5EE) : Colors.white);
+    final borderColor = isBlocked
+        ? (isSelected ? const Color(0xFFFCA5A5) : Colors.grey.shade300)
+        : (isSelected ? AppColors.primary : Colors.grey.shade200);
+    final iconBgColor = isBlocked
+        ? const Color(0xFFFEE2E2)
+        : (isSelected
+              ? AppColors.primary.withValues(alpha: 0.15)
+              : Colors.grey.shade100);
+    final iconColor = isBlocked
+        ? const Color(0xFFDC2626)
+        : (isSelected ? AppColors.primary : const Color(0xFF9CA3AF));
+
     return InkWell(
       onTap: onTap,
-      borderRadius: BorderRadius.circular(12),
+      borderRadius: BorderRadius.circular(18),
       child: AnimatedContainer(
         duration: const Duration(milliseconds: 150),
-        padding: const EdgeInsets.all(12),
+        padding: const EdgeInsets.all(13),
         decoration: BoxDecoration(
-          color: isSelected ? const Color(0xFFE1F5EE) : Colors.white,
-          borderRadius: BorderRadius.circular(12),
+          color: bgColor,
+          borderRadius: BorderRadius.circular(18),
           border: Border.all(
-            color: isSelected ? AppColors.primary : Colors.grey.shade200,
-            width: isSelected ? 1.5 : 0.5,
+            color: borderColor,
+            width: isSelected ? 1.5 : 0.8,
           ),
+          boxShadow: isSelected && !isBlocked
+              ? const [
+                  BoxShadow(
+                    color: Color(0x121D9E75),
+                    blurRadius: 10,
+                    offset: Offset(0, 3),
+                  ),
+                ]
+              : const [
+                  BoxShadow(
+                    color: Color(0x06111827),
+                    blurRadius: 6,
+                    offset: Offset(0, 2),
+                  ),
+                ],
         ),
         child: Row(
           children: [
-            // Left 36x36 icon container
+            // Left 40x40 icon container
             Container(
-              width: 36,
-              height: 36,
+              width: 40,
+              height: 40,
               decoration: BoxDecoration(
-                color: isSelected
-                    ? AppColors.primary.withValues(alpha: 0.15)
-                    : Colors.grey.shade100,
-                borderRadius: BorderRadius.circular(10),
+                color: iconBgColor,
+                borderRadius: BorderRadius.circular(12),
               ),
               child: Icon(
-                service.icon,
+                isBlocked ? Icons.block_rounded : service.icon,
                 size: 20,
-                color: isSelected ? AppColors.primary : const Color(0xFF9CA3AF),
+                color: iconColor,
               ),
             ),
             const SizedBox(width: 12),
@@ -140,19 +174,55 @@ class _ServiceCard extends StatelessWidget {
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  Text(
-                    service.label,
-                    style: const TextStyle(
-                      color: Color(0xFF111827),
-                      fontSize: 13,
-                      fontWeight: FontWeight.w500,
-                    ),
+                  Wrap(
+                    spacing: 6,
+                    runSpacing: 4,
+                    crossAxisAlignment: WrapCrossAlignment.center,
+                    children: [
+                      Text(
+                        service.label,
+                        style: TextStyle(
+                          color: isBlocked
+                              ? const Color(0xFF7F1D1D)
+                              : const Color(0xFF111827),
+                          fontSize: 13,
+                          fontWeight: FontWeight.w500,
+                        ),
+                      ),
+                      if (isBlocked)
+                        Container(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 7,
+                            vertical: 2,
+                          ),
+                          decoration: BoxDecoration(
+                            color: const Color(0xFFFEE2E2),
+                            borderRadius: BorderRadius.circular(999),
+                            border: Border.all(
+                              color: const Color(0xFFFCA5A5),
+                              width: 0.6,
+                            ),
+                          ),
+                          child: Text(
+                            blockedBadge!,
+                            style: const TextStyle(
+                              color: Color(0xFFB91C1C),
+                              fontSize: 10,
+                              fontWeight: FontWeight.w600,
+                            ),
+                          ),
+                        ),
+                    ],
                   ),
                   const SizedBox(height: 2),
                   Text(
-                    service.description,
-                    style: const TextStyle(
-                      color: Color(0xFF6B7280),
+                    isBlocked
+                        ? 'Blocked — active booking already exists'
+                        : service.description,
+                    style: TextStyle(
+                      color: isBlocked
+                          ? const Color(0xFF991B1B)
+                          : const Color(0xFF6B7280),
                       fontSize: 11,
                     ),
                   ),
@@ -160,30 +230,39 @@ class _ServiceCard extends StatelessWidget {
               ),
             ),
             const SizedBox(width: 10),
-            // Right radio button (20px)
-            Container(
-              width: 20,
-              height: 20,
-              decoration: BoxDecoration(
-                shape: BoxShape.circle,
-                border: Border.all(
-                  color: isSelected ? AppColors.primary : const Color(0xFFD1D5DB),
-                  width: isSelected ? 2 : 1.5,
+            // Right indicator
+            if (isBlocked)
+              const Icon(
+                Icons.lock_outline_rounded,
+                size: 19,
+                color: Color(0xFFDC2626),
+              )
+            else
+              Container(
+                width: 20,
+                height: 20,
+                decoration: BoxDecoration(
+                  shape: BoxShape.circle,
+                  border: Border.all(
+                    color: isSelected
+                        ? AppColors.primary
+                        : const Color(0xFFD1D5DB),
+                    width: isSelected ? 2 : 1.5,
+                  ),
                 ),
-              ),
-              child: isSelected
-                  ? Center(
-                      child: Container(
-                        width: 10,
-                        height: 10,
-                        decoration: const BoxDecoration(
-                          shape: BoxShape.circle,
-                          color: AppColors.primary,
+                child: isSelected
+                    ? Center(
+                        child: Container(
+                          width: 10,
+                          height: 10,
+                          decoration: const BoxDecoration(
+                            shape: BoxShape.circle,
+                            color: AppColors.primary,
+                          ),
                         ),
-                      ),
-                    )
-                  : null,
-            ),
+                      )
+                    : null,
+              ),
           ],
         ),
       ),

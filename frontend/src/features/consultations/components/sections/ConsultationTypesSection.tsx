@@ -20,7 +20,7 @@ export default function ConsultationTypesSection({
 }: ConsultationTypesSectionProps) {
   return (
     <div className="fm-section">
-      <h3 className="fm-section-title">V. Type of Consultation / Purpose of Visit</h3>
+      <h3 className="fm-section-title">III. Type of Consultation / Purpose of Visit</h3>
 
       <div className="fm-grid">
         <FormField

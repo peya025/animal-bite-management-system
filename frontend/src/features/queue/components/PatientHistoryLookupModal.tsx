@@ -1,4 +1,4 @@
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useCallback, useRef } from 'react';
 import {
   Box,
   CircularProgress,
@@ -65,18 +65,74 @@ interface TreatmentDetail {
   created_at?: string;
 }
 
+const PAGE_SIZE = 10;
+
 export function PatientHistoryLookupModal({ open, onClose }: PatientHistoryLookupModalProps) {
   const [search, setSearch] = useState('');
   const [loading, setLoading] = useState(false);
+  const [loadingMore, setLoadingMore] = useState(false);
   const [results, setResults] = useState<PatientResult[]>([]);
+  const [page, setPage] = useState(1);
+  const [hasMore, setHasMore] = useState(false);
+  const [totalCount, setTotalCount] = useState(0);
   const [selectedPatient, setSelectedPatient] = useState<PatientResult | null>(null);
   const [loadingDetails, setLoadingDetails] = useState(false);
   const [treatments, setTreatments] = useState<TreatmentDetail[]>([]);
+  const requestSeqRef = useRef(0);
+
+  const fetchPatients = useCallback(async (searchTerm: string, targetPage: number, append: boolean) => {
+    const seq = ++requestSeqRef.current;
+    if (append) {
+      setLoadingMore(true);
+    } else {
+      setLoading(true);
+    }
+
+    try {
+      const params: Record<string, string | number> = {
+        tab: 'all',
+        per_page: PAGE_SIZE,
+        page: targetPage,
+        sort: 'first_name',
+      };
+      if (searchTerm.trim()) {
+        params.search = searchTerm.trim();
+      }
+      const res = await api.get('/doctor/patients', { params });
+      if (seq !== requestSeqRef.current) return;
+
+      const items: PatientResult[] = res.data?.data || [];
+      const currentPage = Number(res.data?.current_page || targetPage);
+      const lastPage = Number(res.data?.last_page || 1);
+      const total = Number(res.data?.total ?? items.length);
+
+      setResults((prev) => {
+        if (!append) return items;
+        const existingIds = new Set(prev.map((p) => p.patient_id));
+        return [...prev, ...items.filter((p) => !existingIds.has(p.patient_id))];
+      });
+      setPage(currentPage);
+      setHasMore(currentPage < lastPage);
+      setTotalCount(total);
+    } catch (err) {
+      if (seq !== requestSeqRef.current) return;
+      console.error('Failed to lookup patient history:', err);
+    } finally {
+      if (seq === requestSeqRef.current) {
+        setLoading(false);
+        setLoadingMore(false);
+      }
+    }
+  }, []);
 
   useEffect(() => {
     if (!open) {
+      requestSeqRef.current += 1;
       setSearch('');
       setResults([]);
+      setPage(1);
+      setHasMore(false);
+      setTotalCount(0);
       setSelectedPatient(null);
       setTreatments([]);
       return;
@@ -85,27 +141,22 @@ export function PatientHistoryLookupModal({ open, onClose }: PatientHistoryLooku
 
   useEffect(() => {
     if (!open) return;
-    if (!search.trim()) {
-      setResults([]);
-      return;
-    }
 
-    const timer = setTimeout(async () => {
-      setLoading(true);
-      try {
-        const res = await api.get('/doctor/patients', {
-          params: { tab: 'all', search: search.trim(), per_page: 20 },
-        });
-        setResults(res.data?.data || []);
-      } catch (err) {
-        console.error('Failed to lookup patient history:', err);
-      } finally {
-        setLoading(false);
-      }
-    }, 300);
+    const delay = search.trim() ? 250 : 0;
+    const timer = setTimeout(() => {
+      fetchPatients(search, 1, false);
+    }, delay);
 
     return () => clearTimeout(timer);
-  }, [search, open]);
+  }, [search, open, fetchPatients]);
+
+  const handleListScroll = (e: React.UIEvent<HTMLDivElement>) => {
+    if (selectedPatient || loading || loadingMore || !hasMore) return;
+    const el = e.currentTarget;
+    if (el.scrollHeight - el.scrollTop - el.clientHeight < 80) {
+      fetchPatients(search, page + 1, true);
+    }
+  };
 
   const handleSelectPatient = async (patient: PatientResult) => {
     setSelectedPatient(patient);
@@ -202,35 +253,40 @@ export function PatientHistoryLookupModal({ open, onClose }: PatientHistoryLooku
       </Box>
 
       {/* Content Area */}
-      <DialogContent sx={{ p: 2.5, flex: 1, overflowY: 'auto' }}>
+      <DialogContent
+        onScroll={handleListScroll}
+        sx={{ p: 2.5, flex: 1, overflowY: 'auto', minHeight: 340, maxHeight: '60vh' }}
+      >
         {!selectedPatient ? (
-          // List of Search Results
+          // Alphabetical Patient List (10 per scroll)
           <Box>
-            {!search.trim() ? (
-              <Box sx={{ textAlign: 'center', py: 6, color: 'var(--text-secondary)' }}>
-                <HugeiconsIcon icon={User02Icon} size={36} strokeWidth={1.5} />
-                <Typography sx={{ mt: 1, fontSize: 13, fontWeight: 500 }}>
-                  Enter a patient name above to view historical consultations
-                </Typography>
-              </Box>
-            ) : loading ? (
+            {loading ? (
               <Box sx={{ textAlign: 'center', py: 6 }}>
                 <CircularProgress size={28} />
                 <Typography sx={{ mt: 1, fontSize: 12.5, color: 'var(--text-secondary)' }}>
-                  Searching patients…
+                  {search.trim() ? 'Searching patients…' : 'Loading patients…'}
                 </Typography>
               </Box>
             ) : results.length === 0 ? (
               <Box sx={{ textAlign: 'center', py: 6, color: 'var(--text-secondary)' }}>
-                <Typography sx={{ fontSize: 13, fontWeight: 500 }}>
-                  No matching patients found
+                <HugeiconsIcon icon={User02Icon} size={36} strokeWidth={1.5} />
+                <Typography sx={{ mt: 1, fontSize: 13, fontWeight: 500 }}>
+                  {search.trim() ? 'No matching patients found' : 'No patients recorded yet'}
                 </Typography>
-                <Typography sx={{ fontSize: 12, mt: 0.5 }}>
-                  Try another name or verify the spelling
-                </Typography>
+                {search.trim() && (
+                  <Typography sx={{ fontSize: 12, mt: 0.5 }}>
+                    Try another name or verify the spelling
+                  </Typography>
+                )}
               </Box>
             ) : (
-              <Stack spacing={1}>
+              <>
+                <Box sx={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', mb: 1.25 }}>
+                  <Typography sx={{ fontSize: 12, fontWeight: 600, color: 'var(--text-secondary)' }}>
+                    Showing {results.length} of {totalCount} patients (A–Z)
+                  </Typography>
+                </Box>
+                <Stack spacing={1}>
                 {results.map((p) => {
                   const fullName = `${p.first_name} ${p.middle_name || ''} ${p.last_name}`.trim();
                   const rec = p.latest_consultation_record;
@@ -280,14 +336,32 @@ export function PatientHistoryLookupModal({ open, onClose }: PatientHistoryLooku
                           </Typography>
                         )}
                         <Box sx={{ display: 'flex', alignItems: 'center', justifyContent: 'flex-end', gap: 0.5, mt: 0.5, color: '#10b981', fontSize: 11.5, fontWeight: 600 }}>
-                          <span>Record</span>
+                          <span>View History</span>
                           <HugeiconsIcon icon={EyeIcon} size={13} strokeWidth={2.2} />
                         </Box>
                       </Box>
                     </Paper>
                   );
                 })}
-              </Stack>
+                </Stack>
+
+                {loadingMore && (
+                  <Box sx={{ display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 1, py: 2 }}>
+                    <CircularProgress size={18} sx={{ color: '#10b981' }} />
+                    <Typography sx={{ fontSize: 12, color: 'var(--text-secondary)' }}>
+                      Loading next 10 patients…
+                    </Typography>
+                  </Box>
+                )}
+
+                {!loadingMore && hasMore && (
+                  <Box sx={{ textAlign: 'center', pt: 1.5 }}>
+                    <Typography sx={{ fontSize: 11.5, color: 'var(--text-secondary)' }}>
+                      Scroll down to load more patients
+                    </Typography>
+                  </Box>
+                )}
+              </>
             )}
           </Box>
         ) : (

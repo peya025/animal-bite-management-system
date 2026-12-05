@@ -1,0 +1,492 @@
+import React from 'react';
+import SignatureImage from '../../../shared/components/SignatureImage';
+import { formatDate } from '../utils/printHelpers';
+import { deriveTreatmentCard, getStaffName, isRecordGiven } from '../utils/treatmentCardData';
+import type { PrintableFormRecord, PrintableTreatmentRecord } from './PrintableForm';
+
+export interface PrintablePatientCopyCardProps {
+  record?: PrintableFormRecord | null;
+  mode?: 'filled' | 'blank';
+}
+
+const clean = (val?: string | number | null): string => {
+  if (val === undefined || val === null) return '';
+  const s = String(val).trim();
+  if (!s || s === '—' || s.toLowerCase() === 'null' || s.toLowerCase() === 'undefined') return '';
+  return s;
+};
+
+export default function PrintablePatientCopyCard({
+  record,
+  mode = 'filled',
+}: PrintablePatientCopyCardProps) {
+  const isBlank = mode === 'blank';
+  const derived = deriveTreatmentCard(record);
+
+  const clinic = record?.clinic;
+  const patient = record?.patient;
+  const bite = record?.bite;
+
+  const clinicName = (clinic?.name || 'TAGOLOAN ANIMAL BITE CENTER').trim().toUpperCase();
+  const clinicLocation = [clinic?.municipality || 'TAGOLOAN', clinic?.province || 'MISAMIS ORIENTAL']
+    .filter(Boolean)
+    .join(' ')
+    .toUpperCase();
+
+  // Registration & Patient Info
+  const registrationNo = clean(derived.registryNoVal) || clean(patient?.patient_number);
+  const dateRegistered = clean(
+    patient?.registration_date ? formatDate(patient.registration_date) : derived.dateVal,
+  );
+  const patientName = clean(derived.patientName);
+  const age = clean(derived.age);
+  const address = clean(derived.address);
+  const sexRaw = (patient?.gender || '').toLowerCase();
+  const isMale = !isBlank && (sexRaw === 'male' || sexRaw === 'm');
+  const isFemale = !isBlank && (sexRaw === 'female' || sexRaw === 'f');
+  const contactNumber = clean(patient?.contact_number);
+
+  // History of Exposure
+  const exposureDate = clean(derived.exposureDate);
+  const placeOfExposure = clean(derived.placeOfExposure);
+
+  const rawMode = (record?.modeOfExposure || bite?.mode_of_exposure || '').toLowerCase();
+  const isNoneBite =
+    !isBlank &&
+    (rawMode.includes('non_bite') ||
+      rawMode.includes('non-bite') ||
+      rawMode.includes('licking') ||
+      rawMode.includes('nibbling') ||
+      rawMode.includes('ingestion') ||
+      rawMode.includes('handling'));
+  const isBiteType = !isBlank && !isNoneBite && (rawMode.length > 0 || Boolean(bite?.bite_date));
+
+  const biteSite =
+    clean(derived.chosenParts.join(', ')) ||
+    clean((record?.bodyPartExposed || bite?.body_part_exposed || '').replace(/_/g, ' '));
+
+  const rawCat = String(
+    record?.exposureCategory ||
+      (record?.latest_consultation as any)?.exposure_category ||
+      bite?.exposure_category ||
+      '',
+  )
+    .replace(/^category\s*/i, '')
+    .trim()
+    .toUpperCase();
+  const isCat1 = !isBlank && (rawCat === 'I' || rawCat === '1');
+  const isCat2 = !isBlank && (rawCat === 'II' || rawCat === '2');
+  const isCat3 = !isBlank && (rawCat === 'III' || rawCat === '3');
+
+  const siteWashed = bite?.site_washed;
+  const washedYes = !isBlank && siteWashed === true;
+  const washedNo = !isBlank && siteWashed === false;
+
+  const rigDateGiven = !isBlank && derived.rigGiven && derived.rigRec?.treatment_date
+    ? clean(formatDate(derived.rigRec.treatment_date))
+    : '';
+  const rigAtLocation = !isBlank && derived.rigGiven
+    ? clean(derived.rigRec?.external_facility_name || derived.rigRec?.injection_site || clinic?.name || '')
+    : '';
+
+  // Dose records for Day 0, Day 3, Day 7, Day 28
+  const primaryDoses: { label: string; rec?: PrintableTreatmentRecord; sched?: string }[] = [
+    { label: 'Day 0', rec: derived.d0Rec },
+    { label: 'Day 3', rec: derived.d3Rec, sched: derived.apt3?.appointment_date },
+    { label: 'Day 7', rec: derived.d7Rec, sched: derived.apt7?.appointment_date },
+    { label: 'Day 28', rec: derived.d28Rec, sched: derived.apt28?.appointment_date },
+  ];
+
+  const firstGivenDose =
+    primaryDoses.find((d) => isRecordGiven(d.rec))?.rec ||
+    derived.d0Rec ||
+    derived.d3Rec ||
+    derived.d7Rec ||
+    derived.d28Rec;
+
+  // Route
+  const routeVal = (firstGivenDose?.route || '').trim().toUpperCase();
+  const isID = !isBlank && routeVal === 'ID';
+  const isIM = !isBlank && routeVal === 'IM';
+
+  // Vaccine Brand & Generic
+  const brandRaw = clean(
+    firstGivenDose?.vaccine_brand ||
+      record?.latest_consultation?.prescribed_vaccine_type ||
+      '',
+  );
+  const brandLower = brandRaw.toLowerCase();
+  const isVerorab = !isBlank && brandLower.includes('verorab');
+  const isSpeeda = !isBlank && brandLower.includes('speeda');
+  const isVaxirab = !isBlank && brandLower.includes('vaxirab');
+  const otherBrandNote =
+    !isBlank && brandRaw && !isVerorab && !isSpeeda && !isVaxirab ? brandRaw : '';
+
+  const genericRaw = clean(firstGivenDose?.vaccine_generic || '');
+  const genericLower = genericRaw.toLowerCase();
+  const isPvrv = !isBlank && (genericLower.includes('pvrv') || isVerorab || isSpeeda);
+  const isPcec = !isBlank && (genericLower.includes('pcec') || isVaxirab);
+
+  const batchLotNo = !isBlank ? clean(firstGivenDose?.batch_no || firstGivenDose?.batch_number) : '';
+  const expirationDate =
+    !isBlank && firstGivenDose?.expiration_date
+      ? clean(formatDate(firstGivenDose.expiration_date))
+      : '';
+
+  // Outcome of vaccination
+  const givenCount = primaryDoses.filter((d) => isRecordGiven(d.rec)).length;
+  const requiredDoses = derived.hasD28 ? 4 : 3;
+  const isComplete = !isBlank && givenCount >= requiredDoses;
+  const isIncomplete = !isBlank && givenCount > 0 && givenCount < requiredDoses;
+
+  // TT Status, Medication Given, Remarks
+  const ttStatusVal = !isBlank
+    ? clean(
+        firstGivenDose?.tt_status ||
+          (derived.ttGiven
+            ? `Given${derived.ttRec?.treatment_date ? ` (${formatDate(derived.ttRec.treatment_date)})` : ''}`
+            : ''),
+      )
+    : '';
+
+  const medGivenList = !isBlank
+    ? Array.from(
+        new Set(
+          [
+            derived.rigGiven ? (derived.rigRec?.medication_given || 'ERIG') : '',
+            derived.ttGiven ? (derived.ttRec?.medication_given || 'TT') : '',
+            derived.atsGiven ? (derived.atsRec?.medication_given || 'ATS') : '',
+            clean(record?.latest_consultation?.medication_treatment),
+          ].filter(Boolean),
+        ),
+      ).join(', ')
+    : '';
+
+  const generalRemarks = !isBlank
+    ? clean(
+        record?.latest_consultation?.remarks ||
+          firstGivenDose?.remarks ||
+          '',
+      )
+    : '';
+
+  const chk = (checked: boolean) => (checked ? '(X)' : '( )');
+
+  const lineStyle: React.CSSProperties = {
+    borderBottom: '1px solid #000',
+    display: 'inline-block',
+    padding: '0 4px',
+    fontWeight: 600,
+    minHeight: '14px',
+    minWidth: '30px',
+    lineHeight: 1.2,
+    overflowWrap: 'anywhere',
+    wordBreak: 'break-word',
+  };
+
+  const renderDoseSignature = (rec?: PrintableTreatmentRecord) => {
+    if (isBlank || !isRecordGiven(rec)) return null;
+    if (rec?.treatment_id) {
+      return (
+        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', maxHeight: '18px', overflow: 'hidden' }}>
+          <SignatureImage
+            endpoint={`/vaccination-records/${rec.treatment_id}/signature`}
+            style={{ maxHeight: '18px', maxWidth: '72px', objectFit: 'contain' }}
+            silentFallback={true}
+          />
+        </div>
+      );
+    }
+    return <span style={{ fontSize: '8pt' }}>{getStaffName(rec)}</span>;
+  };
+
+  return (
+    <div
+      id="tagoloan-patient-copy-form"
+      className="printable-form-container"
+      style={{
+        width: '100%',
+        margin: '0 auto',
+        padding: '6px 10px',
+        backgroundColor: '#ffffff',
+        color: '#000000',
+        fontFamily: "'Arial', 'Helvetica', sans-serif",
+        fontSize: '8.8pt',
+        lineHeight: 1.32,
+        boxSizing: 'border-box',
+        WebkitPrintColorAdjust: 'exact',
+        printColorAdjust: 'exact',
+      }}
+    >
+      <style>{`
+        #tagoloan-patient-copy-form,
+        #tagoloan-patient-copy-form * {
+          box-sizing: border-box;
+        }
+        #tagoloan-patient-copy-form {
+          color: #000000 !important;
+          font-family: Arial, Helvetica, sans-serif !important;
+        }
+        #tagoloan-patient-copy-form table {
+          width: 100%;
+          border-collapse: collapse;
+          table-layout: fixed;
+        }
+        #tagoloan-patient-copy-form thead {
+          display: table-header-group;
+        }
+        #tagoloan-patient-copy-form th,
+        #tagoloan-patient-copy-form td {
+          overflow-wrap: anywhere;
+          word-break: break-word;
+        }
+        #tagoloan-patient-copy-form .pc-section-title,
+        #tagoloan-patient-copy-form .abtc-print-header {
+          break-after: avoid;
+          page-break-after: avoid;
+        }
+        #tagoloan-patient-copy-form .abtc-print-section,
+        #tagoloan-patient-copy-form .abtc-print-row,
+        #tagoloan-patient-copy-form tr {
+          break-inside: avoid;
+          page-break-inside: avoid;
+        }
+        @media print {
+          #tagoloan-patient-copy-form,
+          #tagoloan-patient-copy-form * {
+            -webkit-print-color-adjust: exact !important;
+            print-color-adjust: exact !important;
+          }
+          #tagoloan-patient-copy-form {
+            width: 100% !important;
+            max-width: 100% !important;
+            margin: 0 !important;
+            padding: 0 !important;
+            font-size: 8.8pt !important;
+            line-height: 1.32 !important;
+          }
+        }
+      `}</style>
+
+      {/* Top Bordered Clinic Header Box matching Photo 2 */}
+      <div
+        style={{
+          border: '1.5px solid #000000',
+          padding: '6px 10px',
+          textAlign: 'center',
+          marginBottom: '8px',
+        }}
+      >
+        <div
+          style={{
+            fontSize: '11.5pt',
+            fontWeight: 800,
+            letterSpacing: '0.4px',
+            textTransform: 'uppercase',
+            lineHeight: 1.2,
+          }}
+        >
+          {clinicName}
+        </div>
+        <div
+          style={{
+            fontSize: '9.5pt',
+            fontWeight: 700,
+            fontStyle: 'italic',
+            textTransform: 'uppercase',
+            marginTop: '1px',
+          }}
+        >
+          {clinicLocation}
+        </div>
+      </div>
+
+      {/* Document Title */}
+      <div
+        style={{
+          textAlign: 'center',
+          fontSize: '11pt',
+          fontWeight: 800,
+          fontStyle: 'italic',
+          textTransform: 'uppercase',
+          letterSpacing: '0.4px',
+          marginBottom: '8px',
+        }}
+      >
+        TREATMENT RECORD
+      </div>
+
+      {/* Patient Registration & Demographics */}
+      <div className="abtc-print-section">
+        <div className="abtc-print-row" style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'baseline', gap: '2px 4px', marginBottom: '3px' }}>
+          <span style={{ whiteSpace: 'nowrap' }}>Registration No.</span>
+          <span style={{ ...lineStyle, flex: '1 1 110px' }}>{!isBlank ? registrationNo : '\u00A0'}</span>
+          <span style={{ whiteSpace: 'nowrap', marginLeft: '4px' }}>Date Registered</span>
+          <span style={{ ...lineStyle, flex: '1 1 110px' }}>{!isBlank ? dateRegistered : '\u00A0'}</span>
+        </div>
+
+        <div className="abtc-print-row" style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'baseline', gap: '2px 4px', marginBottom: '3px' }}>
+          <span style={{ whiteSpace: 'nowrap' }}>Name:</span>
+          <span style={{ ...lineStyle, flex: '1 1 180px' }}>{!isBlank ? patientName : '\u00A0'}</span>
+          <span style={{ whiteSpace: 'nowrap', marginLeft: '4px' }}>Age:</span>
+          <span style={{ ...lineStyle, width: '36px', textAlign: 'center', flexShrink: 0 }}>{!isBlank ? age : '\u00A0'}</span>
+        </div>
+
+        <div className="abtc-print-row" style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'baseline', gap: '2px 4px', marginBottom: '3px' }}>
+          <span style={{ whiteSpace: 'nowrap' }}>Address:</span>
+          <span style={{ ...lineStyle, flex: '1 1 180px' }}>{!isBlank ? address : '\u00A0'}</span>
+          <span style={{ whiteSpace: 'nowrap', marginLeft: '4px', flexShrink: 0 }}>
+            Sex: {chk(isMale)} M {chk(isFemale)} F
+          </span>
+        </div>
+
+        <div className="abtc-print-row" style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'baseline', gap: '2px 4px', marginBottom: '8px' }}>
+          <span style={{ whiteSpace: 'nowrap' }}>Contact Number:</span>
+          <span style={{ ...lineStyle, flex: '1 1 160px', maxWidth: '60%' }}>{!isBlank ? contactNumber : '\u00A0'}</span>
+        </div>
+      </div>
+
+      {/* HISTORY OF EXPOSURE */}
+      <div className="abtc-print-section">
+        <div className="pc-section-title" style={{ fontWeight: 700, fontSize: '9.5pt', textTransform: 'uppercase', marginBottom: '3px' }}>
+          HISTORY OF EXPOSURE
+        </div>
+
+        <div className="abtc-print-row" style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'baseline', gap: '2px 4px', marginBottom: '3px' }}>
+          <span style={{ whiteSpace: 'nowrap' }}>Date:</span>
+          <span style={{ ...lineStyle, flex: '0 1 32%' }}>{!isBlank ? exposureDate : '\u00A0'}</span>
+          <span style={{ whiteSpace: 'nowrap', marginLeft: '4px' }}>Place:</span>
+          <span style={{ ...lineStyle, flex: '1 1 140px' }}>{!isBlank ? placeOfExposure : '\u00A0'}</span>
+        </div>
+
+        <div className="abtc-print-row" style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'baseline', gap: '2px 4px', marginBottom: '3px' }}>
+          <span style={{ whiteSpace: 'nowrap' }}>
+            Type: {chk(isBiteType)} Bite {chk(isNoneBite)} None &nbsp;Bite Site:
+          </span>
+          <span style={{ ...lineStyle, flex: '1 1 120px' }}>{!isBlank ? biteSite : '\u00A0'}</span>
+        </div>
+
+        <div className="abtc-print-row" style={{ marginBottom: '3px' }}>
+          Source of Exposure: &nbsp;{chk(isCat1)} 1 &nbsp;{chk(isCat2)} 2 &nbsp;{chk(isCat3)} 3
+        </div>
+
+        <div className="abtc-print-row" style={{ marginBottom: '3px' }}>
+          Washing of Site: &nbsp;{chk(washedYes)} Yes &nbsp;{chk(washedNo)} No
+        </div>
+
+        <div className="abtc-print-row" style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'baseline', gap: '2px 4px', marginBottom: '8px' }}>
+          <span style={{ whiteSpace: 'nowrap' }}>RIG date given:</span>
+          <span style={{ ...lineStyle, flex: '0 1 30%', textAlign: 'center' }}>{rigDateGiven || '\u00A0'}</span>
+          <span style={{ whiteSpace: 'nowrap' }}>at</span>
+          <span style={{ ...lineStyle, flex: '1 1 120px' }}>{rigAtLocation || '\u00A0'}</span>
+        </div>
+      </div>
+
+      {/* POST EXPOSURE IMMUNIZATION */}
+      <div className="pc-section-title" style={{ fontWeight: 700, fontSize: '9.5pt', textTransform: 'uppercase', marginBottom: '4px' }}>
+        POST EXPOSURE IMMUNIZATION
+      </div>
+
+      <table
+        style={{
+          width: '100%',
+          borderCollapse: 'collapse',
+          border: '1.5px solid #000000',
+          marginBottom: '8px',
+          fontSize: '8.5pt',
+          tableLayout: 'fixed',
+        }}
+      >
+        <thead>
+          <tr>
+            <th style={{ border: '1px solid #000', padding: '3px 4px', width: '18%', textAlign: 'center', fontWeight: 700, whiteSpace: 'nowrap' }}>
+              DOSE
+            </th>
+            <th style={{ border: '1px solid #000', padding: '3px 4px', width: '24%', textAlign: 'center', fontWeight: 700 }}>
+              SIGNATURE
+            </th>
+            <th style={{ border: '1px solid #000', padding: '3px 4px', width: '28%', textAlign: 'center', fontWeight: 700 }}>
+              COST RECOVERY
+            </th>
+            <th style={{ border: '1px solid #000', padding: '3px 4px', width: '30%', textAlign: 'center', fontWeight: 700 }}>
+              REMARKS
+            </th>
+          </tr>
+        </thead>
+        <tbody>
+          {primaryDoses.map(({ label, rec, sched }) => {
+            const given = isRecordGiven(rec);
+            const costText = !isBlank && given && rec?.cost_recovery ? String(rec.cost_recovery) : '';
+            const remarkText = !isBlank
+              ? given
+                ? [rec?.treatment_date ? formatDate(rec.treatment_date) : '', clean(rec?.remarks)]
+                    .filter(Boolean)
+                    .join(' — ')
+                : sched
+                ? `Sched: ${formatDate(sched)}`
+                : ''
+              : '';
+            return (
+              <tr key={label} style={{ height: '20px' }}>
+                <td style={{ border: '1px solid #000', padding: '2px 4px', fontWeight: 700, textAlign: 'center', whiteSpace: 'nowrap' }}>
+                  {label}
+                </td>
+                <td style={{ border: '1px solid #000', padding: '2px 4px', textAlign: 'center' }}>
+                  {renderDoseSignature(rec)}
+                </td>
+                <td style={{ border: '1px solid #000', padding: '2px 4px', textAlign: 'center' }}>
+                  {costText}
+                </td>
+                <td style={{ border: '1px solid #000', padding: '2px 4px', fontSize: '8pt' }}>
+                  {remarkText}
+                </td>
+              </tr>
+            );
+          })}
+        </tbody>
+      </table>
+
+      {/* Vaccine & Outcome Details */}
+      <div className="abtc-print-section">
+        <div className="abtc-print-row" style={{ marginBottom: '3px' }}>
+          Route : &nbsp;{chk(isID)} ID &nbsp;{chk(isIM)} IM
+        </div>
+
+        <div className="abtc-print-row" style={{ marginBottom: '2px' }}>
+          Vaccine: Brand Name: &nbsp;{chk(isVerorab)} Verorab &nbsp;{chk(isSpeeda)} Speeda &nbsp;{chk(isVaxirab)} Vaxirab
+          {otherBrandNote ? <span style={{ marginLeft: '4px', fontWeight: 600 }}>({otherBrandNote})</span> : null}
+        </div>
+
+        <div className="abtc-print-row" style={{ marginBottom: '4px', paddingLeft: '44px' }}>
+          Generic Name &nbsp;{chk(isPvrv)} PVRV &nbsp;{chk(isPcec)} PCEC
+        </div>
+
+        <div className="abtc-print-row" style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'baseline', gap: '2px 4px', marginBottom: '3px' }}>
+          <span style={{ whiteSpace: 'nowrap' }}>Batch/ Lot No.</span>
+          <span style={{ ...lineStyle, flex: '1 1 110px' }}>{batchLotNo || '\u00A0'}</span>
+          <span style={{ whiteSpace: 'nowrap', marginLeft: '4px' }}>Expiration Date:</span>
+          <span style={{ ...lineStyle, flex: '1 1 110px' }}>{expirationDate || '\u00A0'}</span>
+        </div>
+
+        <div className="abtc-print-row" style={{ marginBottom: '3px' }}>
+          Outcome of vaccination: &nbsp;{chk(isComplete)} Complete &nbsp;{chk(isIncomplete)} Incomplete
+        </div>
+
+        <div className="abtc-print-row" style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'baseline', gap: '2px 4px', marginBottom: '3px' }}>
+          <span style={{ whiteSpace: 'nowrap' }}>TT Vaccination Status:</span>
+          <span style={{ ...lineStyle, flex: '1 1 140px' }}>{ttStatusVal || '\u00A0'}</span>
+        </div>
+
+        <div className="abtc-print-row" style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'baseline', gap: '2px 4px', marginBottom: '3px' }}>
+          <span style={{ whiteSpace: 'nowrap' }}>Medication Given:</span>
+          <span style={{ ...lineStyle, flex: '1 1 140px' }}>{medGivenList || '\u00A0'}</span>
+        </div>
+
+        <div className="abtc-print-row" style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'baseline', gap: '2px 4px', marginBottom: '2px' }}>
+          <span style={{ whiteSpace: 'nowrap' }}>Remarks:</span>
+          <span style={{ ...lineStyle, flex: '1 1 140px' }}>{generalRemarks || '\u00A0'}</span>
+        </div>
+      </div>
+    </div>
+  );
+}

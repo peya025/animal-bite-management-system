@@ -1,11 +1,17 @@
+import { getGlobalPrintLogos } from '../../../components/print/printHeaderHelper';
+import { printWhenReady } from '../../../components/print/printReady';
+import { escapeHtml, sanitizeReportHtml } from '../../../shared/utils/sanitizeHtml';
 import { useState, useEffect } from 'react';
+import { useNavigate } from 'react-router-dom';
+import { ROUTES } from '../../../shared/config/routes';
 import { useTheme } from '@mui/material/styles';
+import { Typography } from '@mui/material';
 import api from '../../../services/api';
-import tagoloanLogo from '../../../assets/Flag_of_Tagoloan,_Misamis_Oriental.png';
-import rhuLogo from '../../../assets/rhu-logo.png';
 import { useAuth } from '../../../contexts/AuthContext';
 import RegistrationReportsPage from './RegistrationReportsPage';
 import DohReportsSection from '../components/DohReportsSection';
+import AdminReportsPage from './AdminReportsPage';
+import TreatmentNurseReportsPage from './TreatmentNurseReportsPage';
 
 // ─── Types ────────────────────────────────────────────────────
 interface ReportStats {
@@ -273,6 +279,7 @@ function StatBox({
 }) {
   const theme = useTheme();
   const isDark = theme.palette.mode === 'dark';
+  const [hovered, setHovered] = useState(false);
 
   // Icon map by label keyword
   const iconPath: Record<string, string> = {
@@ -303,12 +310,12 @@ function StatBox({
     return (
       <div
         onClick={onClick}
+        onMouseEnter={() => setHovered(true)}
+        onMouseLeave={() => setHovered(false)}
         title={onClick ? `Click to inspect & print records for ${label}` : undefined}
         style={{
-          background: active
-            ? 'radial-gradient(ellipse at 50% 0%, #1e3a29 0%, #13281c 55%, #0d1a13 100%)'
-            : 'radial-gradient(ellipse at 50% 0%, #1a2e20 0%, #111c15 55%, #090f0b 100%)',
-          border: active ? '2px solid #10b981' : '1.5px solid rgba(16,185,129,0.35)',
+          background: '#111827',
+          border: active ? '2px solid #10b981' : '1px solid rgba(16, 185, 129, 0.25)',
           borderRadius: 20,
           padding: '18px 16px 16px',
           display: 'flex',
@@ -318,12 +325,14 @@ function StatBox({
           gap: 12,
           minHeight: 130,
           cursor: onClick ? 'pointer' : 'default',
-          transition: 'all 0.3s cubic-bezier(0.4,0,0.2,1)',
+          transition: 'box-shadow 0.25s ease',
           userSelect: 'none',
           position: 'relative',
           boxShadow: active
-            ? '0 0 0 3px rgba(16,185,129,0.25), 0 10px 30px -5px rgba(0,0,0,0.7), 0 0 30px -4px rgba(16,185,129,0.4)'
-            : '0 10px 30px -5px rgba(0,0,0,0.6), 0 0 25px -4px rgba(16,185,129,0.18), inset 0 1px 0 rgba(255,255,255,0.06)',
+            ? '0 0 0 3px rgba(16,185,129,0.25), 0 2px 8px rgba(0,0,0,0.3)'
+            : hovered
+            ? '0 8px 24px rgba(16, 185, 129, 0.35), 0 0 16px rgba(16, 185, 129, 0.25)'
+            : '0 2px 8px rgba(0, 0, 0, 0.3)',
         }}
       >
         {active && (
@@ -375,12 +384,12 @@ function StatBox({
   return (
     <div
       onClick={onClick}
+      onMouseEnter={() => setHovered(true)}
+      onMouseLeave={() => setHovered(false)}
       title={onClick ? `Click to inspect & print records for ${label}` : undefined}
       style={{
-        background: active
-          ? 'radial-gradient(ellipse at 30% 0%, #dcfce7 0%, #f0fdf4 60%, #ffffff 100%)'
-          : 'radial-gradient(ellipse at 30% 0%, #ecfdf5 0%, #f7fdfb 55%, #ffffff 100%)',
-        border: active ? '2px solid #10b981' : '1px solid rgba(16,185,129,0.28)',
+        background: '#ffffff',
+        border: active ? '2px solid #10b981' : '1px solid rgba(16, 185, 129, 0.25)',
         borderRadius: 20,
         padding: '16px 18px 14px',
         display: 'flex',
@@ -388,12 +397,14 @@ function StatBox({
         justifyContent: 'space-between',
         minHeight: 120,
         cursor: onClick ? 'pointer' : 'default',
-        transition: 'all 0.3s cubic-bezier(0.4,0,0.2,1)',
+        transition: 'box-shadow 0.25s ease',
         userSelect: 'none',
         position: 'relative',
         boxShadow: active
-          ? '0 0 0 3px rgba(16,185,129,0.15), 0 8px 24px -4px rgba(16,185,129,0.2)'
-          : '0 4px 16px -4px rgba(16,185,129,0.12), inset 0 1px 0 rgba(255,255,255,1)',
+          ? '0 0 0 3px rgba(16, 185, 129, 0.15), 0 1px 3px rgba(0, 0, 0, 0.04)'
+          : hovered
+          ? '0 8px 22px rgba(16, 185, 129, 0.28), 0 2px 8px rgba(16, 185, 129, 0.16)'
+          : '0 1px 3px rgba(0, 0, 0, 0.04)',
       }}
     >
       {/* Row 1: label + icon */}
@@ -451,11 +462,24 @@ function CatBox({
 }) {
   const theme = useTheme();
   const isDark = theme.palette.mode === 'dark';
+  const [hovered, setHovered] = useState(false);
 
   const numVal = count ?? 0;
   // color per category
   const catColor = cat.includes('III') ? '#ef4444' : cat.includes('II') ? '#f59e0b' : '#10b981';
   const catGlow  = cat.includes('III') ? 'rgba(239,68,68,0.35)'  : cat.includes('II') ? 'rgba(245,158,11,0.35)' : 'rgba(16,185,129,0.35)';
+
+  const hoverShadow = isDark
+    ? cat.includes('III')
+      ? '0 8px 24px rgba(239, 68, 68, 0.35), 0 0 16px rgba(239, 68, 68, 0.25)'
+      : cat.includes('II')
+      ? '0 8px 24px rgba(245, 158, 11, 0.35), 0 0 16px rgba(245, 158, 11, 0.25)'
+      : '0 8px 24px rgba(16, 185, 129, 0.35), 0 0 16px rgba(16, 185, 129, 0.25)'
+    : cat.includes('III')
+    ? '0 8px 22px rgba(239, 68, 68, 0.28), 0 2px 8px rgba(239, 68, 68, 0.16)'
+    : cat.includes('II')
+    ? '0 8px 22px rgba(245, 158, 11, 0.28), 0 2px 8px rgba(245, 158, 11, 0.16)'
+    : '0 8px 22px rgba(16, 185, 129, 0.28), 0 2px 8px rgba(16, 185, 129, 0.16)';
 
   if (isDark) {
     const ringSize = 68;
@@ -464,25 +488,29 @@ function CatBox({
     const dash = circ * (numVal > 0 ? 0.72 : 0.08);
 
     return (
-      <div style={{
-        background: active
-          ? 'radial-gradient(ellipse at 50% 0%, #1e3a29 0%, #13281c 55%, #0d1a13 100%)'
-          : 'radial-gradient(ellipse at 50% 0%, #1a2e20 0%, #111c15 55%, #090f0b 100%)',
-        border: active ? `2px solid ${catColor}` : `1.5px solid ${catGlow.replace('0.35','0.3')}`,
-        borderRadius: 20,
-        padding: '18px 16px 16px',
-        display: 'flex',
-        flexDirection: 'column',
-        alignItems: 'center',
-        justifyContent: 'center',
-        gap: 10,
-        minHeight: 130,
-        transition: 'all 0.3s cubic-bezier(0.4,0,0.2,1)',
-        position: 'relative',
-        boxShadow: active
-          ? `0 0 0 3px ${catGlow.replace('0.35','0.2')}, 0 10px 30px -5px rgba(0,0,0,0.7), 0 0 30px -4px ${catGlow}`
-          : `0 10px 30px -5px rgba(0,0,0,0.6), 0 0 22px -4px ${catGlow.replace('0.35','0.18')}, inset 0 1px 0 rgba(255,255,255,0.06)`,
-      }}>
+      <div
+        onMouseEnter={() => setHovered(true)}
+        onMouseLeave={() => setHovered(false)}
+        style={{
+          background: '#111827',
+          border: active ? `2px solid ${catColor}` : '1px solid rgba(16, 185, 129, 0.25)',
+          borderRadius: 20,
+          padding: '18px 16px 16px',
+          display: 'flex',
+          flexDirection: 'column',
+          alignItems: 'center',
+          justifyContent: 'center',
+          gap: 10,
+          minHeight: 130,
+          transition: 'box-shadow 0.25s ease',
+          position: 'relative',
+          boxShadow: active
+            ? `0 0 0 3px ${catGlow.replace('0.35','0.2')}, 0 2px 8px rgba(0, 0, 0, 0.3)`
+            : hovered
+            ? hoverShadow
+            : '0 2px 8px rgba(0, 0, 0, 0.3)',
+        }}
+      >
         {active && (
           <div style={{ position: 'absolute', top: 7, right: 9, fontSize: 9, fontWeight: 800, color: catColor, background: `${catGlow.replace('0.35','0.18')}`, border: `1px solid ${catGlow}`, padding: '1px 6px', borderRadius: 999 }}>
             ✓ SELECTED
@@ -523,23 +551,27 @@ function CatBox({
   const barPct = Math.min(100, Math.max(6, numVal > 0 ? Math.min(100, numVal * 12) : 6));
 
   return (
-    <div style={{
-      background: active
-        ? 'radial-gradient(ellipse at 30% 0%, #dcfce7 0%, #f0fdf4 60%, #ffffff 100%)'
-        : 'radial-gradient(ellipse at 30% 0%, #ecfdf5 0%, #f7fdfb 55%, #ffffff 100%)',
-      border: active ? `2px solid ${catColor}` : '1px solid rgba(16,185,129,0.28)',
-      borderRadius: 20,
-      padding: '16px 18px 14px',
-      display: 'flex',
-      flexDirection: 'column',
-      justifyContent: 'space-between',
-      minHeight: 120,
-      transition: 'all 0.3s cubic-bezier(0.4,0,0.2,1)',
-      position: 'relative',
-      boxShadow: active
-        ? `0 0 0 3px ${catGlow.replace('0.35','0.12')}, 0 8px 24px -4px ${catGlow.replace('0.35','0.2')}`
-        : '0 4px 16px -4px rgba(16,185,129,0.12), inset 0 1px 0 rgba(255,255,255,1)',
-    }}>
+    <div
+      onMouseEnter={() => setHovered(true)}
+      onMouseLeave={() => setHovered(false)}
+      style={{
+        background: '#ffffff',
+        border: active ? `2px solid ${catColor}` : '1px solid rgba(16, 185, 129, 0.25)',
+        borderRadius: 20,
+        padding: '16px 18px 14px',
+        display: 'flex',
+        flexDirection: 'column',
+        justifyContent: 'space-between',
+        minHeight: 120,
+        transition: 'box-shadow 0.25s ease',
+        position: 'relative',
+        boxShadow: active
+          ? `0 0 0 3px ${catGlow.replace('0.35','0.12')}, 0 1px 3px rgba(0, 0, 0, 0.04)`
+          : hovered
+          ? hoverShadow
+          : '0 1px 3px rgba(0, 0, 0, 0.04)',
+      }}
+    >
       {active && (
         <div style={{ position: 'absolute', top: 7, right: 9, fontSize: 9, fontWeight: 800, color: '#059669', background: '#d1fae5', border: '1px solid #a7f3d0', padding: '1px 6px', borderRadius: 999 }}>
           ✓ SELECTED
@@ -635,11 +667,11 @@ const buildReportBodyHtml = (
     if (card) {
       if (card.type === 'patients') {
         const rows = card.records.map((p, i) =>
-          `<tr><td style="text-align:center;border:1px solid #000;">${i+1}</td><td style="font-weight:600;border:1px solid #000;">${p.last_name}, ${p.first_name}</td><td style="text-align:center;border:1px solid #000;">${fmtDate(p.date_of_birth)}</td><td style="text-align:center;border:1px solid #000;">${p.contact_number ?? '—'}</td><td style="text-align:center;border:1px solid #000;">${fmtDate(p.created_at)}</td></tr>`
+          `<tr><td style="text-align:center;border:1px solid #000;">${i+1}</td><td style="font-weight:600;border:1px solid #000;">${escapeHtml(p.last_name)}, ${escapeHtml(p.first_name)}</td><td style="text-align:center;border:1px solid #000;">${escapeHtml(fmtDate(p.date_of_birth))}</td><td style="text-align:center;border:1px solid #000;">${escapeHtml(p.contact_number, '—')}</td><td style="text-align:center;border:1px solid #000;">${escapeHtml(fmtDate(p.created_at))}</td></tr>`
         ).join('');
         return `
-          <h3 class="sec">I. Chosen Card Audit Table — ${card.title}</h3>
-          <p class="note">Active Card Filter: ${card.title} | Total Records: ${card.records.length}</p>
+          <h3 class="sec">I. Chosen Card Audit Table — ${escapeHtml(card.title)}</h3>
+          <p class="note">Active Card Filter: ${escapeHtml(card.title)} | Total Records: ${card.records.length}</p>
           <table style="border:1px solid #000;border-collapse:collapse;width:100%;">
             <thead><tr style="background:#fff;"><th style="text-align:center;width:5%;border:1px solid #000;">#</th><th style="border:1px solid #000;">Patient Name (Last, First)</th><th style="text-align:center;border:1px solid #000;">Date of Birth</th><th style="text-align:center;border:1px solid #000;">Contact No.</th><th style="text-align:center;border:1px solid #000;">Registered On</th></tr></thead>
             <tbody>${rows || '<tr><td colspan="5" style="text-align:center;color:#000;border:1px solid #000;">No patient records found in this card filter.</td></tr>'}</tbody>
@@ -647,11 +679,11 @@ const buildReportBodyHtml = (
           </table>`;
       } else {
         const rows = card.records.map((c, i) =>
-          `<tr><td style="text-align:center;border:1px solid #000;">${i+1}</td><td style="font-weight:600;border:1px solid #000;">${c.patient_name ?? '—'}</td><td style="text-align:center;border:1px solid #000;">${c.case_number || '—'}</td><td style="text-align:center;border:1px solid #000;">${c.category || '—'}</td><td style="border:1px solid #000;">${c.animal_type ?? '—'}</td><td style="text-align:center;text-transform:capitalize;border:1px solid #000;">${c.status || '—'}</td><td style="text-align:center;border:1px solid #000;">${fmtDate(c.created_at)}</td></tr>`
+          `<tr><td style="text-align:center;border:1px solid #000;">${i+1}</td><td style="font-weight:600;border:1px solid #000;">${escapeHtml(c.patient_name, '—')}</td><td style="text-align:center;border:1px solid #000;">${escapeHtml(c.case_number || '—')}</td><td style="text-align:center;border:1px solid #000;">${escapeHtml(c.category || '—')}</td><td style="border:1px solid #000;">${escapeHtml(c.animal_type, '—')}</td><td style="text-align:center;text-transform:capitalize;border:1px solid #000;">${escapeHtml(c.status || '—')}</td><td style="text-align:center;border:1px solid #000;">${escapeHtml(fmtDate(c.created_at))}</td></tr>`
         ).join('');
         return `
-          <h3 class="sec">I. Chosen Card Audit Table — ${card.title}</h3>
-          <p class="note">Active Card Filter: ${card.title} | Total Records: ${card.records.length}</p>
+          <h3 class="sec">I. Chosen Card Audit Table — ${escapeHtml(card.title)}</h3>
+          <p class="note">Active Card Filter: ${escapeHtml(card.title)} | Total Records: ${card.records.length}</p>
           <table style="border:1px solid #000;border-collapse:collapse;width:100%;">
             <thead><tr style="background:#fff;"><th style="text-align:center;width:5%;border:1px solid #000;">#</th><th style="border:1px solid #000;">Patient Name</th><th style="text-align:center;border:1px solid #000;">Case No.</th><th style="text-align:center;border:1px solid #000;">Category</th><th style="border:1px solid #000;">Animal Type</th><th style="text-align:center;border:1px solid #000;">Status</th><th style="text-align:center;border:1px solid #000;">Date</th></tr></thead>
             <tbody>${rows || '<tr><td colspan="7" style="text-align:center;color:#000;border:1px solid #000;">No bite cases found in this card filter.</td></tr>'}</tbody>
@@ -660,14 +692,14 @@ const buildReportBodyHtml = (
       }
     } else if (catFilter !== 'ALL') {
       const rows = sumCases.map((c, i) =>
-        `<tr><td style="text-align:center;border:1px solid #000;">${i+1}</td><td style="font-weight:600;border:1px solid #000;">${c.patient_name ?? '—'}</td><td style="text-align:center;border:1px solid #000;">${c.case_number || '—'}</td><td style="text-align:center;border:1px solid #000;">${c.category || '—'}</td><td style="border:1px solid #000;">${c.animal_type ?? '—'}</td><td style="text-align:center;text-transform:capitalize;border:1px solid #000;">${c.status || '—'}</td><td style="text-align:center;border:1px solid #000;">${fmtDate(c.created_at)}</td></tr>`
+        `<tr><td style="text-align:center;border:1px solid #000;">${i+1}</td><td style="font-weight:600;border:1px solid #000;">${escapeHtml(c.patient_name, '—')}</td><td style="text-align:center;border:1px solid #000;">${escapeHtml(c.case_number || '—')}</td><td style="text-align:center;border:1px solid #000;">${escapeHtml(c.category || '—')}</td><td style="border:1px solid #000;">${escapeHtml(c.animal_type, '—')}</td><td style="text-align:center;text-transform:capitalize;border:1px solid #000;">${escapeHtml(c.status || '—')}</td><td style="text-align:center;border:1px solid #000;">${escapeHtml(fmtDate(c.created_at))}</td></tr>`
       ).join('');
       return `
-        <h3 class="sec">I. Chosen Category Incident Table — ${catFilter}</h3>
-        <p class="note">Active Category Filter: ${catFilter} | Total Records: ${sumCases.length}</p>
+        <h3 class="sec">I. Chosen Category Incident Table — ${escapeHtml(catFilter)}</h3>
+        <p class="note">Active Category Filter: ${escapeHtml(catFilter)} | Total Records: ${sumCases.length}</p>
         <table style="border:1px solid #000;border-collapse:collapse;width:100%;">
           <thead><tr style="background:#fff;"><th style="text-align:center;width:5%;border:1px solid #000;">#</th><th style="border:1px solid #000;">Patient Name</th><th style="text-align:center;border:1px solid #000;">Case No.</th><th style="text-align:center;border:1px solid #000;">Category</th><th style="border:1px solid #000;">Animal Type</th><th style="text-align:center;border:1px solid #000;">Status</th><th style="text-align:center;border:1px solid #000;">Date</th></tr></thead>
-          <tbody>${rows || '<tr><td colspan="7" style="text-align:center;color:#000;border:1px solid #000;">No bite cases found for ' + catFilter + '.</td></tr>'}</tbody>
+          <tbody>${rows || '<tr><td colspan="7" style="text-align:center;color:#000;border:1px solid #000;">No bite cases found for ' + escapeHtml(catFilter) + '.</td></tr>'}</tbody>
           <tfoot><tr style="font-weight:700;background:#fff"><td colspan="6" style="border:1px solid #000;">Total Bite Cases</td><td style="text-align:center;border:1px solid #000;">${sumCases.length}</td></tr></tfoot>
         </table>`;
     } else {
@@ -677,7 +709,7 @@ const buildReportBodyHtml = (
           <tr><td class="lbl" style="border:1px solid #000;">Total Registered Patients</td><td class="val" style="border:1px solid #000;">${fmt(sumMetrics.totalPatients)}</td><td class="lbl" style="border:1px solid #000;">Total Bite Cases (All Time)</td><td class="val" style="border:1px solid #000;">${fmt(sumMetrics.totalBiteCases)}</td></tr>
           <tr><td class="lbl" style="border:1px solid #000;">New Patients (Period)</td><td class="val" style="border:1px solid #000;">${fmt(sumMetrics.newPatients)}</td><td class="lbl" style="border:1px solid #000;">New Cases (Period)</td><td class="val" style="border:1px solid #000;">${fmt(sumMetrics.newCases)}</td></tr>
           <tr><td class="lbl" style="border:1px solid #000;">Completed Treatments</td><td class="val" style="border:1px solid #000;">${fmt(sumMetrics.completedCases)}</td><td class="lbl" style="border:1px solid #000;">Ongoing Treatments</td><td class="val" style="border:1px solid #000;">${fmt(sumMetrics.ongoingCases)}</td></tr>
-          <tr><td class="lbl" style="border:1px solid #000;">Category Filter Active</td><td class="val" style="border:1px solid #000;">${catFilter}</td><td class="lbl" style="border:1px solid #000;">Reporting Period</td><td class="val" style="border:1px solid #000;">${fmtDate(dFrom)} – ${fmtDate(dTo)}</td></tr>
+          <tr><td class="lbl" style="border:1px solid #000;">Category Filter Active</td><td class="val" style="border:1px solid #000;">${escapeHtml(catFilter)}</td><td class="lbl" style="border:1px solid #000;">Reporting Period</td><td class="val" style="border:1px solid #000;">${escapeHtml(fmtDate(dFrom))} – ${escapeHtml(fmtDate(dTo))}</td></tr>
         </table>
         <h3 class="sec">II. Bite Case Classification Breakdown Table</h3>
         <table style="border:1px solid #000;border-collapse:collapse;width:100%;">
@@ -694,11 +726,11 @@ const buildReportBodyHtml = (
     }
   } else if (tab === 'cases') {
     const rows = filtCases.map((c, i) =>
-      `<tr><td style="text-align:center;border:1px solid #000;">${i+1}</td><td style="font-weight:600;border:1px solid #000;">${c.patient_name ?? '—'}</td><td style="text-align:center;border:1px solid #000;">${c.case_number || '—'}</td><td style="text-align:center;border:1px solid #000;">${c.category || '—'}</td><td style="border:1px solid #000;">${c.animal_type ?? '—'}</td><td style="text-align:center;text-transform:capitalize;border:1px solid #000;">${c.status || '—'}</td><td style="text-align:center;border:1px solid #000;">${fmtDate(c.created_at)}</td></tr>`
+      `<tr><td style="text-align:center;border:1px solid #000;">${i+1}</td><td style="font-weight:600;border:1px solid #000;">${escapeHtml(c.patient_name, '—')}</td><td style="text-align:center;border:1px solid #000;">${escapeHtml(c.case_number || '—')}</td><td style="text-align:center;border:1px solid #000;">${escapeHtml(c.category || '—')}</td><td style="border:1px solid #000;">${escapeHtml(c.animal_type, '—')}</td><td style="text-align:center;text-transform:capitalize;border:1px solid #000;">${escapeHtml(c.status || '—')}</td><td style="text-align:center;border:1px solid #000;">${escapeHtml(fmtDate(c.created_at))}</td></tr>`
     ).join('');
     return `
       <h3 class="sec">I. Bite Case Incident Table</h3>
-      <p class="note">Reporting Period: ${fmtDate(dFrom)} to ${fmtDate(dTo)} | Active Filters: ${activeFiltersText} | Filtered Total: ${filtCases.length} of ${allCases.length}</p>
+      <p class="note">Reporting Period: ${escapeHtml(fmtDate(dFrom))} to ${escapeHtml(fmtDate(dTo))} | Active Filters: ${escapeHtml(activeFiltersText)} | Filtered Total: ${filtCases.length} of ${allCases.length}</p>
       <table style="border:1px solid #000;border-collapse:collapse;width:100%;">
         <thead><tr style="background:#fff;"><th style="text-align:center;width:5%;border:1px solid #000;">#</th><th style="border:1px solid #000;">Patient Name</th><th style="text-align:center;border:1px solid #000;">Case No.</th><th style="text-align:center;border:1px solid #000;">Category</th><th style="border:1px solid #000;">Animal Type</th><th style="text-align:center;border:1px solid #000;">Status</th><th style="text-align:center;border:1px solid #000;">Date</th></tr></thead>
         <tbody>${rows || '<tr><td colspan="7" style="text-align:center;color:#000;border:1px solid #000;">No bite cases match the active filter criteria.</td></tr>'}</tbody>
@@ -708,11 +740,11 @@ const buildReportBodyHtml = (
       </table>`;
   } else if (tab === 'patients') {
     const rows = filtPats.map((p, i) =>
-      `<tr><td style="text-align:center;border:1px solid #000;">${i+1}</td><td style="font-weight:600;border:1px solid #000;">${p.last_name}, ${p.first_name}</td><td style="text-align:center;border:1px solid #000;">${fmtDate(p.date_of_birth)}</td><td style="text-align:center;border:1px solid #000;">${p.contact_number ?? '—'}</td><td style="text-align:center;border:1px solid #000;">${fmtDate(p.created_at)}</td></tr>`
+      `<tr><td style="text-align:center;border:1px solid #000;">${i+1}</td><td style="font-weight:600;border:1px solid #000;">${escapeHtml(p.last_name)}, ${escapeHtml(p.first_name)}</td><td style="text-align:center;border:1px solid #000;">${escapeHtml(fmtDate(p.date_of_birth))}</td><td style="text-align:center;border:1px solid #000;">${escapeHtml(p.contact_number, '—')}</td><td style="text-align:center;border:1px solid #000;">${escapeHtml(fmtDate(p.created_at))}</td></tr>`
     ).join('');
     return `
       <h3 class="sec">I. Patient Intake Registry Table</h3>
-      <p class="note">Reporting Period: ${fmtDate(dFrom)} to ${fmtDate(dTo)} | Active Filters: ${activeFiltersText} | Filtered Total: ${filtPats.length} of ${allPats.length}</p>
+      <p class="note">Reporting Period: ${escapeHtml(fmtDate(dFrom))} to ${escapeHtml(fmtDate(dTo))} | Active Filters: ${escapeHtml(activeFiltersText)} | Filtered Total: ${filtPats.length} of ${allPats.length}</p>
       <table style="border:1px solid #000;border-collapse:collapse;width:100%;">
         <thead><tr style="background:#fff;"><th style="text-align:center;width:5%;border:1px solid #000;">#</th><th style="border:1px solid #000;">Patient Name (Last, First)</th><th style="text-align:center;border:1px solid #000;">Date of Birth</th><th style="text-align:center;border:1px solid #000;">Contact No.</th><th style="text-align:center;border:1px solid #000;">Registered On</th></tr></thead>
         <tbody>${rows || '<tr><td colspan="5" style="text-align:center;color:#000;border:1px solid #000;">No patient records match the active filter criteria.</td></tr>'}</tbody>
@@ -741,23 +773,23 @@ const buildReportBodyHtml = (
 
       return `<tr>
         <td style="text-align:center;border:1px solid #000;">${i+1}</td>
-        <td style="font-weight:700;border:1px solid #000;">${item.vaccine_type}</td>
-        <td style="text-align:center;border:1px solid #000;">${item.batch_number}</td>
-        <td style="border:1px solid #000;">${supplier}</td>
+        <td style="font-weight:700;border:1px solid #000;">${escapeHtml(item.vaccine_type)}</td>
+        <td style="text-align:center;border:1px solid #000;">${escapeHtml(item.batch_number)}</td>
+        <td style="border:1px solid #000;">${escapeHtml(supplier)}</td>
         <td style="text-align:center;border:1px solid #000;">${recQty}</td>
         <td style="text-align:center;border:1px solid #000;">${usedQty}</td>
         <td style="text-align:center;border:1px solid #000;${qtyS}">${item.current_quantity}</td>
-        <td style="text-align:center;border:1px solid #000;">${openStatus}</td>
+        <td style="text-align:center;border:1px solid #000;">${escapeHtml(openStatus)}</td>
         <td style="text-align:center;border:1px solid #000;">${wasteQty}</td>
-        <td style="text-align:center;border:1px solid #000;">${exp}</td>
-        <td style="text-align:center;text-transform:capitalize;border:1px solid #000;">${item.status}</td>
+        <td style="text-align:center;border:1px solid #000;">${escapeHtml(exp)}</td>
+        <td style="text-align:center;text-transform:capitalize;border:1px solid #000;">${escapeHtml(item.status)}</td>
       </tr>`;
     }).join('');
 
     return `
       <h3 class="sec">I. Vaccine Stock &amp; Utilization Summary</h3>${statsRows}
       <h3 class="sec">II. Batch Inventory &amp; Wastage Audit Log</h3>
-      <p class="note">Active Filters: ${activeFiltersText} | Showing ${filtInv.length} of ${allInv.length} items</p>
+      <p class="note">Active Filters: ${escapeHtml(activeFiltersText)} | Showing ${filtInv.length} of ${allInv.length} items</p>
       <table style="border:1px solid #000;border-collapse:collapse;width:100%;">
         <thead>
           <tr style="background:#fff;">
@@ -805,7 +837,17 @@ function PrintPreviewModal({
   html, clinicName, printedBy, printDate, dateFrom, dateTo, activeTab,
   activeFiltersText, onConfirm, onCancel
 }: PrintPreviewModalProps) {
-  const tabLabel = activeTab === 'summary' ? 'Summary Report' : activeTab === 'cases' ? 'Bite Cases Report' : activeTab === 'inventory' ? 'Vaccine Inventory & Wastage Report' : 'Patient Registry Report';
+  const { clinic: authClinic } = useAuth();
+  const storedClinic = localStorage.getItem('clinicData') ? JSON.parse(localStorage.getItem('clinicData')!) : null;
+  const clinic = authClinic || storedClinic;
+
+  const { leftLogoUrl: leftLogo, rightLogoUrl: rightLogo } = getGlobalPrintLogos(clinic);
+  const province = (clinic?.province || 'MISAMIS ORIENTAL').toUpperCase();
+  const municipality = clinic?.municipality || 'Tagoloan';
+  const officeName = (clinic?.name || 'MUNICIPAL HEALTH OFFICE').toUpperCase();
+  const phone = clinic?.contact_number || (clinic as any)?.phone || '(088)890-4770';
+
+  const tabLabel = activeTab === 'summary' ? 'Summary Report' : activeTab === 'cases' ? 'Bite Cases Report' : activeTab === 'inventory' ? 'Vaccine Inventory & Wastage Report' : 'Patient List Report';
 
   return (
     <div style={overlayStyle} onClick={onCancel} role="dialog" aria-modal="true" aria-labelledby="print-title">
@@ -836,7 +878,7 @@ function PrintPreviewModal({
           </button>
         </div>
 
-        <div style={{ flex: 1, overflowY: 'auto', padding: '16px 22px', background: 'var(--bg-dark, #f3f4f6)' }}>
+        <div style={{ flex: 1, overflowY: 'auto', padding: '16px 22px', background: '#ffffff' }}>
           <style>{`
             @import url('https://fonts.googleapis.com/css2?family=Poppins:wght@400;600;700;800&display=swap');
             .print-modal-content h3.sec {
@@ -905,17 +947,25 @@ function PrintPreviewModal({
           `}</style>
 
           <div style={{ background: '#fff', borderRadius: 8, padding: '24px 28px', boxShadow: '0 2px 12px rgba(0,0,0,0.15)', minHeight: 500, fontSize: 13, color: '#000', fontFamily: "'Poppins', sans-serif" }}>
-            {/* Header with Specified Logos: Left Tagoloan Flag, Right RHU Logo */}
+            {/* Header with Dynamic Logos & Clinic Info */}
             <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 16, marginBottom: 4 }}>
-              <img src={tagoloanLogo} alt="Tagoloan Flag" style={{ width: 68, height: 68, objectFit: 'contain', flexShrink: 0 }} onError={(e) => { (e.target as HTMLElement).style.visibility = 'hidden'; }} />
+              {leftLogo ? (
+                <img key={leftLogo} src={leftLogo} alt="Left Print Logo" style={{ width: 68, height: 68, objectFit: 'contain', flexShrink: 0 }} onError={(e) => { (e.target as HTMLElement).style.visibility = 'hidden'; }} />
+              ) : (
+                <div style={{ width: 68, height: 68, flexShrink: 0 }} />
+              )}
               <div style={{ textAlign: 'center', lineHeight: 1.3 }}>
                 <div style={{ fontSize: '8pt', fontFamily: "'Poppins', sans-serif", fontStyle: 'italic' }}>Republic of the Philippines</div>
-                <div style={{ fontSize: '9.5pt', fontWeight: 700, fontFamily: "'Poppins', sans-serif" }}>PROVINCE OF MISAMIS ORIENTAL</div>
-                <div style={{ fontSize: '8.5pt', fontFamily: "'Poppins', sans-serif" }}>Municipality of Tagoloan</div>
-                <div style={{ fontSize: '11pt', fontWeight: 800, fontFamily: "'Poppins', sans-serif", marginTop: 1 }}>MUNICIPAL HEALTH OFFICE</div>
-                <div style={{ fontSize: '8pt', fontFamily: "'Poppins', sans-serif", fontStyle: 'italic' }}>Tel. No. (088)890-4770</div>
+                <div style={{ fontSize: '9.5pt', fontWeight: 700, fontFamily: "'Poppins', sans-serif" }}>PROVINCE OF {province}</div>
+                <div style={{ fontSize: '8.5pt', fontFamily: "'Poppins', sans-serif" }}>Municipality of {municipality}</div>
+                <div style={{ fontSize: '11pt', fontWeight: 800, fontFamily: "'Poppins', sans-serif", marginTop: 1 }}>{officeName}</div>
+                <div style={{ fontSize: '8pt', fontFamily: "'Poppins', sans-serif", fontStyle: 'italic' }}>Tel. No. {phone}</div>
               </div>
-              <img src={rhuLogo} alt="RHU Logo" style={{ width: 68, height: 68, objectFit: 'contain', flexShrink: 0 }} onError={(e) => { (e.target as HTMLElement).style.visibility = 'hidden'; }} />
+              {rightLogo ? (
+                <img key={rightLogo} src={rightLogo} alt="Right Print Logo" style={{ width: 68, height: 68, objectFit: 'contain', flexShrink: 0 }} onError={(e) => { (e.target as HTMLElement).style.visibility = 'hidden'; }} />
+              ) : (
+                <div style={{ width: 68, height: 68, flexShrink: 0 }} />
+              )}
             </div>
             <hr style={{ border: 'none', borderTop: '2px solid #000', margin: '4px 0 14px' }}/>
 
@@ -934,7 +984,7 @@ function PrintPreviewModal({
               <span style={{ fontWeight: 700 }}>{printedBy}</span>
             </div>
 
-            <div className="print-modal-content" dangerouslySetInnerHTML={{ __html: html }} />
+            <div className="print-modal-content" dangerouslySetInnerHTML={{ __html: sanitizeReportHtml(html) }} />
 
             <div style={{ marginTop: 32, display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 32, fontFamily: "'Poppins', sans-serif" }}>
               <div><div style={{ borderTop: '1px solid #000', marginTop: 32, paddingTop: 4 }}>
@@ -971,12 +1021,20 @@ function PrintPreviewModal({
 }
 
 // ─── Main Component ───────────────────────────────────────────
-export default function ReportsDashboardPage() {
+interface ReportsDashboardPageProps {
+  initialTab?: 'summary' | 'cases' | 'patients' | 'inventory';
+}
+
+export default function ReportsDashboardPage({ initialTab }: ReportsDashboardPageProps = {}) {
   const { user } = useAuth();
-  return user?.role === 'registration' ? <RegistrationReportsPage /> : <LegacyReportsDashboardPage />;
+  if (user?.role === 'admin') return <AdminReportsPage initialTab={initialTab} />;
+  if (user?.role === 'registration') return <RegistrationReportsPage />;
+  return <TreatmentNurseReportsPage initialTab={initialTab} />;
 }
 
 function LegacyReportsDashboardPage() {
+  const navigate = useNavigate();
+  const { clinic: authClinic } = useAuth();
   const today = new Date();
   const firstOfMonth = new Date(today.getFullYear(), today.getMonth(), 1).toISOString().split('T')[0];
   const todayStr = today.toISOString().split('T')[0];
@@ -1022,8 +1080,9 @@ function LegacyReportsDashboardPage() {
   const [patientMonthFilter,  setPatientMonthFilter]  = useState<string>('ALL');
   const [patientYearFilter,   setPatientYearFilter]   = useState<string>('ALL');
 
-  const clinicData = localStorage.getItem('clinicData');
-  const clinic     = clinicData ? JSON.parse(clinicData) : null;
+  const clinicData   = localStorage.getItem('clinicData');
+  const storedClinic = clinicData ? JSON.parse(clinicData) : null;
+  const clinic       = authClinic || storedClinic;
   const userData   = localStorage.getItem('userData');
   const user       = userData   ? JSON.parse(userData)   : null;
   const clinicName = clinic?.name ?? 'Animal Bite Treatment Center';
@@ -1383,48 +1442,54 @@ function LegacyReportsDashboardPage() {
     const refNo = `ABTC-RPT-${now.getFullYear()}${String(now.getMonth()+1).padStart(2,'0')}${String(now.getDate()).padStart(2,'0')}-${String(now.getHours()).padStart(2,'0')}${String(now.getMinutes()).padStart(2,'0')}`;
     const printDateFull = now.toLocaleDateString('en-US', { weekday:'long', year:'numeric', month:'long', day:'numeric' });
     const printTimeFull = now.toLocaleTimeString('en-US', { hour:'2-digit', minute:'2-digit' });
-    const tabLabel = activeTab === 'summary' ? (cardData ? `Card Audit: ${cardData.title}` : 'Summary Report') : activeTab === 'cases' ? 'Bite Cases Report' : activeTab === 'patients' ? 'Patient Registry Report' : 'Vaccine Inventory & Wastage Report';
+    const tabLabel = activeTab === 'summary' ? (cardData ? `Card Audit: ${cardData.title}` : 'Summary Report') : activeTab === 'cases' ? 'Bite Cases Report' : activeTab === 'patients' ? 'Patient List Report' : 'Vaccine Inventory & Wastage Report';
 
     const CSS = `@import url('https://fonts.googleapis.com/css2?family=Poppins:wght@400;600;700;800&display=swap');*{box-sizing:border-box;margin:0;padding:0}body{font-family:'Poppins',sans-serif;color:#000;background:#fff;padding:24px 32px;font-size:10pt;line-height:1.4}.letterhead{display:flex;align-items:center;justify-content:center;gap:16px;margin-bottom:4px}.logo{width:68px;height:68px;object-fit:contain}.org{text-align:center;line-height:1.3}.org .republic{font-size:8pt;font-style:italic}.org .dept{font-size:9.5pt;font-weight:700}.org .mho{font-size:11pt;font-weight:800;margin-top:1px}.org .address{font-size:8pt;font-style:italic}.divider-thick{border:none;border-top:2px solid #000;margin:4px 0 14px}.doc-title{text-align:center;margin:12px 0 16px}.doc-title h2{font-size:14pt;font-weight:800;text-transform:uppercase;letter-spacing:1px;margin:0;text-decoration:underline}.doc-title p{font-size:9pt;margin:2px 0 0}.meta-grid{display:grid;grid-template-columns:1fr 1fr;gap:4px 24px;margin-bottom:16px;font-size:9pt;border:1px solid #000;padding:8px 12px}h3.sec{font-size:10pt;font-weight:700;text-transform:uppercase;letter-spacing:.5px;border-bottom:2px solid #000;padding-bottom:3px;margin:18px 0 10px}table{width:100%;border-collapse:collapse;margin-bottom:16px;font-size:9pt;border:1px solid #000}th{background:#fff;color:#000;font-weight:700;padding:6px 8px;text-align:left;font-size:9pt;border:1px solid #000}td{padding:5px 8px;border:1px solid #000;color:#000;background:#fff}tr:nth-child(even) td{background:#fff}table.info-table td{border:1px solid #000;padding:5px 10px;vertical-align:top;background:#fff}table.info-table td.lbl{background:#fff;font-weight:700;font-size:9pt;width:22%;color:#000}table.info-table td.val{font-size:9pt;width:28%;color:#000;background:#fff}p.note{font-size:8.5pt;color:#000;margin-bottom:8px;font-style:italic}.sig-section{margin-top:40px;display:grid;grid-template-columns:1fr 1fr;gap:40px}.sig-block .line{border-top:1px solid #000;margin-top:36px;padding-top:4px}.sig-block .name{font-weight:700;font-size:10pt;text-transform:uppercase}.sig-block .position{font-size:9pt;color:#000}.footer-bar{margin-top:40px;padding-top:8px;border-top:2px solid #000;display:flex;justify-content:space-between;font-size:8.5pt;color:#000}@media print{body{padding:16px 20px}@page{margin:1.0cm}}`;
 
     const metaGridHtml = `
       <div class="meta-grid">
-        <span>Reporting Period:</span><span style="font-weight:700">${fmtDate(dateFrom)} – ${fmtDate(dateTo)}</span>
-        <span>Active Filters:</span><span style="font-weight:700">${getActiveFiltersSummaryText()}</span>
-        <span>Date Generated:</span><span style="font-weight:700">${printDateFull} (${printTimeFull})</span>
-        <span>Prepared by:</span><span style="font-weight:700">${printedBy}</span>
+        <span>Reporting Period:</span><span style="font-weight:700">${escapeHtml(fmtDate(dateFrom))} – ${escapeHtml(fmtDate(dateTo))}</span>
+        <span>Active Filters:</span><span style="font-weight:700">${escapeHtml(getActiveFiltersSummaryText())}</span>
+        <span>Date Generated:</span><span style="font-weight:700">${escapeHtml(printDateFull)} (${escapeHtml(printTimeFull)})</span>
+        <span>Prepared by:</span><span style="font-weight:700">${escapeHtml(printedBy)}</span>
       </div>
     `;
 
     const win = window.open('', '_blank', 'width=950,height=750');
     if (!win) return;
 
-    win.document.write(`<!DOCTYPE html><html><head><title>${clinicName} — ${tabLabel}</title><link rel="preconnect" href="https://fonts.googleapis.com"><link href="https://fonts.googleapis.com/css2?family=Poppins:wght@400;600;700;800&display=swap" rel="stylesheet"><style>${CSS}</style></head><body>
+    const { leftLogoUrl: leftLogo, rightLogoUrl: rightLogo } = getGlobalPrintLogos(clinic);
+    const provinceName = (clinic?.province || 'MISAMIS ORIENTAL').toUpperCase();
+    const municipalityName = clinic?.municipality || 'Tagoloan';
+    const officeHeaderName = (clinic?.name || 'MUNICIPAL HEALTH OFFICE').toUpperCase();
+    const contactPhone = clinic?.contact_number || (clinic as any)?.phone || '(088)890-4770';
+
+    win.document.write(`<!DOCTYPE html><html><head><title>${escapeHtml(clinicName)} — ${escapeHtml(tabLabel)}</title><link rel="preconnect" href="https://fonts.googleapis.com"><link href="https://fonts.googleapis.com/css2?family=Poppins:wght@400;600;700;800&display=swap" rel="stylesheet"><style>${CSS}</style></head><body>
       <div class="letterhead">
-        <img src="/assets/Flag_of_Tagoloan,_Misamis_Oriental.png" alt="Tagoloan Flag" class="logo" />
+        ${leftLogo ? `<img onerror="this.style.visibility='hidden'" src="${escapeHtml(leftLogo)}" alt="Left Print Logo" class="logo" />` : `<div style="width:68px;height:68px;flex-shrink:0;"></div>`}
         <div class="org">
           <div class="republic">Republic of the Philippines</div>
-          <div class="dept">PROVINCE OF MISAMIS ORIENTAL</div>
-          <div class="dept" style="font-weight:400">Municipality of Tagoloan</div>
-          <div class="mho">MUNICIPAL HEALTH OFFICE</div>
-          <div class="address">Tel. No. (088)890-4770</div>
+          <div class="dept">PROVINCE OF ${escapeHtml(provinceName)}</div>
+          <div class="dept" style="font-weight:400">Municipality of ${escapeHtml(municipalityName)}</div>
+          <div class="mho">${escapeHtml(officeHeaderName)}</div>
+          <div class="address">Tel. No. ${escapeHtml(contactPhone)}</div>
         </div>
-        <img src="/assets/rhu-logo.png" alt="RHU Logo" class="logo" />
+        ${rightLogo ? `<img onerror="this.style.visibility='hidden'" src="${escapeHtml(rightLogo)}" alt="Right Print Logo" class="logo" />` : `<div style="width:68px;height:68px;flex-shrink:0;"></div>`}
       </div>
       <hr class="divider-thick">
-      <div class="doc-title"><h2>${tabLabel}</h2><p>Reference No.: ${refNo}</p></div>
+      <div class="doc-title"><h2>${escapeHtml(tabLabel)}</h2><p>Reference No.: ${escapeHtml(refNo)}</p></div>
       ${metaGridHtml}
-      ${printHtml}
+      ${sanitizeReportHtml(printHtml)}
       <div class="sig-section">
-        <div class="sig-block"><div class="line"><div class="name">${printedBy}</div><div class="position">Prepared by (Clinic Nurse / Inventory Officer)</div></div></div>
+        <div class="sig-block"><div class="line"><div class="name">${escapeHtml(printedBy)}</div><div class="position">Prepared by (Clinic Nurse / Inventory Officer)</div></div></div>
         <div class="sig-block"><div class="line"><div class="name">____________________________</div><div class="position">Noted &amp; Approved by (Medical Officer / Doctor in Charge)</div></div></div>
       </div>
-      <div class="footer-bar"><span>${clinicName} — Animal Bite Treatment Center</span><span>Ref: ${refNo} | ${printDateFull}</span></div>
+      <div class="footer-bar"><span>${escapeHtml(clinicName)} — Animal Bite Treatment Center</span><span>Ref: ${escapeHtml(refNo)} | ${escapeHtml(printDateFull)}</span></div>
     </body></html>`);
 
     win.document.close(); win.focus();
     setShowPrintModal(false);
-    setTimeout(() => { win.print(); win.close(); }, 600);
+    void printWhenReady(win, true);
   };
 
   return (
@@ -1432,16 +1497,44 @@ function LegacyReportsDashboardPage() {
       {/* Header */}
       <div style={{ display: 'flex', alignItems: 'flex-start', justifyContent: 'space-between', flexWrap: 'wrap', gap: 12, marginBottom: 24 }}>
         <div>
-          <h1 style={{ fontSize: 25, fontWeight: 600, color: 'var(--text-h)', margin: '0 0 7px', letterSpacing: -0.5 }}>Reports &amp; Analytics</h1>
-          <p style={{ fontSize: 13, color: '#77877d', margin: 0 }}>Generate, filter, and print audit-ready clinical and inventory reports</p>
-          {/* Breadcrumb */}
-          <div style={{ display: 'flex', alignItems: 'center', gap: '6px', marginTop: '8px', fontSize: '13px' }}>
-            <button onClick={() => { window.location.href = '/dashboard'; }}
-              style={{ background: 'none', border: 'none', padding: 0, color: '#3b82f6', fontSize: '13px', fontFamily: 'inherit', cursor: 'pointer' }}>
+          <Typography
+            component="h1"
+            sx={{
+              fontSize: '22px',
+              fontWeight: 600,
+              lineHeight: 1.25,
+              letterSpacing: '-0.5px',
+              color: 'var(--text-h, #111827)',
+              mb: 0.5,
+            }}
+          >
+            Reports &amp; Analytics
+          </Typography>
+          <div
+            style={{
+              display: 'flex',
+              alignItems: 'center',
+              gap: '6px',
+              marginTop: '8px',
+              fontSize: '13px',
+            }}
+          >
+            <button
+              onClick={() => navigate(ROUTES.DASHBOARD)}
+              style={{
+                background: 'none',
+                border: 'none',
+                padding: 0,
+                color: '#3b82f6',
+                fontSize: '13px',
+                fontFamily: 'inherit',
+                cursor: 'pointer',
+              }}
+            >
               Dashboard
             </button>
             <span style={{ color: '#9ca3af' }}>›</span>
-            <span style={{ color: '#6b7280' }}>Reports</span>
+            <span style={{ color: '#6b7280' }}>Reports &amp; Analytics</span>
           </div>
         </div>
         <button onClick={handleOpenPrint}
@@ -2006,7 +2099,7 @@ function LegacyReportsDashboardPage() {
                 </thead>
                 <tbody>
                   {loading ? (
-                    <tr><td colSpan={5} style={{ textAlign:'center', padding:24, color:'#6b7280' }}>Loading patient registry…</td></tr>
+                    <tr><td colSpan={5} style={{ textAlign:'center', padding:24, color:'#6b7280' }}>Loading patient list…</td></tr>
                   ) : filteredPatients.length === 0 ? (
                     <tr><td colSpan={5} style={{ textAlign:'center', padding:24, color:'#6b7280' }}>No patients match the selected search or date filters.</td></tr>
                   ) : filteredPatients.map((p, i) => (

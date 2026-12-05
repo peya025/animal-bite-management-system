@@ -1,12 +1,13 @@
 import 'package:flutter/material.dart';
 
-enum HistoryFilter { all, appointments, vaccinations }
+enum HistoryFilter { all, appointments, vaccinations, referrals }
 
 extension HistoryFilterLabel on HistoryFilter {
   String get label => switch (this) {
     HistoryFilter.all => 'All',
     HistoryFilter.appointments => 'Appointments',
     HistoryFilter.vaccinations => 'Vaccinations',
+    HistoryFilter.referrals => 'Referrals',
   };
 }
 

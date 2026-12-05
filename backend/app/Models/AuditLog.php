@@ -8,6 +8,21 @@ use Illuminate\Support\Facades\Request;
 
 class AuditLog extends Model
 {
+    private const SENSITIVE_KEYS = [
+        'password',
+        'password_confirmation',
+        'current_password',
+        'new_password',
+        'remember_token',
+        'token',
+        'access_token',
+        'refresh_token',
+        'api_key',
+        'secret',
+        'client_secret',
+        'signature_data',
+    ];
+
     protected static function booted(): void
     {
         static::creating(function (AuditLog $log) {
@@ -17,7 +32,36 @@ class AuditLog extends Model
             if (empty($log->user_agent)) {
                 $log->user_agent = Request::userAgent() ?? 'System';
             }
+            if (is_array($log->old_values)) {
+                $log->old_values = self::redactSensitiveValues($log->old_values);
+            }
+            if (is_array($log->new_values)) {
+                $log->new_values = self::redactSensitiveValues($log->new_values);
+            }
+            if (is_array($log->metadata)) {
+                $log->metadata = self::redactSensitiveValues($log->metadata);
+            }
         });
+    }
+
+    /**
+     * Recursively redact sensitive keys so credentials/tokens are never written to audit_logs.
+     */
+    private static function redactSensitiveValues(array $data): array
+    {
+        $redacted = [];
+        foreach ($data as $key => $value) {
+            $normalizedKey = is_string($key) ? strtolower($key) : '';
+            if ($normalizedKey !== '' && in_array($normalizedKey, self::SENSITIVE_KEYS, true)) {
+                $redacted[$key] = '[REDACTED]';
+            } elseif (is_array($value)) {
+                $redacted[$key] = self::redactSensitiveValues($value);
+            } else {
+                $redacted[$key] = $value;
+            }
+        }
+
+        return $redacted;
     }
     protected $fillable = [
         'user_id',

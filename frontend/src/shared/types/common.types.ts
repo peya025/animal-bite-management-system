@@ -28,6 +28,7 @@ export interface User {
   is_nursing?: boolean;
   is_active: boolean;
   last_login_at?: string;
+  has_seen_walkthrough?: boolean;
   created_at: string;
   updated_at: string;
 }
@@ -47,6 +48,12 @@ export interface Clinic {
   opening_hours?: any;
   logo_path?: string | null;
   logo_url?: string | null;
+  left_print_logo_path?: string | null;
+  left_print_logo_url?: string | null;
+  right_print_logo_path?: string | null;
+  right_print_logo_url?: string | null;
+  municipality?: string;
+  province?: string;
   setup_completed?: boolean;
   is_setup_complete?: boolean;
   created_at?: string;
@@ -72,6 +79,7 @@ export interface AuthContextType {
   login: (credentials: LoginCredentials) => Promise<void>;
   logout: () => Promise<void> | void;
   updateClinic?: (clinic: Clinic) => void;
+  markWalkthroughSeen?: () => Promise<void>;
   isAuthenticated: boolean;
   isLoading: boolean;
 }
@@ -195,13 +203,15 @@ export interface VaccineTypePreset {
   clinic_id?: number;
   vaccine_name: string;
   category?: string;
-  default_shelf_life_months: number;
+  default_shelf_life_months?: number;
   default_open_vial_hours?: number | null;
   storage_temperature_notes?: string;
   dosing_regimen_notes?: string;
   administration_route?: string;
   is_multidose?: boolean;
   doses_per_vial?: number;
+  vial_volume_ml?: number | null;
+  iu_per_ml?: number | null;
   regimen_units_per_patient?: number;
   active_batches_count?: number;
   total_stock?: number;
@@ -233,7 +243,9 @@ export interface InventoryItem {
   open_vial_status?: 'unopened' | 'opened' | 'discarded' | 'depleted';
   open_vial_doses_used?: number;
   doses_per_vial?: number;
+  vaccine_category?: string | null;
 }
+
 
 export interface InventoryStats {
   total_batches: number;

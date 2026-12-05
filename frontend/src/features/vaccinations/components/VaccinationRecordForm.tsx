@@ -394,11 +394,18 @@ const hasAnyProphylaxisOrder = (orders: any): boolean => {
 };
 
 export default function VaccinationRecordForm({ open, entry, onClose, onSave, readOnly = false, inline = false }: VaccinationRecordFormProps) {
-  const { isFieldVisible, isFieldRequired, isSectionEnabled, clinicalOptions } = useClinicModuleConfig();
+  const { isFieldVisible, isFieldRequired, isSectionEnabled, getFieldRule, clinicalOptions } = useClinicModuleConfig();
   const isAnimalTypeRequired = true; // Locked required for Bite Map & Bite Cases analytics
-  const isAnimalStatusRequired = isFieldRequired('animal_status');
-  const isAnimalAvailableRequired = isFieldRequired('animal_captured');
-  const isAnimalConditionRequired = isFieldRequired('animal_observation_status');
+  const showAnimalStatus = getFieldRule('animal_status') !== 'hidden';
+  const showAnimalAvailable = getFieldRule('animal_available') !== 'hidden';
+  const showAnimalCondition = getFieldRule('animal_condition_reported') !== 'hidden';
+  const showPastBiteHistory = getFieldRule('past_bite_history') !== 'hidden';
+  const showPriorPepStatus = getFieldRule('prior_pep_status') !== 'hidden';
+  const isAnimalStatusRequired = showAnimalStatus && isFieldRequired('animal_status');
+  const isAnimalAvailableRequired = showAnimalAvailable && (isFieldRequired('animal_available') || isFieldRequired('animal_captured'));
+  const isAnimalConditionRequired = showAnimalCondition && (isFieldRequired('animal_condition_reported') || isFieldRequired('animal_observation_status'));
+  const isPastBiteHistoryRequired = showPastBiteHistory && isFieldRequired('past_bite_history');
+  const isPriorPepRequired = showPriorPepStatus && isFieldRequired('prior_pep_status');
 
   const CANONICAL_TO_FORM3_EXPOSURE_KEY: Record<string, string> = {
     nibbling_uncovered_skin: 'nibbling_uncovered',
@@ -668,8 +675,16 @@ export default function VaccinationRecordForm({ open, entry, onClose, onSave, re
       const treatmentStartDate = day0AdministeredDate || (readOnly ? (cardDate || biteExposureDate || '') : getLocalDateString());
 
       // 2. Set Form Metadata
-      const mode = card?.mode_of_exposure || bite?.mode_of_exposure || intake?.reported_mode_of_exposure || intake?.exposure_type || '';
-      const bodyPart = card?.body_part_exposed || bite?.body_part_exposed || intake?.body_part_group || intake?.body_part_exposed || '';
+      const parseMultiKeys = (raw: unknown): string[] => {
+        if (!raw) return [];
+        const list = Array.isArray(raw) ? raw : String(raw).split(',');
+        return list.map((item) => String(item).trim()).filter(Boolean);
+      };
+      const modeRaw = card?.mode_of_exposure || bite?.mode_of_exposure || intake?.reported_mode_of_exposure || intake?.exposure_type || '';
+      const modeKeys = parseMultiKeys(modeRaw);
+      const mode = modeKeys[0] || '';
+      const bodyPartRaw = card?.body_part_exposed || bite?.body_part_exposed || intake?.body_part_group || intake?.body_part_exposed || '';
+      const bodyPartKeys = parseMultiKeys(bodyPartRaw);
       const bodyPartDetail = bite?.body_part_detail || bite?.site_number || intake?.body_part_detail || intake?.wound_location || '';
       const animal = card?.animal_type || bite?.animal_type || intake?.animal_species || intake?.animal_type || '';
       const animalOther = card?.animal_type_others || bite?.animal_type_others || intake?.animal_species_other || intake?.animal_type_others || '';
@@ -689,6 +704,17 @@ export default function VaccinationRecordForm({ open, entry, onClose, onSave, re
         || (clinicRaw ? JSON.parse(clinicRaw)?.hospital_no : '') 
         || '';
 
+      const customModeFlags = Object.fromEntries(
+        modeKeys
+          .filter((m) => !['nibbling_uncovered_skin', 'nibbling_uncovered', 'nibbling_broken_skin', 'nibbling_wounded', 'scratch_abrasion', 'transdermal_bite', 'handling_ingestion_raw_meat', 'handling_ingestion', 'unsure'].includes(m))
+          .map((m) => [m, true]),
+      );
+      const customBodyPartFlags = Object.fromEntries(
+        bodyPartKeys
+          .filter((bp) => !['head_neck', 'upper_extremities', 'lower_extremities', 'trunk_torso', 'multiple_sites', 'other_parts', 'na_ingestion'].includes(bp))
+          .map((bp) => [bp, true]),
+      );
+
       setFormData(prev => ({
         ...prev,
         registry_no: prev.registry_no || card?.registry_no || bite?.case_number || '',
@@ -699,26 +725,22 @@ export default function VaccinationRecordForm({ open, entry, onClose, onSave, re
         place_of_exposure: bite?.bite_place || intake?.place_of_exposure || intake?.bite_place || prev.place_of_exposure,
         date: cardDate || day0AdministeredDate || prev.date || getLocalDateString(),
         mode_of_exposure: {
-          nibbling_uncovered: mode === 'nibbling_uncovered_skin',
-          nibbling_wounded: mode === 'nibbling_broken_skin',
-          scratch_abrasion: mode === 'scratch_abrasion',
-          transdermal_bite: mode === 'transdermal_bite',
-          handling_ingestion: mode === 'handling_ingestion_raw_meat',
-          ...(mode && !['nibbling_uncovered_skin', 'nibbling_broken_skin', 'scratch_abrasion', 'transdermal_bite', 'handling_ingestion_raw_meat', 'unsure'].includes(mode)
-            ? { [mode]: true }
-            : {}),
+          nibbling_uncovered: modeKeys.includes('nibbling_uncovered_skin') || modeKeys.includes('nibbling_uncovered'),
+          nibbling_wounded: modeKeys.includes('nibbling_broken_skin') || modeKeys.includes('nibbling_wounded'),
+          scratch_abrasion: modeKeys.includes('scratch_abrasion'),
+          transdermal_bite: modeKeys.includes('transdermal_bite'),
+          handling_ingestion: modeKeys.includes('handling_ingestion_raw_meat') || modeKeys.includes('handling_ingestion'),
+          ...customModeFlags,
         },
         body_part_affected: {
-          head_neck:         bodyPart === 'head_neck',
-          upper_extremities: bodyPart === 'upper_extremities',
-          lower_extremities: bodyPart === 'lower_extremities',
-          trunk_torso:       bodyPart === 'trunk_torso',
-          multiple_sites:    bodyPart === 'multiple_sites',
-          other_parts:       bodyPart === 'other_parts',
-          na_ingestion:      bodyPart === 'na_ingestion',
-          ...(bodyPart && !['head_neck', 'upper_extremities', 'lower_extremities', 'trunk_torso', 'multiple_sites', 'other_parts', 'na_ingestion'].includes(bodyPart)
-            ? { [bodyPart]: true }
-            : {}),
+          head_neck:         bodyPartKeys.includes('head_neck'),
+          upper_extremities: bodyPartKeys.includes('upper_extremities'),
+          lower_extremities: bodyPartKeys.includes('lower_extremities'),
+          trunk_torso:       bodyPartKeys.includes('trunk_torso'),
+          multiple_sites:    bodyPartKeys.includes('multiple_sites'),
+          other_parts:       bodyPartKeys.includes('other_parts'),
+          na_ingestion:      bodyPartKeys.includes('na_ingestion'),
+          ...customBodyPartFlags,
         },
         body_part_affected_text: bodyPartDetail || '',
         animal_type: FORM3_ANIMAL_SPECIES_OPTIONS.some((option) => option.value === animal.toLowerCase())
@@ -1272,6 +1294,12 @@ export default function VaccinationRecordForm({ open, entry, onClose, onSave, re
       if (isAnimalConditionRequired && !formData.animal_condition) {
         newFieldErrors.animal_condition = 'Animal condition is required.';
       }
+      if (isPastBiteHistoryRequired && !formData.past_history_bite) {
+        newFieldErrors.past_history_bite = 'Past animal-bite history is required.';
+      }
+      if (isPriorPepRequired && (!showPastBiteHistory || formData.past_history_bite === 'yes') && !formData.pep_completed) {
+        newFieldErrors.pep_completed = 'Previous rabies vaccination status is required.';
+      }
     }
 
     // Auto-fill today's date for candidate doses with vaccine type selected
@@ -1455,9 +1483,12 @@ export default function VaccinationRecordForm({ open, entry, onClose, onSave, re
         body_part_detail: formData.body_part_affected_text || null,
         animal_type: formData.animal_type || null,
         animal_type_other: formData.animal_type === 'other' ? (formData.animal_type_other || null) : null,
-        animal_status: formData.animal_status || null,
-        animal_available: formData.animal_available || null,
-        animal_condition: formData.animal_condition || null,
+        animal_status: showAnimalStatus ? (formData.animal_status || null) : null,
+        animal_available: showAnimalAvailable ? (formData.animal_available || null) : null,
+        animal_condition: showAnimalCondition ? (formData.animal_condition || null) : null,
+        past_history_bite: showPastBiteHistory ? (formData.past_history_bite || null) : null,
+        past_bite_dates: showPastBiteHistory ? (formData.past_bite_dates || null) : null,
+        pep_completed: showPriorPepStatus ? (formData.pep_completed || null) : null,
         doses: effectiveFilledDoses.map(d => ({
           period: d.period,
           route: d.route || null,
@@ -2021,6 +2052,7 @@ export default function VaccinationRecordForm({ open, entry, onClose, onSave, re
               </span>
             </div>
 
+            {showAnimalStatus && (
             <div id="field-animal_status">
               <SegmentedControl
                 label="Ownership"
@@ -2043,7 +2075,9 @@ export default function VaccinationRecordForm({ open, entry, onClose, onSave, re
                 }}
               />
             </div>
+            )}
 
+            {showAnimalAvailable && (
             <div id="field-animal_available">
               <SegmentedControl
                 label="Available for 14-day observation"
@@ -2066,7 +2100,9 @@ export default function VaccinationRecordForm({ open, entry, onClose, onSave, re
                 }}
               />
             </div>
+            )}
 
+            {showAnimalCondition && (
             <div id="field-animal_condition">
               <SegmentedControl
                 label="Condition"
@@ -2090,16 +2126,20 @@ export default function VaccinationRecordForm({ open, entry, onClose, onSave, re
                 }}
               />
             </div>
+            )}
           </div>
         </section>
       </FormSection>
 
       {/* 3. HISTORY */}
+      {(showPastBiteHistory || showPriorPepStatus) && (
       <FormSection title="History">
         <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(260px, 1fr))', gap: 16 }}>
+          {showPastBiteHistory && (
           <div id="field-past_history_bite">
             <SegmentedControl
               label="Past animal bite"
+              required={isPastBiteHistoryRequired}
               options={[
                 { value: 'yes', label: 'Yes' },
                 { value: 'no', label: 'No' },
@@ -2132,10 +2172,13 @@ export default function VaccinationRecordForm({ open, entry, onClose, onSave, re
               error={fieldErrors.past_history_bite}
             />
           </div>
+          )}
 
+          {showPriorPepStatus && (
           <div id="field-pep_completed">
             <SegmentedControl
               label="Previous rabies vaccination"
+              required={isPriorPepRequired && (!showPastBiteHistory || formData.past_history_bite === 'yes')}
               options={[
                 { value: 'completed', label: 'Completed' },
                 { value: 'incomplete', label: 'Incomplete' },
@@ -2166,9 +2209,10 @@ export default function VaccinationRecordForm({ open, entry, onClose, onSave, re
               </p>
             )}
           </div>
+          )}
         </div>
 
-        {formData.past_history_bite === 'yes' && (
+        {showPastBiteHistory && formData.past_history_bite === 'yes' && (
           <div id="field-past_bite_dates" style={{ marginTop: 12 }}>
             <label style={{ display: 'block', fontSize: 13, fontWeight: 600, color: fieldErrors.past_bite_dates ? '#dc2626' : 'var(--text-h, #374151)', marginBottom: 6 }}>
               Approximate previous bite date(s)
@@ -2220,6 +2264,7 @@ export default function VaccinationRecordForm({ open, entry, onClose, onSave, re
           </div>
         )}
       </FormSection>
+      )}
 
       {/* 4. VACCINATION RECORD */}
       <FormSection title="Vaccination record" showDivider={false}>

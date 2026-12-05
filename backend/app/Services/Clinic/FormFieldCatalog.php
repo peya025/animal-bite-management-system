@@ -21,7 +21,8 @@ final class FormFieldCatalog
 
     public const INTAKE_FIELDS = [
         'bite_date', 'bite_place', 'site_washed', 'exposure_type', 'animal_type',
-        'animal_status', 'animal_captured', 'wound_location', 'patient_description',
+        'animal_status', 'animal_captured', 'animal_available', 'animal_condition_reported',
+        'wound_location', 'patient_description', 'past_bite_history', 'prior_pep_status',
     ];
 
     public const MOBILE_INTAKE_ALIASES = [
@@ -30,6 +31,7 @@ final class FormFieldCatalog
         'exposure_type' => 'reported_mode_of_exposure',
         'animal_type' => 'animal_species',
         'animal_status' => 'animal_ownership',
+        'animal_available' => 'animal_available_for_observation',
         'wound_location' => 'body_part_detail',
         'patient_description' => 'incident_narrative',
     ];

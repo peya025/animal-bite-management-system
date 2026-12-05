@@ -106,7 +106,17 @@ class AuditBiteIntakeCentralization extends Command
 
         foreach ($checks as $field => $allowed) {
             $value = $intake->{$field};
-            if ($value !== null && $value !== '' && !array_key_exists((string) $value, $allowed)) {
+            if ($value === null || $value === '') {
+                continue;
+            }
+            $tokens = in_array($field, ['exposure_type', 'body_part_exposed'], true)
+                ? BiteIntakeContract::parseMultiValue($value)
+                : [(string) $value];
+            $invalidTokens = array_values(array_filter(
+                $tokens,
+                static fn (string $token): bool => ! array_key_exists($token, $allowed),
+            ));
+            if ($invalidTokens !== []) {
                 $rows[] = $this->row(
                     'intake',
                     $intake->intake_id,

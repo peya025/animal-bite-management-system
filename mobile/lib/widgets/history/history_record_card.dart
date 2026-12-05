@@ -743,8 +743,8 @@ class _HistoryTimelineItemState extends State<HistoryTimelineItem> {
     }
   }
 
-  String _formatExposureMode(String? raw) {
-    return switch (raw?.toLowerCase()) {
+  String _formatSingleExposureMode(String raw) {
+    return switch (raw.toLowerCase()) {
       'nibbling_uncovered_skin' || 'nibbling_uncovered' || 'lick' =>
         'Saliva or licking on intact skin',
       'nibbling_broken_skin' || 'nibbling_wounded' =>
@@ -755,8 +755,19 @@ class _HistoryTimelineItemState extends State<HistoryTimelineItem> {
         'Handling or ingestion of raw animal tissue',
       'unsure' => 'Unsure',
       'non_bite' => 'Non-bite exposure',
-      _ => raw ?? 'Not specified',
+      _ => raw,
     };
+  }
+
+  String _formatExposureMode(String? raw) {
+    if (raw == null || raw.trim().isEmpty) return 'Not specified';
+    final parts = raw
+        .split(',')
+        .map((e) => e.trim())
+        .where((e) => e.isNotEmpty)
+        .map(_formatSingleExposureMode)
+        .toList();
+    return parts.isEmpty ? 'Not specified' : parts.join(', ');
   }
 
   String _formatSpecies(String? raw) {
@@ -776,16 +787,27 @@ class _HistoryTimelineItemState extends State<HistoryTimelineItem> {
     };
   }
 
-  String _formatBodyPart(String? raw) {
-    return switch (raw?.toLowerCase()) {
+  String _formatSingleBodyPart(String raw) {
+    return switch (raw.toLowerCase()) {
       'lower_extremities' => 'Lower extremities (leg or foot)',
       'upper_extremities' => 'Upper extremities (arm or hand)',
       'head_neck' => 'Head and neck',
       'trunk_torso' => 'Trunk or torso',
       'multiple_sites' => 'Multiple sites',
       'na_ingestion' => 'Not applicable for ingestion or handling',
-      _ => raw ?? 'Not specified',
+      _ => raw,
     };
+  }
+
+  String _formatBodyPart(String? raw) {
+    if (raw == null || raw.trim().isEmpty) return 'Not specified';
+    final parts = raw
+        .split(',')
+        .map((e) => e.trim())
+        .where((e) => e.isNotEmpty)
+        .map(_formatSingleBodyPart)
+        .toList();
+    return parts.isEmpty ? 'Not specified' : parts.join(', ');
   }
 
   Future<void> _openEditIntakeSheet(BuildContext context) async {
@@ -813,12 +835,12 @@ class _EditBiteIntakeSheet extends StatefulWidget {
 
 class _EditBiteIntakeSheetState extends State<_EditBiteIntakeSheet> {
   DateTime? _exposureDate;
-  String? _exposureType;
+  List<String> _exposureTypes = [];
   String? _animalSpecies;
   late TextEditingController _animalSpeciesOtherController;
   String? _animalOwnership;
   bool? _animalCaptured;
-  String? _bodyPartGroup;
+  List<String> _bodyPartGroups = [];
   late TextEditingController _detailController;
   late TextEditingController _placeController;
   late TextEditingController _narrativeController;
@@ -830,6 +852,26 @@ class _EditBiteIntakeSheetState extends State<_EditBiteIntakeSheet> {
   bool _isSaving = false;
   String? _validationError;
 
+  Map<String, String> get _availableExposureModes =>
+      (_config?.intake.exposureModeOptions?.isNotEmpty ?? false)
+      ? _config!.intake.exposureModeOptions!
+      : BiteIntakeContract.fallback.exposureModes;
+
+  Map<String, String> get _availableBodyPartGroups =>
+      (_config?.intake.bodyPartGroupOptions?.isNotEmpty ?? false)
+      ? _config!.intake.bodyPartGroupOptions!
+      : BiteIntakeContract.fallback.bodyPartGroups;
+
+  List<String> _validExposureSelection() {
+    final allowed = _availableExposureModes.keys.toSet();
+    return _exposureTypes.where(allowed.contains).toList();
+  }
+
+  List<String> _validBodyPartSelection() {
+    final allowed = _availableBodyPartGroups.keys.toSet();
+    return _bodyPartGroups.where(allowed.contains).toList();
+  }
+
   @override
   void initState() {
     super.initState();
@@ -839,16 +881,24 @@ class _EditBiteIntakeSheetState extends State<_EditBiteIntakeSheet> {
         ? DateTime.tryParse(intake['date_of_exposure'].toString())
         : null;
 
-    final rawExposure = intake['reported_mode_of_exposure']?.toString();
-    _exposureType = switch (rawExposure) {
-      'bite' => 'transdermal_bite',
-      'scratch' => 'scratch_abrasion',
-      'lick' => 'nibbling_uncovered_skin',
-      'non_bite' || 'other' => 'nibbling_broken_skin',
-      _ => BiteIntakeContract.fallback.exposureModes.containsKey(rawExposure)
-          ? rawExposure
-          : null,
-    };
+    final rawExposure = intake['reported_mode_of_exposure']?.toString() ?? '';
+    _exposureTypes = rawExposure
+        .split(',')
+        .map((e) => e.trim())
+        .where((e) => e.isNotEmpty)
+        .map(
+          (item) => switch (item) {
+            'bite' => 'transdermal_bite',
+            'scratch' => 'scratch_abrasion',
+            'lick' || 'nibbling_uncovered' => 'nibbling_uncovered_skin',
+            'non_bite' || 'other' || 'nibbling_wounded' =>
+              'nibbling_broken_skin',
+            'handling_ingestion' => 'handling_ingestion_raw_meat',
+            _ => item,
+          },
+        )
+        .toSet()
+        .toList();
 
     final rawSpecies = intake['animal_species']?.toString();
     _animalSpecies =
@@ -872,12 +922,13 @@ class _EditBiteIntakeSheetState extends State<_EditBiteIntakeSheet> {
     final rawCaptured = intake['animal_captured'];
     _animalCaptured = rawCaptured is bool ? rawCaptured : null;
 
-    final rawBodyPart = intake['body_part_group']?.toString();
-    _bodyPartGroup =
-        (rawBodyPart != null &&
-            BiteIntakeContract.fallback.bodyPartGroups.containsKey(rawBodyPart))
-        ? rawBodyPart
-        : null;
+    final rawBodyPart = intake['body_part_group']?.toString() ?? '';
+    _bodyPartGroups = rawBodyPart
+        .split(',')
+        .map((e) => e.trim())
+        .where((e) => e.isNotEmpty)
+        .toSet()
+        .toList();
 
     _detailController = TextEditingController(
       text: intake['body_part_detail']?.toString() ?? '',
@@ -915,6 +966,8 @@ class _EditBiteIntakeSheetState extends State<_EditBiteIntakeSheet> {
       if (!mounted) return;
       setState(() {
         _config = cfg;
+        _exposureTypes = _validExposureSelection();
+        _bodyPartGroups = _validBodyPartSelection();
         _loadingConfig = false;
       });
     } catch (e) {
@@ -974,7 +1027,7 @@ class _EditBiteIntakeSheetState extends State<_EditBiteIntakeSheet> {
       return 'Please indicate whether the wound was washed.';
     }
     if (policy.isIntakeFieldRequired('exposure_type') &&
-        (_exposureType == null || _exposureType!.isEmpty)) {
+        _validExposureSelection().isEmpty) {
       return 'Mode of exposure is required.';
     }
     if (policy.isIntakeFieldRequired('animal_type') &&
@@ -995,7 +1048,7 @@ class _EditBiteIntakeSheetState extends State<_EditBiteIntakeSheet> {
       return 'Please indicate whether the animal was captured.';
     }
     if (policy.isIntakeFieldRequired('wound_location') &&
-        (_bodyPartGroup == null || _bodyPartGroup!.isEmpty) &&
+        _validBodyPartSelection().isEmpty &&
         _detailController.text.trim().isEmpty) {
       return 'Body part exposed is required.';
     }
@@ -1040,17 +1093,23 @@ class _EditBiteIntakeSheetState extends State<_EditBiteIntakeSheet> {
         return;
       }
 
+      final validModes = _validExposureSelection();
+      final validBodyParts = _validBodyPartSelection();
       final payload = ConfiguredPayloadBuilder.buildIntakeUpdatePayload(
         policy: policy,
         dateOfExposure: _exposureDate,
         placeOfExposure: _placeController.text,
         siteWashed: _siteWashed,
-        reportedModeOfExposure: _exposureType,
+        reportedModeOfExposure: validModes.isEmpty
+            ? null
+            : validModes.join(','),
         animalSpecies: _animalSpecies,
         animalSpeciesOther: _animalSpeciesOtherController.text,
         animalOwnership: _animalOwnership,
         animalCaptured: _animalCaptured,
-        bodyPartGroup: _bodyPartGroup,
+        bodyPartGroup: validBodyParts.isEmpty
+            ? null
+            : validBodyParts.join(','),
         bodyPartDetail: _detailController.text,
         incidentNarrative: _narrativeController.text,
       );
@@ -1282,24 +1341,19 @@ class _EditBiteIntakeSheetState extends State<_EditBiteIntakeSheet> {
                           Wrap(
                             spacing: 8,
                             runSpacing: 6,
-                            children: BiteIntakeContract
-                                .fallback
-                                .exposureModes
-                                .entries
+                            children: _availableExposureModes.entries
                                 .map(
-                                  (e) => _choiceChip(
+                                  (e) => _multiChip(
                                     e.value,
                                     e.key,
-                                    _exposureType,
-                                    (val) => setState(
-                                      () => _exposureType =
-                                          (_exposureType == val &&
-                                              !policy.isIntakeFieldRequired(
-                                                'exposure_type',
-                                              ))
-                                          ? null
-                                          : val,
-                                    ),
+                                    _exposureTypes.contains(e.key),
+                                    (val) => setState(() {
+                                      if (_exposureTypes.contains(val)) {
+                                        _exposureTypes.remove(val);
+                                      } else {
+                                        _exposureTypes.add(val);
+                                      }
+                                    }),
                                   ),
                                 )
                                 .toList(),
@@ -1432,42 +1486,25 @@ class _EditBiteIntakeSheetState extends State<_EditBiteIntakeSheet> {
                                 ? 'Body Part Exposed *'
                                 : 'Body Part Exposed',
                           ),
-                          Container(
-                            padding: const EdgeInsets.symmetric(horizontal: 12),
-                            decoration: BoxDecoration(
-                              border: Border.all(
-                                color: const Color(0xFFD1D5DB),
-                              ),
-                              borderRadius: BorderRadius.circular(10),
-                            ),
-                            child: DropdownButtonHideUnderline(
-                              child: DropdownButton<String>(
-                                isExpanded: true,
-                                value: _bodyPartGroup,
-                                hint: const Text('Select body-part group'),
-                                items: [
-                                  if (!policy.isIntakeFieldRequired(
-                                    'wound_location',
-                                  ))
-                                    const DropdownMenuItem<String>(
-                                      value: null,
-                                      child: Text('Not specified'),
-                                    ),
-                                  ...BiteIntakeContract
-                                      .fallback
-                                      .bodyPartGroups
-                                      .entries
-                                      .map(
-                                        (e) => DropdownMenuItem(
-                                          value: e.key,
-                                          child: Text(e.value),
-                                        ),
-                                      ),
-                                ],
-                                onChanged: (val) =>
-                                    setState(() => _bodyPartGroup = val),
-                              ),
-                            ),
+                          Wrap(
+                            spacing: 8,
+                            runSpacing: 6,
+                            children: _availableBodyPartGroups.entries
+                                .map(
+                                  (e) => _multiChip(
+                                    e.value,
+                                    e.key,
+                                    _bodyPartGroups.contains(e.key),
+                                    (val) => setState(() {
+                                      if (_bodyPartGroups.contains(val)) {
+                                        _bodyPartGroups.remove(val);
+                                      } else {
+                                        _bodyPartGroups.add(val);
+                                      }
+                                    }),
+                                  ),
+                                )
+                                .toList(),
                           ),
                           const SizedBox(height: 14),
                           _label('Specific Wound Location (Optional)'),
@@ -1631,6 +1668,34 @@ class _EditBiteIntakeSheetState extends State<_EditBiteIntakeSheet> {
           fontWeight: FontWeight.w600,
           color: Color(0xFF374151),
         ),
+      ),
+    );
+  }
+
+  Widget _multiChip(
+    String label,
+    String value,
+    bool isSelected,
+    ValueChanged<String> onToggled,
+  ) {
+    return FilterChip(
+      label: Text(label),
+      selected: isSelected,
+      onSelected: (_) => onToggled(value),
+      selectedColor: const Color(0xFFE1F5EE),
+      checkmarkColor: const Color(0xFF0F766E),
+      backgroundColor: Colors.white,
+      labelStyle: TextStyle(
+        fontSize: 11.5,
+        fontWeight: isSelected ? FontWeight.w700 : FontWeight.w500,
+        color: isSelected ? const Color(0xFF0F766E) : const Color(0xFF4B5563),
+      ),
+      side: BorderSide(
+        color: isSelected ? const Color(0xFF1D9E75) : const Color(0xFFD1D5DB),
+        width: isSelected ? 1.2 : 0.8,
+      ),
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(10),
       ),
     );
   }

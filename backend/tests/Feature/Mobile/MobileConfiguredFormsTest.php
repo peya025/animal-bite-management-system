@@ -337,4 +337,120 @@ class MobileConfiguredFormsTest extends TestCase
             ->assertJsonPath('patient_reported_intake.animal_available', false)
             ->assertJsonPath('patient_reported_intake.animal_condition_reported', 'apparently_healthy');
     }
+
+    public function test_mobile_intake_accepts_multiple_exposure_modes_and_body_part_groups(): void
+    {
+        $payload = $this->booking([
+            'reported_mode_of_exposure' => 'scratch_abrasion,transdermal_bite',
+            'body_part_group' => 'head_neck,upper_extremities',
+        ]);
+
+        $response = $this->postJson('/api/mobile/appointments', $payload)->assertCreated();
+        $intake = BiteIncidentIntake::where('appointment_id', $response->json('appointment_id'))->firstOrFail();
+
+        $this->assertSame('scratch_abrasion,transdermal_bite', $intake->exposure_type);
+        $this->assertSame('head_neck,upper_extremities', $intake->body_part_exposed);
+
+        // Also supports JSON array payloads and rejects unknown option keys.
+        $this->putJson('/api/mobile/appointments/'.$response->json('appointment_id').'/intake', [
+            'reported_mode_of_exposure' => ['nibbling_broken_skin', 'transdermal_bite'],
+            'body_part_group' => ['lower_extremities', 'trunk_torso'],
+        ])->assertOk();
+
+        $intake->refresh();
+        $this->assertSame('nibbling_broken_skin,transdermal_bite', $intake->exposure_type);
+        $this->assertSame('lower_extremities,trunk_torso', $intake->body_part_exposed);
+
+        $this->putJson('/api/mobile/appointments/'.$response->json('appointment_id').'/intake', [
+            'reported_mode_of_exposure' => 'transdermal_bite,not_a_valid_mode',
+        ])->assertUnprocessable()
+            ->assertJsonValidationErrors('intake.exposure_type');
+
+        $this->putJson('/api/mobile/appointments/'.$response->json('appointment_id').'/intake', [
+            'body_part_group' => 'head_neck,invalid_body_part',
+        ])->assertUnprocessable()
+            ->assertJsonValidationErrors('intake.body_part_exposed');
+    }
+
+    public function test_animal_observation_condition_and_history_rules_are_enforced_without_deadlocks(): void
+    {
+        // 1. Hidden rules strip values and child fields cleanly.
+        $this->configure([
+            'animal_available' => 'hidden',
+            'animal_condition_reported' => 'hidden',
+            'past_bite_history' => 'hidden',
+            'prior_pep_status' => 'hidden',
+        ]);
+
+        $hiddenRes = $this->postJson('/api/mobile/appointments', $this->booking([
+            'animal_available_for_observation' => true,
+            'animal_condition_reported' => 'apparently_healthy',
+            'past_bite_history' => 'yes',
+            'past_bite_dates' => 'June 2024',
+            'prior_pep_status' => 'completed',
+            'prior_pep_date' => '2024-06-20',
+            'prior_pep_facility' => 'Tagoloan RHU',
+        ]))->assertCreated();
+
+        $hiddenIntake = BiteIncidentIntake::where('appointment_id', $hiddenRes->json('appointment_id'))->firstOrFail();
+        $this->assertNull($hiddenIntake->animal_available);
+        $this->assertNull($hiddenIntake->animal_condition_reported);
+        $this->assertNull($hiddenIntake->past_bite_history);
+        $this->assertNull($hiddenIntake->past_bite_dates);
+        $this->assertNull($hiddenIntake->prior_pep_status);
+        $this->assertNull($hiddenIntake->prior_pep_date);
+        $this->assertNull($hiddenIntake->prior_pep_facility);
+
+        // Cancel that appointment so next bookings don't hit duplicate consultation guard.
+        $this->patchJson('/api/mobile/appointments/'.$hiddenRes->json('appointment_id').'/cancel', [
+            'reason' => 'Test cleanup',
+        ])->assertOk();
+
+        // 2. Required rules enforce presence, and prior_pep_status does NOT deadlock when past_bite_history is 'no'.
+        $this->configure([
+            'animal_available' => 'required',
+            'animal_condition_reported' => 'required',
+            'past_bite_history' => 'required',
+            'prior_pep_status' => 'required',
+        ]);
+
+        $this->postJson('/api/mobile/appointments', $this->booking())
+            ->assertUnprocessable()
+            ->assertJsonValidationErrors([
+                'intake.animal_available',
+                'intake.animal_condition_reported',
+                'intake.past_bite_history',
+            ]);
+
+        $noPastBiteRes = $this->postJson('/api/mobile/appointments', $this->booking([
+            'animal_available_for_observation' => false,
+            'animal_condition_reported' => 'unknown',
+            'past_bite_history' => 'no',
+        ]))->assertCreated();
+
+        $this->patchJson('/api/mobile/appointments/'.$noPastBiteRes->json('appointment_id').'/cancel', [
+            'reason' => 'Test cleanup',
+        ])->assertOk();
+
+        // When past_bite_history is 'yes', prior_pep_status IS required.
+        $this->postJson('/api/mobile/appointments', $this->booking([
+            'animal_available_for_observation' => true,
+            'animal_condition_reported' => 'apparently_healthy',
+            'past_bite_history' => 'yes',
+        ]))->assertUnprocessable()
+            ->assertJsonValidationErrors('intake.prior_pep_status');
+
+        $yesPastBiteRes = $this->postJson('/api/mobile/appointments', $this->booking([
+            'animal_available_for_observation' => true,
+            'animal_condition_reported' => 'apparently_healthy',
+            'past_bite_history' => 'yes',
+            'prior_pep_status' => 'completed',
+        ]))->assertCreated();
+
+        $yesIntake = BiteIncidentIntake::where('appointment_id', $yesPastBiteRes->json('appointment_id'))->firstOrFail();
+        $this->assertTrue($yesIntake->animal_available);
+        $this->assertSame('apparently_healthy', $yesIntake->animal_condition_reported);
+        $this->assertSame('yes', $yesIntake->past_bite_history);
+        $this->assertSame('completed', $yesIntake->prior_pep_status);
+    }
 }

@@ -225,7 +225,7 @@ class VaccinationRecordService
             $assessmentUpdates = array_filter([
                 'bite_date'                 => $validated['date_of_exposure'] ?? null,
                 'exposure_mode'             => $verifiedMode,
-                'exposure_type'             => $verifiedMode ? $exposureTypeMap[$verifiedMode] : null,
+                'exposure_type'             => $verifiedMode ? ($exposureTypeMap[$verifiedMode] ?? 'other') : null,
                 'body_part_exposed'         => $verifiedBodyPart,
                 'site_number'               => $validated['body_part_detail'] ?? null,
                 'animal_type'               => $animalType ?: null,

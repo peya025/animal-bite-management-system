@@ -437,7 +437,7 @@ export default function PatientDetailsModal({
   const { user } = useAuth();
   const userData = localStorage.getItem('userData');
   const userRole = user?.role || (userData ? (JSON.parse(userData)?.role ?? '') : '');
-  const canRegisterExposure = ['registration', 'developer'].includes(userRole?.toLowerCase());
+  const canRegisterExposure = ['registration', 'admin', 'developer'].includes(userRole?.toLowerCase());
 
   const getInitialNewExposure = () => ({
     bite_date: new Date().toISOString().slice(0, 10),

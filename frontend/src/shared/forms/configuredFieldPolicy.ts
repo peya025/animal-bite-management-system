@@ -81,8 +81,12 @@ export const ENCLOSING_SECTION_BY_FIELD: Record<
   animal_type: 'bite_intake_section_enabled',
   animal_status: 'bite_intake_section_enabled',
   animal_captured: 'bite_intake_section_enabled',
+  animal_available: 'bite_intake_section_enabled',
+  animal_condition_reported: 'bite_intake_section_enabled',
   wound_location: 'bite_intake_section_enabled',
   patient_description: 'bite_intake_section_enabled',
+  past_bite_history: 'bite_intake_section_enabled',
+  prior_pep_status: 'bite_intake_section_enabled',
 
   // Section 2: Triage & Clinical Assessment
   exposure_category: 'triage_section_enabled',
@@ -178,8 +182,12 @@ export const FIELD_SURFACES: Record<keyof FieldRules, FieldPolicySurface[]> = {
   animal_type: ['mobile_intake', 'web_form1', 'web_form3'],
   animal_status: ['mobile_intake', 'web_form1', 'web_form3'],
   animal_captured: ['mobile_intake', 'web_form1', 'web_form3'],
+  animal_available: ['mobile_intake', 'web_form3'],
+  animal_condition_reported: ['mobile_intake', 'web_form3'],
   wound_location: ['mobile_intake', 'web_form1'],
   patient_description: ['mobile_intake', 'web_form1'],
+  past_bite_history: ['mobile_intake', 'web_form3'],
+  prior_pep_status: ['mobile_intake', 'web_form3'],
 
   exposure_category: ['web_form2'],
   bite_site: ['web_form2'],

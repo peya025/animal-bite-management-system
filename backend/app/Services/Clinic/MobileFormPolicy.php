@@ -134,6 +134,18 @@ class MobileFormPolicy
             if ($field === 'exposure_type') {
                 unset($input['exposure_mode'], $input['mode_of_exposure']);
             }
+            if ($field === 'past_bite_history') {
+                unset($input['past_bite_dates']);
+            }
+            if ($field === 'prior_pep_status') {
+                unset(
+                    $input['prior_pep_date'],
+                    $input['prior_pep_facility'],
+                    $input['prior_rabies_vaccination'],
+                    $input['prior_vaccination_date'],
+                    $input['prior_vaccination_facility'],
+                );
+            }
         }
         return $input;
     }
@@ -145,8 +157,8 @@ class MobileFormPolicy
         }
         $rules = BiteIntakeContract::validationRules();
         $allowedClinical = app(ClinicModuleConfigService::class)->getAllowedClinicalOptionKeysForConfig($this->config);
-        $rules['intake.exposure_type'] = ['required', 'in:'.implode(',', $allowedClinical['exposure_modes'])];
-        $rules['intake.body_part_exposed'] = ['nullable', 'in:'.implode(',', $allowedClinical['body_part_groups'])];
+        $rules['intake.exposure_type'] = ['required', 'string', BiteIntakeContract::multiValueRule($allowedClinical['exposure_modes'])];
+        $rules['intake.body_part_exposed'] = ['nullable', 'string', BiteIntakeContract::multiValueRule($allowedClinical['body_part_groups'])];
         foreach (FormFieldCatalog::INTAKE_FIELDS as $field) {
             $key = 'intake.'.$field;
             if (! $this->visible($field)) {
@@ -154,6 +166,16 @@ class MobileFormPolicy
                 if ($field === 'wound_location') {
                     $rules['intake.body_part_exposed'] = ['prohibited'];
                     $rules['intake.laterality'] = ['prohibited'];
+                }
+                if ($field === 'past_bite_history') {
+                    $rules['intake.past_bite_dates'] = ['prohibited'];
+                }
+                if ($field === 'prior_pep_status') {
+                    $rules['intake.prior_pep_date'] = ['prohibited'];
+                    $rules['intake.prior_pep_facility'] = ['prohibited'];
+                    $rules['intake.prior_rabies_vaccination'] = ['prohibited'];
+                    $rules['intake.prior_vaccination_date'] = ['prohibited'];
+                    $rules['intake.prior_vaccination_facility'] = ['prohibited'];
                 }
             } elseif ($this->required($field)) {
                 $rules[$key] = array_values(array_filter($rules[$key], fn ($rule) => $rule !== 'nullable' && $rule !== 'required'));
@@ -164,6 +186,14 @@ class MobileFormPolicy
                         array_unshift($rules[$key], 'sometimes', 'required_without:intake.body_part_exposed');
                     } else {
                         array_unshift($rules[$key], 'required_without:intake.body_part_exposed');
+                    }
+                } elseif ($field === 'prior_pep_status' && $this->visible('past_bite_history')) {
+                    // Conditional on past_bite_history == 'yes' when past_bite_history is visible.
+                    array_unshift($rules[$key], 'nullable');
+                    if ($update) {
+                        array_unshift($rules[$key], 'sometimes', 'required_if:intake.past_bite_history,yes');
+                    } else {
+                        array_unshift($rules[$key], 'required_if:intake.past_bite_history,yes');
                     }
                 } else {
                     array_unshift($rules[$key], ...($update ? ['sometimes', 'required'] : ['required']));

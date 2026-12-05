@@ -40,16 +40,13 @@ class StepIncident extends StatelessWidget {
     required this.onWashMethodChanged,
     required this.washMethods,
     required this.washDurationController,
-    required this.exposureType,
-    required this.onExposureTypeChanged,
+    required this.selectedExposureTypes,
+    required this.onToggleExposureType,
     required this.exposureModes,
-    required this.bodyPartGroup,
-    required this.onBodyPartGroupChanged,
+    required this.selectedBodyPartGroups,
+    required this.onToggleBodyPartGroup,
     required this.bodyPartGroups,
     required this.bodyPartDetailController,
-    required this.laterality,
-    required this.onLateralityChanged,
-    required this.lateralityOptions,
     required this.descriptionController,
     required this.isReferred,
     required this.onReferredChanged,
@@ -97,16 +94,13 @@ class StepIncident extends StatelessWidget {
   final ValueChanged<String?> onWashMethodChanged;
   final Map<String, String> washMethods;
   final TextEditingController washDurationController;
-  final String? exposureType;
-  final ValueChanged<String?> onExposureTypeChanged;
+  final List<String> selectedExposureTypes;
+  final ValueChanged<String> onToggleExposureType;
   final Map<String, String> exposureModes;
-  final String? bodyPartGroup;
-  final ValueChanged<String?> onBodyPartGroupChanged;
+  final List<String> selectedBodyPartGroups;
+  final ValueChanged<String> onToggleBodyPartGroup;
   final Map<String, String> bodyPartGroups;
   final TextEditingController bodyPartDetailController;
-  final String? laterality;
-  final ValueChanged<String?> onLateralityChanged;
-  final Map<String, String> lateralityOptions;
   final TextEditingController descriptionController;
   final bool isReferred;
   final ValueChanged<bool> onReferredChanged;
@@ -442,7 +436,7 @@ class StepIncident extends StatelessWidget {
           if (showExposure)
             RequiredIntakeGroup(
               key: const ValueKey('exposure-validation'),
-              valid: !reqExposure || exposureType != null,
+              valid: !reqExposure || selectedExposureTypes.isNotEmpty,
               message: 'Please select the mode of exposure.',
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -450,11 +444,15 @@ class StepIncident extends StatelessWidget {
                   IntakeFieldLabel(
                     reqExposure ? 'Mode of exposure *' : 'Mode of exposure',
                   ),
+                  const Text(
+                    'Select all that apply',
+                    style: TextStyle(fontSize: 11.5, color: AppColors.gray600),
+                  ),
+                  const SizedBox(height: 4),
                   ...exposureModes.entries.map(
-                    (opt) => RadioListTile<String>(
-                      value: opt.key,
-                      groupValue: exposureType,
-                      toggleable: !reqExposure,
+                    (opt) => CheckboxListTile(
+                      value: selectedExposureTypes.contains(opt.key),
+                      controlAffinity: ListTileControlAffinity.leading,
                       title: Text(
                         opt.value,
                         style: const TextStyle(fontSize: 13),
@@ -462,7 +460,9 @@ class StepIncident extends StatelessWidget {
                       contentPadding: EdgeInsets.zero,
                       visualDensity: VisualDensity.compact,
                       activeColor: AppColors.primary,
-                      onChanged: isSubmitting ? null : onExposureTypeChanged,
+                      onChanged: isSubmitting
+                          ? null
+                          : (_) => onToggleExposureType(opt.key),
                     ),
                   ),
                   const SizedBox(height: 16),
@@ -475,7 +475,7 @@ class StepIncident extends StatelessWidget {
               key: const ValueKey('body-part-validation'),
               valid:
                   !reqWound ||
-                  bodyPartGroup != null ||
+                  selectedBodyPartGroups.isNotEmpty ||
                   bodyPartDetailController.text.trim().isNotEmpty,
               message: 'Please select the body-part group.',
               child: Column(
@@ -484,11 +484,15 @@ class StepIncident extends StatelessWidget {
                   IntakeFieldLabel(
                     reqWound ? 'Body-part group *' : 'Body-part group',
                   ),
+                  const Text(
+                    'Select all that apply',
+                    style: TextStyle(fontSize: 11.5, color: AppColors.gray600),
+                  ),
+                  const SizedBox(height: 4),
                   ...bodyPartGroups.entries.map(
-                    (opt) => RadioListTile<String>(
-                      value: opt.key,
-                      groupValue: bodyPartGroup,
-                      toggleable: !reqWound,
+                    (opt) => CheckboxListTile(
+                      value: selectedBodyPartGroups.contains(opt.key),
+                      controlAffinity: ListTileControlAffinity.leading,
                       title: Text(
                         opt.value,
                         style: const TextStyle(fontSize: 13),
@@ -496,7 +500,9 @@ class StepIncident extends StatelessWidget {
                       contentPadding: EdgeInsets.zero,
                       visualDensity: VisualDensity.compact,
                       activeColor: AppColors.primary,
-                      onChanged: isSubmitting ? null : onBodyPartGroupChanged,
+                      onChanged: isSubmitting
+                          ? null
+                          : (_) => onToggleBodyPartGroup(opt.key),
                     ),
                   ),
                   const SizedBox(height: 16),
@@ -511,26 +517,6 @@ class StepIncident extends StatelessWidget {
               decoration: const InputDecoration(
                 hintText: 'e.g. palm, index finger, lower leg',
               ),
-            ),
-            const SizedBox(height: 16),
-
-            const IntakeFieldLabel('Side of body'),
-            DropdownButtonFormField<String>(
-              isExpanded: true,
-              initialValue: laterality,
-              hint: const Text('Select side'),
-              items: lateralityOptions.entries
-                  .map(
-                    (e) => DropdownMenuItem(
-                      value: e.key,
-                      child: Text(
-                        e.value,
-                        style: const TextStyle(fontSize: 13),
-                      ),
-                    ),
-                  )
-                  .toList(),
-              onChanged: isSubmitting ? null : onLateralityChanged,
             ),
             const SizedBox(height: 18),
           ],

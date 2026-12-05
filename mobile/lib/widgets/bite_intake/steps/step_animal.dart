@@ -102,6 +102,14 @@ class StepAnimal extends StatelessWidget {
     final reqAnimalStatus = policy.isIntakeFieldRequired('animal_status');
     final showAnimalCaptured = policy.isIntakeFieldVisible('animal_captured');
     final reqAnimalCaptured = policy.isIntakeFieldRequired('animal_captured');
+    final showAnimalAvailable = policy.isIntakeFieldVisible('animal_available');
+    final reqAnimalAvailable = policy.isIntakeFieldRequired('animal_available');
+    final showAnimalCondition = policy.isIntakeFieldVisible(
+      'animal_condition_reported',
+    );
+    final reqAnimalCondition = policy.isIntakeFieldRequired(
+      'animal_condition_reported',
+    );
 
     return MenuSurface(
       padding: const EdgeInsets.all(16),
@@ -246,30 +254,52 @@ class StepAnimal extends StatelessWidget {
             ),
           ],
 
-          const IntakeFieldLabel('Is the animal available for observation?'),
-          DropdownButtonFormField<bool?>(
-            isExpanded: true,
-            initialValue: animalAvailable,
-            items: const [
-              DropdownMenuItem<bool?>(
-                value: null,
-                child: Text('Unsure / not known'),
+          if (showAnimalAvailable) ...[
+            IntakeFieldLabel(
+              reqAnimalAvailable
+                  ? 'Is the animal available for observation? *'
+                  : 'Is the animal available for observation?',
+            ),
+            DropdownButtonFormField<bool?>(
+              isExpanded: true,
+              initialValue: animalAvailable,
+              items: [
+                if (!reqAnimalAvailable)
+                  const DropdownMenuItem<bool?>(
+                    value: null,
+                    child: Text('Unsure / not known'),
+                  ),
+                const DropdownMenuItem<bool?>(value: true, child: Text('Yes')),
+                const DropdownMenuItem<bool?>(value: false, child: Text('No')),
+              ],
+              hint: Text(
+                reqAnimalAvailable ? 'Select Yes or No' : 'Unsure / not known',
               ),
-              DropdownMenuItem<bool?>(value: true, child: Text('Yes')),
-              DropdownMenuItem<bool?>(value: false, child: Text('No')),
-            ],
-            hint: const Text('Unsure / not known'),
-            onChanged: isSubmitting ? null : onAnimalAvailableChanged,
-          ),
-          const SizedBox(height: 14),
+              validator: (v) => (reqAnimalAvailable && v == null)
+                  ? 'Please indicate whether the animal is available for observation.'
+                  : null,
+              onChanged: isSubmitting ? null : onAnimalAvailableChanged,
+            ),
+            const SizedBox(height: 14),
+          ],
 
-          const IntakeFieldLabel('Animal condition as observed or reported'),
-          DropdownButtonFormField<String>(
-            isExpanded: true,
-            initialValue: animalConditionReported,
-            hint: const Text('Select condition'),
-            items: animalConditionOptions.entries
-                .map(
+          if (showAnimalCondition) ...[
+            IntakeFieldLabel(
+              reqAnimalCondition
+                  ? 'Animal condition as observed or reported *'
+                  : 'Animal condition as observed or reported',
+            ),
+            DropdownButtonFormField<String>(
+              isExpanded: true,
+              initialValue: animalConditionReported,
+              hint: const Text('Select condition'),
+              items: [
+                if (!reqAnimalCondition && animalConditionReported != null)
+                  const DropdownMenuItem<String>(
+                    value: null,
+                    child: Text('Not specified'),
+                  ),
+                ...animalConditionOptions.entries.map(
                   (entry) => DropdownMenuItem(
                     value: entry.key,
                     child: Text(
@@ -277,10 +307,14 @@ class StepAnimal extends StatelessWidget {
                       style: const TextStyle(fontSize: 13),
                     ),
                   ),
-                )
-                .toList(),
-            onChanged: isSubmitting ? null : onAnimalConditionChanged,
-          ),
+                ),
+              ],
+              validator: (v) => (reqAnimalCondition && (v == null || v.isEmpty))
+                  ? 'Please select the reported animal condition.'
+                  : null,
+              onChanged: isSubmitting ? null : onAnimalConditionChanged,
+            ),
+          ],
         ],
       ),
     );

@@ -22,10 +22,9 @@ class StepReview extends StatelessWidget {
     required this.siteWashed,
     required this.washMethod,
     required this.washDurationMinutes,
-    required this.exposureType,
-    required this.bodyPartGroup,
+    required this.exposureTypes,
+    required this.bodyPartGroups,
     required this.bodyPartDetail,
-    required this.laterality,
     required this.description,
     required this.isReferred,
     required this.referralFacility,
@@ -61,10 +60,9 @@ class StepReview extends StatelessWidget {
   final bool? siteWashed;
   final String? washMethod;
   final int? washDurationMinutes;
-  final String? exposureType;
-  final String? bodyPartGroup;
+  final List<String> exposureTypes;
+  final List<String> bodyPartGroups;
   final String? bodyPartDetail;
-  final String? laterality;
   final String? description;
   final bool isReferred;
   final String? referralFacility;
@@ -263,28 +261,25 @@ class StepReview extends StatelessWidget {
                 if (policy.isIntakeFieldVisible('exposure_type'))
                   IntakeReviewRow(
                     label: 'Mode of exposure',
-                    value:
-                        contract.exposureModes[exposureType] ??
-                        exposureType ??
-                        '—',
+                    value: exposureTypes.isEmpty
+                        ? '—'
+                        : exposureTypes
+                              .map((key) => contract.exposureModes[key] ?? key)
+                              .join(', '),
                   ),
                 if (policy.isIntakeFieldVisible('wound_location')) ...[
                   IntakeReviewRow(
                     label: 'Body-part group',
-                    value:
-                        contract.bodyPartGroups[bodyPartGroup] ??
-                        bodyPartGroup ??
-                        '—',
+                    value: bodyPartGroups.isEmpty
+                        ? '—'
+                        : bodyPartGroups
+                              .map((key) => contract.bodyPartGroups[key] ?? key)
+                              .join(', '),
                   ),
                   if (bodyPartDetail != null && bodyPartDetail!.isNotEmpty)
                     IntakeReviewRow(
                       label: 'Specific location',
                       value: bodyPartDetail!,
-                    ),
-                  if (laterality != null)
-                    IntakeReviewRow(
-                      label: 'Side of body',
-                      value: contract.laterality[laterality] ?? laterality!,
                     ),
                 ],
                 if (policy.isIntakeFieldVisible('patient_description') &&
@@ -371,13 +366,15 @@ class StepReview extends StatelessWidget {
                         ? 'Unsure / not known'
                         : (animalCaptured! ? 'Yes' : 'No'),
                   ),
-                IntakeReviewRow(
-                  label: 'Available for observation',
-                  value: animalAvailable == null
-                      ? 'Unsure / not known'
-                      : (animalAvailable! ? 'Yes' : 'No'),
-                ),
-                if (animalConditionReported != null)
+                if (policy.isIntakeFieldVisible('animal_available'))
+                  IntakeReviewRow(
+                    label: 'Available for observation',
+                    value: animalAvailable == null
+                        ? 'Unsure / not known'
+                        : (animalAvailable! ? 'Yes' : 'No'),
+                  ),
+                if (policy.isIntakeFieldVisible('animal_condition_reported') &&
+                    animalConditionReported != null)
                   IntakeReviewRow(
                     label: 'Reported condition',
                     value:
@@ -404,21 +401,25 @@ class StepReview extends StatelessWidget {
                   isSubmitting: isSubmitting,
                 ),
                 const SizedBox(height: 8),
-                IntakeReviewRow(
-                  label: 'Past bite history',
-                  value:
-                      contract.pastBiteHistory[pastBiteHistory] ??
-                      pastBiteHistory ??
-                      'Not reported',
-                ),
-                if (pastBiteHistory == 'yes' &&
-                    pastBiteDates != null &&
-                    pastBiteDates!.isNotEmpty)
+                if (policy.isIntakeFieldVisible('past_bite_history')) ...[
                   IntakeReviewRow(
-                    label: 'Past bite date(s)',
-                    value: pastBiteDates!,
+                    label: 'Past bite history',
+                    value:
+                        contract.pastBiteHistory[pastBiteHistory] ??
+                        pastBiteHistory ??
+                        'Not reported',
                   ),
-                if (pastBiteHistory == 'yes') ...[
+                  if (pastBiteHistory == 'yes' &&
+                      pastBiteDates != null &&
+                      pastBiteDates!.isNotEmpty)
+                    IntakeReviewRow(
+                      label: 'Past bite date(s)',
+                      value: pastBiteDates!,
+                    ),
+                ],
+                if (policy.isPriorPepVisible(
+                  pastBiteHistory: pastBiteHistory,
+                )) ...[
                   IntakeReviewRow(
                     label: 'Prior PEP vaccination',
                     value:

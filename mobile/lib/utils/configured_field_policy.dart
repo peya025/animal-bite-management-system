@@ -50,8 +50,12 @@ class ConfiguredFieldPolicy {
     'animal_type',
     'animal_status',
     'animal_captured',
+    'animal_available',
+    'animal_condition_reported',
     'wound_location',
     'patient_description',
+    'past_bite_history',
+    'prior_pep_status',
   ];
 
   static const _profileSectionsByField = <String, String>{
@@ -255,12 +259,29 @@ class ConfiguredFieldPolicy {
   bool isIntakeFieldVisible(String field) =>
       isIntakeSectionEnabled && rawIntakeRule(field) != 'hidden';
 
-  bool isIntakeFieldRequired(String field, {String? animalType}) {
+  bool get isHistoryStepVisible =>
+      isIntakeSectionEnabled &&
+      (isIntakeFieldVisible('past_bite_history') ||
+          isIntakeFieldVisible('prior_pep_status'));
+
+  bool isPriorPepVisible({String? pastBiteHistory}) =>
+      isIntakeFieldVisible('prior_pep_status') &&
+      (!isIntakeFieldVisible('past_bite_history') || pastBiteHistory == 'yes');
+
+  bool isIntakeFieldRequired(
+    String field, {
+    String? animalType,
+    String? pastBiteHistory,
+  }) {
     if (!isIntakeFieldVisible(field)) {
       return false;
     }
     if (field == 'animal_type_others') {
       return isIntakeFieldVisible('animal_type') && animalType == 'other';
+    }
+    if (field == 'prior_pep_status') {
+      return isPriorPepVisible(pastBiteHistory: pastBiteHistory) &&
+          rawIntakeRule(field) == 'required';
     }
     return rawIntakeRule(field) == 'required';
   }
@@ -273,7 +294,7 @@ class ConfiguredFieldPolicy {
     if (isIntakeSectionEnabled) ...[
       IntakeStepId.incident,
       IntakeStepId.animal,
-      IntakeStepId.history,
+      if (isHistoryStepVisible) IntakeStepId.history,
     ],
     IntakeStepId.review,
   ];

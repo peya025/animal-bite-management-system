@@ -79,14 +79,23 @@ export default function ExposureAssessmentSection({ patientReportedIntake }: Pro
     ...Object.fromEntries(clinicalOptions.body_part_groups.map((o) => [o.key, o.label])),
   };
 
+  const formatMulti = (raw: unknown, labels: Record<string, string>): string | null => {
+    if (isEmpty(raw)) return null;
+    const keys = (Array.isArray(raw) ? raw : String(raw).split(','))
+      .map((item) => String(item).trim())
+      .filter(Boolean);
+    if (keys.length === 0) return null;
+    return keys.map((k) => labels[k] || display(k) || k).join(', ');
+  };
+
   const reportedMode = intake.reported_mode_of_exposure || intake.exposure_type || '';
   const reportedBodyGroup = intake.body_part_group || intake.body_part_exposed || '';
   const reportedSpecies = intake.animal_species || intake.animal_type || '';
 
   const incidentDate = display(intake.date_of_exposure || intake.bite_date);
   const incidentTime = display(intake.time_of_exposure || intake.incident_time);
-  const exposureText = resolvedExposureLabels[reportedMode] || display(reportedMode);
-  const bodyGroupText = resolvedBodyPartLabels[reportedBodyGroup] || display(reportedBodyGroup);
+  const exposureText = formatMulti(reportedMode, resolvedExposureLabels);
+  const bodyGroupText = formatMulti(reportedBodyGroup, resolvedBodyPartLabels);
   const speciesText = animalLabels[reportedSpecies] || display(reportedSpecies);
   const placeText = display(intake.place_of_exposure || intake.bite_place);
 

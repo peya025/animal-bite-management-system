@@ -24,7 +24,7 @@ class ClinicModuleConfigService
     public const SCHEMA_VERSION = 1;
 
     /**
-     * Get default field rules for all 49 canonical fields.
+     * Get default field rules for all 53 canonical fields.
      *
      * @return array<string, string>
      */
@@ -65,8 +65,12 @@ class ClinicModuleConfigService
             'animal_type'                   => 'required',
             'animal_status'                 => 'required',
             'animal_captured'               => 'optional',
+            'animal_available'              => 'optional',
+            'animal_condition_reported'     => 'optional',
             'wound_location'                => 'required',
             'patient_description'           => 'optional',
+            'past_bite_history'             => 'optional',
+            'prior_pep_status'              => 'optional',
 
             // 6. TRIAGE/ASSESSMENT FIELDS
             'exposure_category'             => 'required', // Locked LF1
@@ -175,7 +179,11 @@ class ClinicModuleConfigService
         $normalized = $this->getDefaultFieldRules();
 
         // Preserve saved values for newly introduced keys if an older client payload omits them
-        $preservedNewKeys = ['date_of_birth', 'rig_fee', 'anti_rabies_fee', 'additional_fees', 'blood_pressure', 'temperature', 'weight', 'height'];
+        $preservedNewKeys = [
+            'date_of_birth', 'rig_fee', 'anti_rabies_fee', 'additional_fees',
+            'blood_pressure', 'temperature', 'weight', 'height',
+            'animal_available', 'animal_condition_reported', 'past_bite_history', 'prior_pep_status',
+        ];
         if (!empty($fallbackRules)) {
             foreach ($preservedNewKeys as $newKey) {
                 if (isset($fallbackRules[$newKey]) && in_array($fallbackRules[$newKey], ['required', 'optional', 'hidden'], true)) {

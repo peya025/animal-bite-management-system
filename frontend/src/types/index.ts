@@ -200,8 +200,12 @@ export interface FieldRules {
   animal_type: FieldRuleValue;
   animal_status: FieldRuleValue;
   animal_captured: FieldRuleValue;
+  animal_available: FieldRuleValue;
+  animal_condition_reported: FieldRuleValue;
   wound_location: FieldRuleValue;
   patient_description: FieldRuleValue;
+  past_bite_history: FieldRuleValue;
+  prior_pep_status: FieldRuleValue;
 
   // TRIAGE/ASSESSMENT FIELDS
   exposure_category: FieldRuleValue; // Locked clinical safeguard (must be 'required')
@@ -378,8 +382,12 @@ export const DEFAULT_CANONICAL_FIELD_RULES: Readonly<FieldRules> = Object.freeze
   animal_type: 'required',
   animal_status: 'required',
   animal_captured: 'optional',
+  animal_available: 'optional',
+  animal_condition_reported: 'optional',
   wound_location: 'required',
   patient_description: 'optional',
+  past_bite_history: 'optional',
+  prior_pep_status: 'optional',
   exposure_category: 'required',
   bite_site: 'required',
   animal_observation_status: 'optional',

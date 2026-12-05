@@ -138,6 +138,25 @@ class VaccinationJourneyService
                 return !$activeIncident || $activeEpisodeNumber === 1;
             })->keyBy('dose_number');
 
+            // Include standalone mobile-booked boosters (90 = Booster 1, 365 = Booster 2)
+            // only if they belong to this active episode.
+            $activeStandaloneBoosters = [];
+            foreach ([90, 365] as $bDose) {
+                $hasBoosterRec = $activeRecords->has($bDose);
+                $hasBoosterAppt = $appointments->contains(function ($a) use ($bDose, $activeIncident, $activeEpisodeNumber) {
+                    if ((int) $a->dose_number !== $bDose) return false;
+                    if (!in_array($a->status, ['scheduled', 'confirmed', 'missed', 'completed'], true)) return false;
+                    if ($activeIncident && $a->bite_id) {
+                        return (int) $a->bite_id === (int) $activeIncident->bite_id;
+                    }
+                    return !$activeIncident || $activeEpisodeNumber === 1;
+                });
+                if (($hasBoosterRec || $hasBoosterAppt) && !in_array($bDose, $orderedDays, true)) {
+                    $activeStandaloneBoosters[] = $bDose;
+                }
+            }
+            $orderedDays = array_merge($orderedDays, $activeStandaloneBoosters);
+
             $dosesMatrix          = [];
             $hasAnyDose           = $allTreatmentRecords->isNotEmpty();
             $hasForm2             = (bool) $activeIncident;
@@ -158,9 +177,14 @@ class VaccinationJourneyService
                     return !$activeIncident || $activeEpisodeNumber === 1;
                 });
 
-                $doseLabel = $isBoosterPlan
-                    ? ($doseNum === 0 ? 'Booster (Day 0)' : "Booster (Day {$doseNum})")
-                    : ($doseNum === 0 ? 'Day 0 (Initial)' : "Day {$doseNum}");
+                $isStandaloneBooster = in_array((int) $doseNum, [90, 365], true);
+                $isBoosterPill = $isBoosterPlan || $isStandaloneBooster;
+
+                $doseLabel = $isStandaloneBooster
+                    ? ((int) $doseNum === 90 ? 'Booster 1' : 'Booster 2')
+                    : ($isBoosterPlan
+                        ? ($doseNum === 0 ? 'Booster (Day 0)' : "Booster (Day {$doseNum})")
+                        : ($doseNum === 0 ? 'Day 0 (Initial)' : "Day {$doseNum}"));
 
                 if ($record && ($record->status === 'completed' || $record->treatment_date)) {
                     $maxDoseDone = max($maxDoseDone, $doseNum);
@@ -170,7 +194,7 @@ class VaccinationJourneyService
                         'dose_number'       => $doseNum,
                         'label'             => $doseLabel,
                         'status'            => 'completed',
-                        'is_booster'        => $isBoosterPlan,
+                        'is_booster'        => $isBoosterPill,
                         'episode_number'    => $activeEpisodeNumber,
                         'administered_date' => $record->treatment_date
                             ? Carbon::parse($record->treatment_date)->format('Y-m-d')
@@ -198,9 +222,11 @@ class VaccinationJourneyService
                         $nextAppt = [
                             'appointment_id'           => $appt->appointment_id,
                             'dose_number'              => $doseNum,
-                            'label'                    => $isBoosterPlan
-                                ? ($doseNum === 0 ? 'Booster Day 0' : "Booster Day {$doseNum}")
-                                : ($doseNum === 0 ? 'Day 0' : "Day {$doseNum}"),
+                            'label'                    => $isStandaloneBooster
+                                ? ((int) $doseNum === 90 ? 'Booster 1' : 'Booster 2')
+                                : ($isBoosterPlan
+                                    ? ($doseNum === 0 ? 'Booster Day 0' : "Booster Day {$doseNum}")
+                                    : ($doseNum === 0 ? 'Day 0' : "Day {$doseNum}")),
                             'scheduled_date'           => $apptDate->format('Y-m-d'),
                             'scheduled_date_formatted' => $apptDate->format('M j, Y'),
                             'time_slot'                => $appt->time_slot ?? 'regular',
@@ -218,7 +244,7 @@ class VaccinationJourneyService
                         'dose_number'         => $doseNum,
                         'label'               => $doseLabel,
                         'status'              => $doseStatus,
-                        'is_booster'          => $isBoosterPlan,
+                        'is_booster'          => $isBoosterPill,
                         'episode_number'      => $activeEpisodeNumber,
                         'scheduled_date'      => $apptDate->format('Y-m-d'),
                         'appointment_id'      => $appt->appointment_id,
@@ -230,23 +256,27 @@ class VaccinationJourneyService
                         'dose_number'    => $doseNum,
                         'label'          => $doseLabel,
                         'status'         => 'pending',
-                        'is_booster'     => $isBoosterPlan,
+                        'is_booster'     => $isBoosterPill,
                         'episode_number' => $activeEpisodeNumber,
                     ];
                 }
             }
 
             // Overall patient compliance status based on the active episode
+            $isAwaitingTriage = (!$hasForm2 && !$hasAnyDose)
+                || ($activeIncident && $activeIncident->status === 'awaiting_assessment');
             $isCompletedCat1 = $isActiveCat1 && $activeIncident && $activeIncident->status === 'completed';
-            $isEpisodeCompleted = (!empty($orderedDays) && $completedOrderedCount >= count($orderedDays))
-                || ($activeIncident && $activeIncident->status === 'completed');
+            $isEpisodeCompleted = !$isAwaitingTriage && (
+                (!empty($orderedDays) && $completedOrderedCount >= count($orderedDays))
+                || ($activeIncident && $activeIncident->status === 'completed' && !$nextAppt)
+            );
 
-            if (($p->is_category1_no_treatment && $totalEpisodes <= 1) || $isCompletedCat1 || $isEpisodeCompleted) {
-                $patientStatus = 'completed';
-                $kpi['completed']++;
-            } elseif (!$hasForm2 && !$hasAnyDose) {
+            if ($isAwaitingTriage) {
                 $patientStatus = 'awaiting_triage';
                 $kpi['awaiting_triage']++;
+            } elseif (($p->is_category1_no_treatment && $totalEpisodes <= 1) || $isCompletedCat1 || $isEpisodeCompleted) {
+                $patientStatus = 'completed';
+                $kpi['completed']++;
             } elseif ($nextAppt && $nextAppt['is_missed']) {
                 $patientStatus = 'overdue_missed';
                 $kpi['overdue_missed']++;

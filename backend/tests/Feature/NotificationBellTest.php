@@ -647,5 +647,97 @@ class NotificationBellTest extends TestCase
         $this->assertFalse($nurseOlder['is_read']);
         $this->assertTrue($nurseOlder['is_unread']);
     }
+
+    public function test_mark_all_as_read_persists_for_admin_role_targeted_and_registration_visible_notifications()
+    {
+        $triageNotif = Notification::create([
+            'clinic_id' => $this->clinic->id,
+            'role'      => 'triage',
+            'type'      => 'queue_event',
+            'category'  => 'queue',
+            'title'     => 'Queue Check-In: Triage',
+            'message'   => 'Patient checked in: Juan (Queue #1, Triage).',
+            'is_active' => false,
+        ]);
+
+        $treatmentNotif = Notification::create([
+            'clinic_id' => $this->clinic->id,
+            'role'      => 'treatment',
+            'type'      => 'followup_due_today',
+            'category'  => 'followup',
+            'title'     => 'Follow-Up Dose Due Today',
+            'message'   => 'Follow-up due today: Maria.',
+            'is_active' => true,
+        ]);
+
+        $inventoryNotif = Notification::create([
+            'clinic_id' => $this->clinic->id,
+            'role'      => null,
+            'type'      => 'inventory_low_stock',
+            'category'  => 'inventory',
+            'title'     => 'Vaccine Inventory Alert',
+            'message'   => 'Speeda stock is low.',
+            'is_active' => true,
+        ]);
+
+        // Admin sees all 3 notifications including triage/treatment role-targeted ones
+        $this->assertEquals(3, $this->service->getUnreadCountForUser($this->admin));
+
+        $this->actingAs($this->admin, 'sanctum')
+            ->postJson('/api/notifications/read-all')
+            ->assertOk();
+
+        // Refetching notifications after mark-all-as-read must keep unread_count at 0
+        $afterResponse = $this->actingAs($this->admin, 'sanctum')
+            ->getJson('/api/notifications')
+            ->assertOk()
+            ->assertJsonPath('unread_count', 0);
+
+        $this->assertTrue(
+            collect($afterResponse->json('notifications'))->every(fn ($n) => $n['is_unread'] === false && $n['is_read'] === true)
+        );
+        $this->assertDatabaseHas('notification_reads', [
+            'notification_id' => $triageNotif->notification_id,
+            'user_id'         => $this->admin->id,
+        ]);
+        $this->assertDatabaseHas('notification_reads', [
+            'notification_id' => $treatmentNotif->notification_id,
+            'user_id'         => $this->admin->id,
+        ]);
+
+        // A brand-new notification arriving afterwards should be the only unread item
+        $newNotif = Notification::create([
+            'clinic_id' => $this->clinic->id,
+            'role'      => 'triage',
+            'type'      => 'queue_event',
+            'category'  => 'queue',
+            'title'     => 'Queue Check-In: Triage',
+            'message'   => 'Patient checked in: New Patient (Queue #2, Triage).',
+            'is_active' => false,
+        ]);
+
+        $this->assertEquals(1, $this->service->getUnreadCountForUser($this->admin));
+        $refetched = $this->service->getNotificationsForUser($this->admin);
+        $this->assertTrue(collect($refetched)->firstWhere('id', $newNotif->notification_id)['is_unread']);
+        $this->assertFalse(collect($refetched)->firstWhere('id', $triageNotif->notification_id)['is_unread']);
+
+        // Registration staff also persists mark-all-as-read for visible inventory alerts
+        $registrationStaff = User::create([
+            'clinic_id' => $this->clinic->id,
+            'name'      => 'Reg Staff',
+            'email'     => 'reg2@test.com',
+            'password'  => bcrypt('password'),
+            'role'      => 'registration',
+            'is_active' => true,
+        ]);
+
+        $this->assertEquals(1, $this->service->getUnreadCountForUser($registrationStaff));
+        $this->service->markAllAsReadForUser($registrationStaff);
+        $this->assertEquals(0, $this->service->getUnreadCountForUser($registrationStaff));
+        $this->assertDatabaseHas('notification_reads', [
+            'notification_id' => $inventoryNotif->notification_id,
+            'user_id'         => $registrationStaff->id,
+        ]);
+    }
 }
 

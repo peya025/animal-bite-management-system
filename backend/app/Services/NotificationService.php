@@ -960,25 +960,14 @@ class NotificationService
      */
     public function markAllAsReadForUser(User $user): void
     {
-        $clinicId = $user->clinic_id;
-        $userRole = $user->role;
-
-        // Find all notifications visible to this user
-        $notifications = Notification::where('clinic_id', $clinicId)
-            ->where(function ($q) use ($user) {
-                $q->whereNull('user_id')->orWhere('user_id', $user->id);
-            })
-            ->where(function ($q) use ($userRole) {
-                if ($userRole === 'registration') {
-                    $q->whereNotIn('category', ['inventory', 'expiry', 'high_risk', 'clinical_safety']);
-                }
-                $q->where(function ($sub) use ($userRole) {
-                    $sub->whereNull('role')
-                        ->orWhere('role', $userRole)
-                        ->orWhere('role', 'all');
-                });
-            })
+        // Reuse the shared visibility query so every notification shown to this user
+        // (including role-targeted triage/treatment alerts for admin/developer) is marked read.
+        $notifications = $this->buildVisibleQueryForUser($user)
             ->pluck('notification_id');
+
+        if ($notifications->isEmpty()) {
+            return;
+        }
 
         $alreadyReadIds = NotificationRead::where('user_id', $user->id)
             ->whereIn('notification_id', $notifications)
@@ -1000,7 +989,7 @@ class NotificationService
         }
 
         if (!empty($records)) {
-            NotificationRead::insert($records);
+            NotificationRead::insertOrIgnore($records);
         }
     }
 

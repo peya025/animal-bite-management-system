@@ -1230,9 +1230,18 @@ export function useGeneralTreatmentForm({
       }
     }
 
-    // Prescribed Vaccine / Medication Treatment Validation (RF2)
-    if (!skipPrescriptionOrders && isSectionEnabled('treatment_section_enabled') && isFieldRequired('treatment_given')) {
-      if (formData.exposure_category !== 'I') {
+    // Prescribed PEP Vaccine Validation — mandatory for Category II & III exposures (unless referred out or no-injection reassessment)
+    if (!skipPrescriptionOrders) {
+      const isCat2Or3 = formData.exposure_category === 'II' || formData.exposure_category === 'III';
+      if (isCat2Or3) {
+        if (!formData.prescribed_vaccine_type || !formData.prescribed_vaccine_type.trim() || formData.prescribed_vaccine_type === 'none') {
+          newFieldErrors.prescribed_vaccine_type = `Prescribed PEP Vaccine is required for Category ${formData.exposure_category} exposures.`;
+        }
+      } else if (
+        isSectionEnabled('treatment_section_enabled') &&
+        isFieldRequired('treatment_given') &&
+        formData.exposure_category !== 'I'
+      ) {
         if (!formData.prescribed_vaccine_type && !formData.medication_treatment?.trim()) {
           newFieldErrors.prescribed_vaccine_type = 'Please prescribe a PEP vaccine or medication treatment.';
         }

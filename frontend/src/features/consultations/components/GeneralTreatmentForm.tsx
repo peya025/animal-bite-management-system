@@ -555,7 +555,12 @@ export default function GeneralTreatmentForm(props: GeneralTreatmentFormProps) {
           vaccineNames={vaccineNames}
           vaccineStockMap={vaccineStockMap}
           isCategory1={isCategory1}
-          isRequired={isFieldRequired('treatment_given')}
+          isRequired={
+            ((formData.exposure_category === 'II' || formData.exposure_category === 'III') &&
+              formData.reassessment_decision !== 'discontinue' &&
+              formData.reassessment_decision !== 'no_injection_required') ||
+            isFieldRequired('treatment_given')
+          }
           error={fieldErrors.prescribed_vaccine_type}
           onChange={handlePrescribedVaccineChange}
         />

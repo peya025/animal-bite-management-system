@@ -35,10 +35,10 @@ export default function PrescribedVaccineSection({
       displayOptions.unshift(prescribedVaccineType);
     }
     return [
-      { value: '', label: '— No PEP vaccine prescribed —' },
+      { value: '', label: isRequired && !isCategory1 ? '— Select PEP vaccine (Required) —' : '— No PEP vaccine prescribed —' },
       ...displayOptions.map((name) => ({ value: name, label: name })),
     ];
-  }, [vaccineNames, prescribedVaccineType]);
+  }, [vaccineNames, prescribedVaccineType, isRequired, isCategory1]);
 
   return (
     <div className="fm-section">
@@ -118,7 +118,7 @@ export default function PrescribedVaccineSection({
                 aria-required={isRequired || undefined}
                 value={isCategory1 ? '' : prescribedVaccineType}
                 options={vaccineOptions}
-                placeholder="— No PEP vaccine prescribed —"
+                placeholder={isRequired && !isCategory1 ? '— Select PEP vaccine (Required) —' : '— No PEP vaccine prescribed —'}
                 searchPlaceholder="Search PEP vaccine..."
                 noResultsText="No vaccine found"
                 onChange={onChange}

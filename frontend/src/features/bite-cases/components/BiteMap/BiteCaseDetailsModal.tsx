@@ -647,11 +647,14 @@ function Form2TabView({
   const isCategory1 = exposureCategory === 'I';
   const categoryTone = exposureCategory === 'III' ? 'red' : exposureCategory === 'II' ? 'amber' : 'green';
 
+  const isLocalDestination =
+    String(doc.referred_to ?? '').trim().toLowerCase() === 'tagoloan rural health unit (rhu) / abtc';
   const isTransferred = Boolean(
     incident.transferred_to_facility ||
     incident.status === 'transferred_out' ||
-    doc.referred_to ||
-    doc.reason_for_referral
+    (Boolean(doc.referred_to) && !isLocalDestination) ||
+    (Boolean(doc.reason_for_referral) && !isLocalDestination) ||
+    (doc.outcome === 'Transferred/Referred' && !isLocalDestination)
   );
 
   const prescribedVaccine = (() => {

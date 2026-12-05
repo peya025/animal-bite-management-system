@@ -11,11 +11,40 @@ class TreatmentRecord extends Model
 
     public const LOCAL_RECEIVING_FACILITY = 'Tagoloan Rural Health Unit (RHU) / ABTC';
 
+    public static function isLocalReceivingFacility(?string $destination): bool
+    {
+        $destination = trim((string) $destination);
+
+        return $destination !== '' && strcasecmp($destination, self::LOCAL_RECEIVING_FACILITY) === 0;
+    }
+
     public static function isExternalReferralDestination(?string $destination): bool
     {
         $destination = trim((string) $destination);
 
         return $destination !== '' && strcasecmp($destination, self::LOCAL_RECEIVING_FACILITY) !== 0;
+    }
+
+    /**
+     * Determine whether this consultation record represents an outgoing transfer/referral
+     * to an external facility (excluding inbound referrals to this local clinic).
+     */
+    public function isOutgoingReferral(): bool
+    {
+        $hasExternalDestination = self::isExternalReferralDestination($this->referred_to);
+        $hasLocalDestination = self::isLocalReceivingFacility($this->referred_to);
+        $hasExplicitTransferAction = !empty($this->actions_taken)
+            && str_contains(strtolower((string) $this->actions_taken), 'transferred/referred');
+
+        if ($hasExternalDestination || $hasExplicitTransferAction) {
+            return true;
+        }
+
+        if ($this->outcome === 'Transferred/Referred') {
+            return !$hasLocalDestination;
+        }
+
+        return false;
     }
 
     protected $table = 'treatment_records';

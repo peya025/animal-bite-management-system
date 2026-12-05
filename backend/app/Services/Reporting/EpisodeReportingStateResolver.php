@@ -106,12 +106,8 @@ class EpisodeReportingStateResolver
             && ($incident->transferred_at === null || CarbonImmutable::parse($incident->transferred_at)->lte($cutoffEnd))
         );
 
-        $isConsultationTransferred = $completedConsultation !== null && (
-            $completedConsultation->outcome === 'Transferred/Referred'
-            || TreatmentRecord::isExternalReferralDestination($completedConsultation->referred_to)
-            || ($completedConsultation->mode_of_transaction === 'referral' && !empty($completedConsultation->referred_to))
-            || str_contains(strtolower((string) $completedConsultation->actions_taken), 'transferred/referred')
-        );
+        $isConsultationTransferred = $completedConsultation !== null
+            && $completedConsultation->isOutgoingReferral();
 
         $isTransferred = $isIncidentTransferred || $isConsultationTransferred;
 

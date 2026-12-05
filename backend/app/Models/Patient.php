@@ -115,10 +115,7 @@ class Patient extends Model
         if ($incident && ($incident->status === 'transferred_out' || !empty($incident->transferred_to_facility))) {
             $isTransferredReferral = true;
         } elseif ($latestConsultation) {
-            $isTransferredReferral = $latestConsultation->outcome === 'Transferred/Referred'
-                || (!empty($latestConsultation->referred_to) && TreatmentRecord::isExternalReferralDestination($latestConsultation->referred_to))
-                || ($latestConsultation->mode_of_transaction === 'referral' && !empty($latestConsultation->referred_to))
-                || (!empty($latestConsultation->actions_taken) && str_contains(strtolower($latestConsultation->actions_taken), 'transferred/referred'));
+            $isTransferredReferral = $latestConsultation->isOutgoingReferral();
         }
 
         if ($isTransferredReferral) {
@@ -426,12 +423,7 @@ class Patient extends Model
             ? $this->latestConsultationRecord
             : $this->latestConsultationRecord()->first();
 
-        if ($consultation && (
-            $consultation->outcome === 'Transferred/Referred'
-            || (!empty($consultation->referred_to) && TreatmentRecord::isExternalReferralDestination($consultation->referred_to))
-            || ($consultation->mode_of_transaction === 'referral' && !empty($consultation->referred_to))
-            || (!empty($consultation->actions_taken) && str_contains(strtolower($consultation->actions_taken), 'transferred/referred'))
-        )) {
+        if ($consultation && $consultation->isOutgoingReferral()) {
             return false;
         }
 

@@ -211,12 +211,9 @@ class TreatmentRecordService
                 'reason_for_referral' => $c->reason_for_referral,
                 'reassessment_decision' => $pOrders['reassessment_decision'] ?? null,
                 'reassessment_notes' => $pOrders['reassessment_notes'] ?? null,
-                'outcome' => ($c->outcome === 'Transferred/Referred'
-                    || (!empty($c->referred_to) && TreatmentRecord::isExternalReferralDestination($c->referred_to))
-                    || ($c->mode_of_transaction === 'referral' && !empty($c->referred_to))
-                    || (!empty($c->actions_taken) && str_contains(strtolower($c->actions_taken), 'transferred/referred')))
+                'outcome' => $c->isOutgoingReferral()
                     ? 'Transferred/Referred'
-                    : $c->outcome,
+                    : ($c->outcome === 'Transferred/Referred' ? null : $c->outcome),
             ];
         })->values();
 

@@ -12,6 +12,7 @@ interface SegmentedControlProps<T extends string = string> {
   value: T;
   onChange: (value: T) => void;
   disabled?: boolean;
+  required?: boolean;
   error?: string;
   ariaLabel?: string;
 }
@@ -24,6 +25,7 @@ export function SegmentedControl<T extends string = string>({
   value,
   onChange,
   disabled = false,
+  required = false,
   error,
   ariaLabel,
 }: SegmentedControlProps<T>) {
@@ -32,6 +34,7 @@ export function SegmentedControl<T extends string = string>({
       {label && (
         <span style={{ fontSize: 13, fontWeight: 600, color: error ? '#dc2626' : 'var(--text-h, #374151)' }}>
           {label}
+          {required && <span style={{ color: '#dc2626', marginLeft: 3 }}>*</span>}
         </span>
       )}
       <div

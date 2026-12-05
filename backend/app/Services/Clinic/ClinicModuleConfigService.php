@@ -738,7 +738,7 @@ class ClinicModuleConfigService
         }
 
         $doctorRoles = ['doctor', 'triage'];
-        $nurseRoles  = ['nurse', 'treatment', 'intake_nurse', 'follow_up_nurse', 'triage_nurse', 'vaccination_nurse'];
+        $nurseRoles  = ['nurse', 'treatment', 'intake_nurse', 'follow_up_nurse', 'solo_nurse', 'dual_nurse', 'triage_nurse', 'vaccination_nurse'];
 
         return User::query()
             ->with('roles:id,slug')

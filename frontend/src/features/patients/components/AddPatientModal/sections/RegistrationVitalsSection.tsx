@@ -883,18 +883,16 @@ export function RegistrationVitalsSection<T extends RegistrationVitalsFields = a
                 id="field-reg_attending_provider"
                 label="Name of Attending Provider"
                 required
-                hint="From patient's referral paper form"
+                hint="Search clinic doctors/nurses or enter name from patient's referral paper form"
                 error={!!errors?.reg_attending_provider}
                 errorText={errors?.reg_attending_provider}
               >
-                <input
-                  className="fm-input"
-                  type="text"
+                <ProviderCombobox
                   name="reg_attending_provider"
                   value={data.reg_attending_provider}
-                  onChange={onChange('reg_attending_provider')}
-                  placeholder="e.g. Dr. Juan Dela Cruz"
-                  style={{ width: '100%', boxSizing: 'border-box' }}
+                  options={attendingProviderOptions}
+                  placeholder="Search or enter attending provider..."
+                  onChange={(nextValue) => onDirectChange('reg_attending_provider', nextValue)}
                 />
               </FormField>
             </div>
@@ -1142,13 +1140,7 @@ export function RegistrationVitalsSection<T extends RegistrationVitalsFields = a
                   value={data.reg_attending_provider}
                   options={attendingProviderOptions}
                   placeholder="Search or enter attending provider..."
-                  onChange={(nextValue) => {
-                    const syntheticEvent = {
-                      target: { name: 'reg_attending_provider', value: nextValue },
-                      currentTarget: { name: 'reg_attending_provider', value: nextValue },
-                    } as React.ChangeEvent<HTMLInputElement>;
-                    onChange('reg_attending_provider')(syntheticEvent);
-                  }}
+                  onChange={(nextValue) => onDirectChange('reg_attending_provider', nextValue)}
                 />
               </FormField>
             </div>

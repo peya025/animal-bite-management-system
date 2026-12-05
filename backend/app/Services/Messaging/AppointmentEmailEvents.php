@@ -33,9 +33,29 @@ class AppointmentEmailEvents
 
     public static function snapshot(Appointment $appointment): array
     {
-        return ['status' => $appointment->status,
+        return [
+            'status' => $appointment->status,
             'date' => ($appointment->scheduled_date ?? $appointment->appointment_date)?->toDateString(),
-            'time' => $appointment->appointment_time?->format('H:i')];
+            'time' => $appointment->appointment_time?->format('H:i'),
+        ];
+    }
+
+    /**
+     * Compare two appointment snapshots by field values rather than PHP array key order.
+     *
+     * MySQL 8 JSON columns canonicalize object keys by key length then lexicographically
+     * (e.g. `date`, `time`, `status`), which causes PHP's `===` array comparison against
+     * `['status', 'date', 'time']` to fail on Railway MySQL while passing on SQLite/MariaDB.
+     */
+    public static function snapshotsMatch(array $current, mixed $recorded): bool
+    {
+        if (! is_array($recorded)) {
+            return false;
+        }
+
+        return ($current['status'] ?? null) === ($recorded['status'] ?? null)
+            && ($current['date'] ?? null) === ($recorded['date'] ?? null)
+            && ($current['time'] ?? null) === ($recorded['time'] ?? null);
     }
 
     public function record(Appointment $appointment, string $event): void

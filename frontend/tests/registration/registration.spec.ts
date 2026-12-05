@@ -483,6 +483,94 @@ test('No Middle Name checkbox toggles Middle Name requirement, clears value, and
   expect(submittedPayload?.middle_name).toBeNull();
 });
 
+test('Attending Provider is a searchable dropdown of staff users that can still be edited', async ({ page }) => {
+  let patientPayload: Record<string, unknown> | undefined;
+  await page.route('**/api/clinic-module-config', route =>
+    route.fulfill({
+      json: {
+        schema_version: 1,
+        revision: 1,
+        clinic_id: 1,
+        can_edit: true,
+        triage_module_enabled: true,
+        registration_module_enabled: true,
+        treatment_module_enabled: true,
+        patient_registration_enabled: true,
+        address_section_enabled: true,
+        socioeconomic_section_enabled: true,
+        gov_programs_section_enabled: true,
+        bite_intake_section_enabled: true,
+        triage_section_enabled: true,
+        treatment_section_enabled: true,
+        healthcare_provider_accounts: [
+          { id: 10, name: 'Dr. Maria Santos', role: 'doctor' },
+          { id: 11, name: 'Elena Cruz', role: 'nurse' },
+        ],
+        clinical_options: {
+          attending_providers: [
+            { key: 'dr_juan_dela_cruz', label: 'Dr. Juan Dela Cruz', enabled: true, is_custom: true },
+          ],
+        },
+      },
+    })
+  );
+  await page.route('**/api/patients', route => {
+    patientPayload = route.request().postDataJSON();
+    return route.fulfill({ status: 201, json: { patient_id: 101 } });
+  });
+  await page.route('**/api/queue', route => route.fulfill({ json: {} }));
+
+  await page.reload();
+  await page.getByRole('button', { name: 'Open registration' }).click();
+  await expect(page.getByRole('dialog', { name: 'Patient Registration', exact: true })).toBeVisible();
+
+  await page.locator('input[name="last_name"]').fill('Dela Cruz');
+  await page.locator('input[name="first_name"]').fill('Juan');
+  await page.locator('input[name="middle_name"]').fill('Santos');
+  await page.getByRole('radio', { name: 'Male', exact: true }).check();
+  await page.locator('input[name="date_of_birth"]').fill('1990-06-12');
+  await selectComboboxOption(page, page.locator('button[name="municipality"]'), 'Tagoloan');
+  await selectComboboxOption(page, page.locator('button[name="barangay"]'), 'Poblacion');
+  await page.locator('input[name="contact_number"]').fill('09123456789');
+  await page.locator('input[name="emergency_contact_name"]').fill('Maria Santos');
+  await page.locator('input[name="emergency_contact_phone"]').fill('09987654321');
+  await page.locator('input[name="bp_systolic"]').fill('120');
+  await page.locator('input[name="bp_diastolic"]').fill('80');
+  await page.locator('input[name="reg_temperature"]').fill('36.5');
+  await page.locator('input[name="reg_height"]').fill('170');
+  await page.locator('input[name="reg_weight"]').fill('70');
+  await page.getByRole('radio', { name: 'Referral' }).check();
+  await page.locator('input[name="reg_referred_by"]').fill('Barangay Poblacion BHS');
+  await page.getByRole('radio', { name: 'New Consultation/Case' }).check();
+
+  const providerInput = page.getByLabel('Name of Attending Provider');
+  await expect(providerInput).toHaveAttribute('role', 'combobox');
+  await providerInput.click();
+
+  const listbox = page.getByRole('listbox');
+  await expect(listbox).toBeVisible();
+  await expect(listbox.getByRole('option', { name: /Dr\. Maria Santos/ })).toBeVisible();
+  await expect(listbox.getByRole('option', { name: /Elena Cruz/ })).toBeVisible();
+
+  // Search filters staff options
+  await providerInput.fill('Elena');
+  await expect(listbox.getByRole('option', { name: /Elena Cruz/ })).toBeVisible();
+  await expect(listbox.getByRole('option', { name: /Dr\. Maria Santos/ })).toHaveCount(0);
+
+  // Select staff option, then edit it freely
+  await listbox.getByRole('option', { name: /Elena Cruz/ }).click();
+  await expect(providerInput).toHaveValue('Elena Cruz');
+  await providerInput.fill('Elena Cruz, RN');
+  await expect(providerInput).toHaveValue('Elena Cruz, RN');
+
+  await page.getByRole('button', { name: 'Save Patient Record' }).click();
+  await expect(page.getByText('Test record saved')).toBeVisible();
+  expect(patientPayload).toMatchObject({
+    mode_of_transaction: 'referral',
+    reg_attending_provider: 'Elena Cruz, RN',
+  });
+});
+
 
 test.skip('Animal uses the original options above consultation and restores draft selections', async ({ page }) => {
   const animal = page.getByRole('region', { name: 'Animal', exact: true });

@@ -52,7 +52,11 @@ class OutboundDelivery
             $patient = $appointment?->patient;
 
             if ($isEvent) {
-                $eventValid = $appointment && AppointmentEmailEvents::snapshot($appointment) === ($message->context['snapshot'] ?? null)
+                $eventValid = $appointment
+                    && AppointmentEmailEvents::snapshotsMatch(
+                        AppointmentEmailEvents::snapshot($appointment),
+                        $message->context['snapshot'] ?? null
+                    )
                     && now()->lessThan($message->context['expires_at'] ?? now());
                 if (! $appointment || ! $patient || ! $appointment->clinic
                     || $appointment->clinic_id != $message->clinic_id

@@ -1023,4 +1023,39 @@ class SmtpEmailSecurityTest extends TestCase
         app(OutboundDelivery::class)->deliver($doneMsg->id);
         $this->assertSame('accepted', $doneMsg->fresh()->status, (string) $doneMsg->fresh()->error_code);
     }
+
+    public function test_outbound_delivery_accepts_mysql8_reordered_snapshot_keys(): void
+    {
+        Queue::fake();
+        config(['messaging.appointment_events_enabled' => true]);
+
+        [, $patient] = $this->fixture();
+        $appointment = Appointment::create([
+            'clinic_id' => $patient->clinic_id,
+            'patient_id' => $patient->patient_id,
+            'appointment_date' => '2026-12-08',
+            'scheduled_date' => '2026-12-08',
+            'appointment_time' => '08:00:00',
+            'appointment_type' => 'follow_up_vaccination',
+            'dose_number' => 3,
+            'status' => 'scheduled',
+        ]);
+
+        $msg = OutboundMessage::where('appointment_id', $appointment->appointment_id)
+            ->where('purpose', 'appointment_update')
+            ->firstOrFail();
+
+        // Simulate MySQL 8 native JSON column key canonicalization (sorted by key length, then lexicographically)
+        $context = $msg->context;
+        $context['snapshot'] = [
+            'date' => $context['snapshot']['date'],
+            'time' => $context['snapshot']['time'],
+            'status' => $context['snapshot']['status'],
+        ];
+        $this->assertNotSame(AppointmentEmailEvents::snapshot($appointment->fresh()), $context['snapshot']);
+        $msg->update(['context' => $context]);
+
+        app(OutboundDelivery::class)->deliver($msg->id);
+        $this->assertSame('accepted', $msg->fresh()->status, (string) $msg->fresh()->error_code);
+    }
 }

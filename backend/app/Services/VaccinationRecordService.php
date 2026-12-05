@@ -89,6 +89,22 @@ class VaccinationRecordService
                 ]);
             }
 
+            // Guard: Prevent re-recording vaccinations on an already completed or cancelled queue ticket
+            if (!empty($validated['queue_id'] ?? null)) {
+                $submittedQueue = Queue::where('clinic_id', $clinicId)
+                    ->where('patient_id', $patientId)
+                    ->where('queue_id', $validated['queue_id'])
+                    ->whereNull('deleted_at')
+                    ->lockForUpdate()
+                    ->first();
+
+                if ($submittedQueue && in_array($submittedQueue->status, ['completed', 'cancelled'], true)) {
+                    throw ValidationException::withMessages([
+                        'queue_id' => 'This queue ticket is already completed and cannot be used to record another vaccination.',
+                    ]);
+                }
+            }
+
             $planType = TreatmentPlan::where('clinic_id', $clinicId)->where('bite_id', $biteId)->value('plan_type');
 
             $isCategory1 = ($treatmentIncident->exposure_category === 'I' || $treatmentIncident->severity === 'minor');
@@ -328,6 +344,7 @@ class VaccinationRecordService
             // ── Per-dose processing loop ─────────────────────────────────────────
             $savedDoseNumbers = [];
             $newlyAdministeredDoseNumbers = [];
+            $newlyAdministeredDoseDates = [];
 
             foreach ($doses as $doseData) {
                 if (empty($doseData['vaccine_type']) && empty($doseData['date'])) {
@@ -429,6 +446,91 @@ class VaccinationRecordService
                 } elseif ($existing && $existing->inventory_id) {
                     $selectedVaccineType = $existing->vaccine_brand ?: $existing->vaccine_generic ?: $selectedVaccineType;
                     $inventoryUnitsUsed  = (int) ($existing->inventory_units_used ?? $inventoryUnitsUsed);
+                }
+
+                // Clinical schedule & same-day duplicate dose guards for newly administered clinic doses
+                if (!$isExternal && !empty($doseData['date'])) {
+                    $doseDate = Carbon::parse($doseData['date'])->toDateString();
+                    $currentDoseLabel = self::DOSE_NUMBER_TO_LABEL[$doseNumber] ?? "Dose {$doseNumber}";
+
+                    // 1. Prevent administering more than one rabies vaccine dose on the same day for the same episode
+                    $sameDayRecord = TreatmentRecord::where('clinic_id', $clinicId)
+                        ->where('patient_id', $patientId)
+                        ->where('bite_id', $biteId)
+                        ->whereNotNull('dose_number')
+                        ->where('dose_number', '!=', $doseNumber)
+                        ->where('status', 'completed')
+                        ->whereNull('voided_at')
+                        ->whereDate('treatment_date', $doseDate)
+                        ->first();
+
+                    $sameDayInRequest = in_array($doseDate, $newlyAdministeredDoseDates, true);
+
+                    if ($sameDayRecord || $sameDayInRequest) {
+                        $prevLabel = $sameDayRecord
+                            ? (self::DOSE_NUMBER_TO_LABEL[$sameDayRecord->dose_number] ?? "Dose {$sameDayRecord->dose_number}")
+                            : 'another dose';
+                        throw ValidationException::withMessages([
+                            'doses' => "{$currentDoseLabel} cannot be administered on the same date ({$doseDate}) as {$prevLabel}.",
+                        ]);
+                    }
+
+                    // 2. Prevent administering follow-up doses before their minimum clinical interval / scheduled date
+                    if ($doseNumber > 0) {
+                        $intervalFromDose = match ($doseNumber) {
+                            3, 7, 28 => [0, $doseNumber],
+                            365      => [90, 3],
+                            default  => null,
+                        };
+                        $checkedAnchorInterval = false;
+                        if ($intervalFromDose !== null) {
+                            [$anchorDoseNumber, $minDays] = $intervalFromDose;
+                            $anchorDate = TreatmentRecord::where('clinic_id', $clinicId)
+                                ->where('patient_id', $patientId)
+                                ->where('bite_id', $biteId)
+                                ->where('dose_number', $anchorDoseNumber)
+                                ->where('status', 'completed')
+                                ->whereNull('voided_at')
+                                ->whereNotNull('treatment_date')
+                                ->orderBy('treatment_date')
+                                ->value('treatment_date');
+
+                            if ($anchorDate) {
+                                $checkedAnchorInterval = true;
+                                $minEligibleDate = Carbon::parse($anchorDate)->addDays($minDays)->toDateString();
+                                if ($doseDate < $minEligibleDate) {
+                                    $minFormatted = Carbon::parse($minEligibleDate)->format('M j, Y');
+                                    throw ValidationException::withMessages([
+                                        'doses' => "{$currentDoseLabel} cannot be administered before {$minFormatted} (minimum schedule interval).",
+                                    ]);
+                                }
+                            }
+                        }
+
+                        // For doses without an anchor interval (e.g. Booster 1) or missing anchor date, enforce scheduled_date
+                        if (!$checkedAnchorInterval) {
+                            $scheduledAppt = Appointment::where('clinic_id', $clinicId)
+                                ->where('patient_id', $patientId)
+                                ->where('bite_id', $biteId)
+                                ->where('dose_number', $doseNumber)
+                                ->whereIn('status', ['scheduled', 'confirmed', 'missed'])
+                                ->whereNotNull('scheduled_date')
+                                ->orderBy('scheduled_date')
+                                ->first();
+
+                            if ($scheduledAppt && $scheduledAppt->scheduled_date) {
+                                $scheduledDate = Carbon::parse($scheduledAppt->scheduled_date)->toDateString();
+                                if ($doseDate < $scheduledDate) {
+                                    $scheduledFormatted = Carbon::parse($scheduledDate)->format('M j, Y');
+                                    throw ValidationException::withMessages([
+                                        'doses' => "{$currentDoseLabel} is scheduled for {$scheduledFormatted} and cannot be administered before its scheduled date.",
+                                    ]);
+                                }
+                            }
+                        }
+                    }
+
+                    $newlyAdministeredDoseDates[] = $doseDate;
                 }
 
                 $record = $existing ? tap($existing, fn($r) => $r->update($treatmentData)) : TreatmentRecord::create($treatmentData);

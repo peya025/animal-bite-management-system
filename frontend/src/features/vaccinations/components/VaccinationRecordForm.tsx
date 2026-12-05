@@ -1310,7 +1310,7 @@ export default function VaccinationRecordForm({ open, entry, onClose, onSave, re
       return d;
     });
 
-    // Only submit active uncompleted doses being administered today
+    // Only submit active uncompleted doses being administered today (not prerequisite- or schedule-locked)
     const filledDoses = candidateDoses.filter(d => {
       if (d.is_completed || !d.date || !d.vaccine_type) return false;
       const PREREQ: Record<string, string> = { 'Day 3': 'Day 0', 'Day 7': 'Day 3', 'Day 28': 'Day 7', 'Booster 2': 'Booster 1' };
@@ -1319,6 +1319,7 @@ export default function VaccinationRecordForm({ open, entry, onClose, onSave, re
         const prereq = doses.find(x => x.period === prereqPeriod);
         if (prereq && !prereq.is_completed && !prereq.inventory_linked) return false;
       }
+      if (!d.is_external && isDoseScheduleLocked(d.period)) return false;
       return true;
     });
 
@@ -1329,8 +1330,8 @@ export default function VaccinationRecordForm({ open, entry, onClose, onSave, re
 
     const activeDose = (isCat1OrNoVaccine || visitOutcome === 'not_administered')
       ? undefined
-      : candidateDoses.find(d => !d.is_completed && !d.inventory_linked && !isDosePrerequisiteLocked(d.period));
-    const targetPeriod = activeDose ? activeDose.period : activeUnlockedPeriod;
+      : candidateDoses.find(d => !d.is_completed && !d.inventory_linked && !isDosePrerequisiteLocked(d.period) && !isDoseScheduleLocked(d.period));
+    const targetPeriod = activeDose ? activeDose.period : (activeUnlockedPeriod || 'Day 0');
 
     if (visitOutcome === 'not_administered' && !notAdministeredReason.trim()) {
       setError('Please provide the reason why no injection was administered during this visit.');
@@ -1639,9 +1640,67 @@ export default function VaccinationRecordForm({ open, entry, onClose, onSave, re
     return !prereqDose || (!prereqDose.is_completed && !prereqDose.inventory_linked);
   };
 
-  const activeCandidate = candidateDoseList.find(d => !d.is_completed && !d.inventory_linked && !isDosePrerequisiteLocked(d.period));
-  const activeUnlockedPeriod = activeCandidate ? activeCandidate.period : (candidateDoseList[0]?.period || 'Day 0');
-  const currentExpandedPeriod = selectedPeriod || activeUnlockedPeriod;
+  const todayLocalStr = getLocalDateString();
+
+  const isDoseScheduleLocked = (period: string): boolean => {
+    const dose = doses.find(d => d.period === period);
+    if (!dose || dose.is_completed || dose.inventory_linked || dose.is_external) return false;
+
+    // 1. Same-day lock: if another rabies dose in this episode was already administered today
+    const hasDoseAdministeredToday = doses.some(
+      d => d.period !== period && (d.is_completed || d.inventory_linked) && !d.is_external && d.date === todayLocalStr
+    );
+    if (hasDoseAdministeredToday) return true;
+
+    // 2. Minimum clinical interval lock from Day 0 (or Booster 1 for Booster 2), falling back to scheduled_date
+    if (period !== 'Day 0') {
+      const intervalAnchor: Record<string, [string, number]> = {
+        'Day 3': ['Day 0', 3],
+        'Day 7': ['Day 0', 7],
+        'Day 28': ['Day 0', 28],
+        'Booster 2': ['Booster 1', 3],
+      };
+      const anchorCfg = intervalAnchor[period];
+      let checkedAnchor = false;
+      if (anchorCfg) {
+        const [anchorPeriod, minDays] = anchorCfg;
+        const anchorDose = doses.find(d => d.period === anchorPeriod && (d.is_completed || d.inventory_linked) && d.date);
+        if (anchorDose?.date) {
+          const anchorDt = new Date(`${anchorDose.date.slice(0, 10)}T00:00:00`);
+          if (!isNaN(anchorDt.getTime())) {
+            checkedAnchor = true;
+            anchorDt.setDate(anchorDt.getDate() + minDays);
+            const y = anchorDt.getFullYear();
+            const m = String(anchorDt.getMonth() + 1).padStart(2, '0');
+            const day = String(anchorDt.getDate()).padStart(2, '0');
+            const minEligibleStr = `${y}-${m}-${day}`;
+            if (todayLocalStr < minEligibleStr) return true;
+          }
+        }
+      }
+
+      if (!checkedAnchor) {
+        const scheduledStr = dose.scheduled_date ? String(dose.scheduled_date).slice(0, 10) : '';
+        if (scheduledStr && todayLocalStr < scheduledStr) {
+          return true;
+        }
+      }
+    }
+
+    return false;
+  };
+
+  const activeCandidate = candidateDoseList.find(
+    d => !d.is_completed && !d.inventory_linked && !isDosePrerequisiteLocked(d.period) && !isDoseScheduleLocked(d.period)
+  );
+  const activeUnlockedPeriod = activeCandidate ? activeCandidate.period : null;
+  const currentExpandedPeriod = selectedPeriod || activeUnlockedPeriod || (candidateDoseList[0]?.period || 'Day 0');
+  const hasActionableSubmission =
+    visitOutcome === 'not_administered' ||
+    isCategory1 ||
+    doctorPlanType === 'no_vaccine' ||
+    Boolean(activeCandidate) ||
+    prophylaxisAdministrations.length > 0;
 
   const handleToggleExposureMode = (key: string) => {
     if (clinicalAssessmentLocked) return;
@@ -2306,7 +2365,8 @@ export default function VaccinationRecordForm({ open, entry, onClose, onSave, re
               {candidateDoseList.map((dose) => {
                 const isCompleted = Boolean(dose.is_completed || dose.inventory_linked);
                 const isPrereqLocked = isDosePrerequisiteLocked(dose.period);
-                const isLocked = readOnly || isCompleted || isPrereqLocked;
+                const isScheduleLocked = isDoseScheduleLocked(dose.period);
+                const isLocked = readOnly || isCompleted || isPrereqLocked || isScheduleLocked;
                 const isExpanded = dose.period === currentExpandedPeriod;
 
                 if (isExpanded) {
@@ -2316,7 +2376,7 @@ export default function VaccinationRecordForm({ open, entry, onClose, onSave, re
                       key={dose.period}
                       dose={dose}
                       index={doseIndex}
-                      isToday={dose.period === activeUnlockedPeriod}
+                      isToday={Boolean(activeUnlockedPeriod && dose.period === activeUnlockedPeriod)}
                       isCompleted={isCompleted}
                       isLocked={isLocked}
                       prescribedVaccineType={prescribedVaccineType}
@@ -2343,8 +2403,8 @@ export default function VaccinationRecordForm({ open, entry, onClose, onSave, re
                     key={dose.period}
                     dose={dose}
                     isCompleted={isCompleted}
-                    isPrerequisiteLocked={isPrereqLocked}
-                    prereqPeriod={PREREQ[dose.period]}
+                    isPrerequisiteLocked={isPrereqLocked || isScheduleLocked}
+                    prereqPeriod={isPrereqLocked ? PREREQ[dose.period] : (dose.scheduled_date ? `scheduled date (${dose.scheduled_date.slice(0, 10)})` : 'scheduled follow-up date')}
                     onClick={() => setSelectedPeriod(dose.period)}
                   />
                 );
@@ -2426,7 +2486,7 @@ export default function VaccinationRecordForm({ open, entry, onClose, onSave, re
             <button
               type="button"
               onClick={handleSubmit}
-              disabled={saving || currentUser?.role === 'triage' || !form3Ready}
+              disabled={saving || currentUser?.role === 'triage' || !form3Ready || !hasActionableSubmission}
               style={{
                 padding: '8px 20px',
                 fontSize: 13,
@@ -2435,8 +2495,8 @@ export default function VaccinationRecordForm({ open, entry, onClose, onSave, re
                 border: 'none',
                 background: visitOutcome === 'not_administered' ? '#dc2626' : '#047857',
                 color: '#ffffff',
-                cursor: (saving || currentUser?.role === 'triage' || !form3Ready) ? 'not-allowed' : 'pointer',
-                opacity: (saving || currentUser?.role === 'triage' || !form3Ready) ? 0.6 : 1,
+                cursor: (saving || currentUser?.role === 'triage' || !form3Ready || !hasActionableSubmission) ? 'not-allowed' : 'pointer',
+                opacity: (saving || currentUser?.role === 'triage' || !form3Ready || !hasActionableSubmission) ? 0.6 : 1,
                 transition: 'background-color 0.15s ease',
                 boxShadow: '0 1px 2px rgba(0, 0, 0, 0.05)',
               }}
@@ -2447,7 +2507,11 @@ export default function VaccinationRecordForm({ open, entry, onClose, onSave, re
                   ? 'Save Unadministered Visit Outcome'
                   : (isCategory1 || doctorPlanType === 'no_vaccine')
                     ? 'Save prophylaxis administration'
-                    : `Save and record ${activeUnlockedPeriod}`}
+                    : activeUnlockedPeriod
+                      ? `Save and record ${activeUnlockedPeriod}`
+                      : prophylaxisAdministrations.length > 0
+                        ? 'Save prophylaxis administration'
+                        : 'No Dose Due Today'}
             </button>
           )}
         </div>
@@ -2477,14 +2541,18 @@ export default function VaccinationRecordForm({ open, entry, onClose, onSave, re
           {error && <p style={{ flex: 1, fontSize: 13, color: '#ef4444', margin: 0, alignSelf: 'center' }}>{error}</p>}
           <button className="fm-btn fm-btn--cancel" onClick={onClose} disabled={saving}>{readOnly ? 'Close' : 'Cancel'}</button>
           {!readOnly && (
-            <button className="fm-btn fm-btn--submit" onClick={handleSubmit} disabled={saving || currentUser?.role === 'triage' || !form3Ready}>
+            <button className="fm-btn fm-btn--submit" onClick={handleSubmit} disabled={saving || currentUser?.role === 'triage' || !form3Ready || !hasActionableSubmission}>
               {saving
                 ? 'Saving…'
                 : visitOutcome === 'not_administered'
                   ? 'Save Unadministered Visit Outcome'
                   : (isCategory1 || doctorPlanType === 'no_vaccine')
                     ? 'Save prophylaxis administration'
-                    : `Save and record ${activeUnlockedPeriod}`}
+                    : activeUnlockedPeriod
+                      ? `Save and record ${activeUnlockedPeriod}`
+                      : prophylaxisAdministrations.length > 0
+                        ? 'Save prophylaxis administration'
+                        : 'No Dose Due Today'}
             </button>
           )}
         </>

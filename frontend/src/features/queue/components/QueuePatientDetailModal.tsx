@@ -877,7 +877,11 @@ export default function QueuePatientDetailModal({
         );
       }
       case 'form3': {
-        const editable = !historicalEpisode && canEdit(userRole, 'treatment');
+        const isQueueFinalized = !historicalEpisode && (
+          entry.status === 'completed' ||
+          entry.status === 'cancelled'
+        );
+        const editable = !historicalEpisode && !isQueueFinalized && canEdit(userRole, 'treatment');
         const isNewCaseAwaitingTriage = !historicalEpisode && entry.visit_type === 'new_case' && !entry.consultation_notes?.includes('Form 2');
         const isBoosterRequest = !historicalEpisode && entry.check_in_notes?.toLowerCase().includes('booster request');
         const isReExposure = !historicalEpisode && isReExposureAssessment(entry);
@@ -899,6 +903,32 @@ export default function QueuePatientDetailModal({
               <TransferredOutBanner facility={(entry.biteIncident as any)?.transferred_to_facility || (entry as any).incident?.transferred_to_facility} />
             ) : isCategory1NoTreatment ? (
               <Category1NoTreatmentBanner />
+            ) : isQueueFinalized ? (
+              <Box
+                sx={{
+                  display: 'flex',
+                  alignItems: 'center',
+                  justifyContent: 'space-between',
+                  gap: 1.5,
+                  mb: 2,
+                  px: 2,
+                  py: 1.25,
+                  border: '1px solid #bfdbfe',
+                  borderRadius: 2,
+                  bgcolor: '#eff6ff',
+                }}
+              >
+                <Box>
+                  <Typography sx={{ fontSize: 12.5, fontWeight: 700, color: '#1e40af' }}>
+                    {entry.status === 'cancelled'
+                      ? 'Queue Visit Cancelled · Read-Only'
+                      : 'Form 3 Finalized · Queue Visit Completed'}
+                  </Typography>
+                  <Typography sx={{ fontSize: 11.5, color: '#1d4ed8' }}>
+                    This queue visit is already {entry.status === 'cancelled' ? 'cancelled' : 'completed'}. Form 3 is locked in read-only mode to prevent duplicate vaccinations.
+                  </Typography>
+                </Box>
+              </Box>
             ) : !editable ? (
               <ReadOnlyBanner />
             ) : null}

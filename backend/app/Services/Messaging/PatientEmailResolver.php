@@ -30,7 +30,9 @@ class PatientEmailResolver
             : $patient->accounts()->get();
 
         $active = $accounts->filter(
-            fn ($account) => (bool) $account->is_active && trim((string) $account->email) !== ''
+            fn ($account) => (bool) $account->is_active
+                && ($account->pivot?->status ?? null) !== 'rejected'
+                && trim((string) $account->email) !== ''
         );
 
         if ($active->isEmpty()) {

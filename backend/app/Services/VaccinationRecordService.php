@@ -269,7 +269,7 @@ class VaccinationRecordService
 
             // ── Plan-type booster guards ─────────────────────────────────────────
             $hasNonDayZeroDose = collect($doses)->contains(fn($d) =>
-                !empty($d['date']) && !empty($d['vaccine_type']) && ($d['period'] ?? '') !== 'Day 0'
+                !empty($d['date']) && !empty($d['vaccine_type']) && !in_array($d['period'] ?? '', ['Day 0', 'day_0'], true)
             );
             if ($planType === 'single_booster' && $hasNonDayZeroDose) {
                 throw ValidationException::withMessages([
@@ -793,6 +793,25 @@ class VaccinationRecordService
 
         $previousResolvedDate = $day0Date->copy();
         $createdFollowUps     = [];
+        $activeFollowUps      = [];
+
+        // Propagate the mobile booking/intake account onto auto-created follow-up appointments
+        // so PatientEmailResolver consistently prioritizes the booking account (e.g. parent booking for dependent).
+        $episodeAccountId = Appointment::where('clinic_id', $clinicId)
+            ->where('patient_id', $patientId)
+            ->where('bite_id', $biteId)
+            ->whereNotNull('booked_by_account_id')
+            ->latest('appointment_id')
+            ->value('booked_by_account_id');
+        if (!$episodeAccountId) {
+            $episodeAccountId = BiteIncidentIntake::where('clinic_id', $clinicId)
+                ->where('patient_id', $patientId)
+                ->where('bite_id', $biteId)
+                ->whereNotNull('patient_account_id')
+                ->latest('intake_id')
+                ->value('patient_account_id');
+        }
+        $episodeAccountId = $episodeAccountId ? (int) $episodeAccountId : null;
 
         foreach ($schedule as $followUp) {
             $doseNum          = $followUp['dose_number'];
@@ -844,14 +863,28 @@ class VaccinationRecordService
                 ->where('status', '!=', 'cancelled')->latest('appointment_id')->first();
 
             if ($existing) {
-                $existing->update([
+                $existingUpdates = [
                     'appointment_date'           => $resolvedDate->toDateString(),
                     'scheduled_date'             => $resolvedDate->toDateString(),
                     'ideal_date'                 => $idealDate->toDateString(),
                     'schedule_drift_days'        => $resolution['drift_days'],
                     'schedule_adjustment_reason' => $resolution['adjustment_reason'],
                     'notes'                      => $noteText,
-                ]);
+                ];
+                if ($existing->booked_by_account_id === null && $episodeAccountId !== null) {
+                    $existingUpdates['booked_by_account_id'] = $episodeAccountId;
+                }
+                $existing->update($existingUpdates);
+
+                if (in_array($existing->status, ['scheduled', 'confirmed'], true)) {
+                    $activeFollowUps[] = [
+                        'appointment'       => $existing->fresh(),
+                        'period'            => $followUp['period'],
+                        'resolved_date'     => $resolvedDate,
+                        'drift_days'        => $resolution['drift_days'],
+                        'adjustment_reason' => $resolution['adjustment_reason'],
+                    ];
+                }
                 continue;
             }
 
@@ -859,6 +892,7 @@ class VaccinationRecordService
                 'clinic_id'                  => $clinicId,
                 'patient_id'                 => $patientId,
                 'bite_id'                    => $biteId,
+                'booked_by_account_id'       => $episodeAccountId,
                 'appointment_date'           => $resolvedDate->toDateString(),
                 'scheduled_date'             => $resolvedDate->toDateString(),
                 'ideal_date'                 => $idealDate->toDateString(),
@@ -874,16 +908,57 @@ class VaccinationRecordService
 
             app(\App\Services\NotificationService::class)->notifyAppointmentEvent($appt, 'scheduled', request()->user());
 
-            $createdFollowUps[] = [
+            $followUpItem = [
                 'appointment'       => $appt,
                 'period'            => $followUp['period'],
                 'resolved_date'     => $resolvedDate,
                 'drift_days'        => $resolution['drift_days'],
                 'adjustment_reason' => $resolution['adjustment_reason'],
             ];
+            $createdFollowUps[] = $followUpItem;
+            $activeFollowUps[]  = $followUpItem;
         }
 
         if ($createdFollowUps === []) {
+            if ($activeFollowUps === []) {
+                return;
+            }
+
+            $this->autoVerifyEligiblePendingAccount($clinicId, $patientId, $biteId, $userId);
+            $patient = Patient::with(['accounts' => fn ($q) => $q->where('is_active', true)])->find($patientId);
+            $activeAppointmentIds = array_map(fn ($item) => (int) $item['appointment']->appointment_id, $activeFollowUps);
+
+            $alreadyQueuedOrSent = \App\Models\OutboundMessage::where('clinic_id', $clinicId)
+                ->where('patient_id', $patientId)
+                ->where('channel', 'email')
+                ->where('purpose', 'appointment_update')
+                ->whereIn('appointment_id', $activeAppointmentIds)
+                ->whereIn('status', ['queued', 'processing', 'accepted', 'delivered', 'sent', 'unknown'])
+                ->exists();
+
+            if ($alreadyQueuedOrSent) {
+                Log::info('Follow-up schedule email skipped: already queued or sent for active follow-up appointments.', [
+                    'patient_id' => $patientId,
+                    'bite_id' => $biteId,
+                    'appointment_ids' => $activeAppointmentIds,
+                ]);
+                return;
+            }
+
+            try {
+                app(\App\Services\Messaging\AppointmentEmailEvents::class)
+                    ->recordFollowUpSchedule($patient, $clinic, $activeFollowUps);
+            } catch (\Throwable $e) {
+                Log::error('Follow-up schedule email could not be queued.', [
+                    'exception' => get_class($e),
+                    'code' => $e->getCode(),
+                    'file' => basename($e->getFile()),
+                    'line' => $e->getLine(),
+                    'patient_id' => $patientId,
+                    'bite_id' => $biteId,
+                ]);
+            }
+
             return;
         }
 
@@ -898,7 +973,14 @@ class VaccinationRecordService
             app(\App\Services\Messaging\AppointmentEmailEvents::class)
                 ->recordFollowUpSchedule($patient, $clinic, $createdFollowUps);
         } catch (\Throwable $e) {
-            Log::error('Follow-up schedule email could not be queued.', ['exception' => get_class($e)]);
+            Log::error('Follow-up schedule email could not be queued.', [
+                'exception' => get_class($e),
+                'code' => $e->getCode(),
+                'file' => basename($e->getFile()),
+                'line' => $e->getLine(),
+                'patient_id' => $patientId,
+                'bite_id' => $biteId,
+            ]);
         }
 
         if ($patient && $patient->accounts->isNotEmpty()) {

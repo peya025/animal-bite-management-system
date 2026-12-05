@@ -29,7 +29,7 @@ class PublicCardVerificationController extends Controller
             ->where('card_token', $token)
             ->first();
 
-        if (!$patient) {
+        if (!$patient || !hash_equals((string) $patient->card_token, $token)) {
             return $this->invalidResponse();
         }
 

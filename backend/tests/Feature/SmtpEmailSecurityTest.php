@@ -509,4 +509,289 @@ class SmtpEmailSecurityTest extends TestCase
         app(OutboundDelivery::class)->deliver($msg->id);
         $this->assertSame('accepted', $msg->fresh()->status, (string) $msg->fresh()->error_code);
     }
+
+    public function test_form3_resave_after_dose0_already_given_sends_once_when_not_previously_emailed_and_does_not_duplicate(): void
+    {
+        Queue::fake();
+        config(['messaging.appointment_events_enabled' => true]);
+
+        $clinic = Clinic::create(['name' => 'Tagoloan ABTC']);
+        $doctor = User::factory()->create(['clinic_id' => $clinic->id, 'role' => 'triage', 'is_active' => true]);
+        $nurse = User::factory()->create(['clinic_id' => $clinic->id, 'role' => 'treatment', 'is_active' => true]);
+
+        $patient = Patient::create([
+            'clinic_id' => $clinic->id,
+            'patient_number' => 'PAT-RESAVE-01',
+            'first_name' => 'Maria',
+            'last_name' => 'Santos',
+            'gender' => 'female',
+            'email' => null,
+        ]);
+        $account = PatientAccount::create([
+            'name' => 'Maria Santos',
+            'email' => 'patient@example.test',
+            'password' => 'password123',
+            'is_active' => true,
+        ]);
+        $account->patients()->attach($patient->patient_id, [
+            'relationship' => 'self',
+            'is_primary' => true,
+            'status' => 'verified',
+        ]);
+
+        $incident = \App\Models\BiteIncident::create([
+            'clinic_id' => $clinic->id,
+            'patient_id' => $patient->patient_id,
+            'episode_number' => 1,
+            'episode_type' => 'primary',
+            'bite_date' => today()->subDay()->toDateString(),
+            'bite_place' => 'Poblacion, Tagoloan',
+            'exposure_type' => 'bite',
+            'exposure_category' => 'II',
+            'severity' => 'moderate',
+            'animal_type' => 'dog',
+            'status' => 'active',
+            'confirmed_by' => $doctor->id,
+            'confirmed_at' => now(),
+            'created_by' => $doctor->id,
+        ]);
+        \App\Models\TreatmentPlan::create([
+            'clinic_id' => $clinic->id,
+            'bite_id' => $incident->bite_id,
+            'patient_id' => $patient->patient_id,
+            'plan_type' => 'full_pep',
+            'status' => 'approved',
+            'decided_by' => $doctor->id,
+            'decided_at' => now(),
+        ]);
+        \App\Models\VaccineInventory::create([
+            'clinic_id' => $clinic->id,
+            'vaccine_type' => 'Verorab',
+            'brand_name' => 'Verorab',
+            'batch_number' => 'VER-2026-02',
+            'current_quantity' => 50,
+            'expiration_date' => today()->addYear()->toDateString(),
+            'status' => 'active',
+        ]);
+
+        $payload = [
+            'patient_id' => $patient->patient_id,
+            'bite_id' => $incident->bite_id,
+            'mode_of_exposure' => ['transdermal_bite'],
+            'body_part_affected' => ['lower_extremities'],
+            'animal_type' => 'dog',
+            'doses' => [[
+                'period' => 'Day 0',
+                'date' => today()->toDateString(),
+                'route' => 'IM',
+                'vaccine_type' => 'Verorab',
+            ]],
+        ];
+
+        // 1. Initial Day 0 save while email is disabled creates Day 3 & Day 7 appointments without queueing email
+        config(['messaging.email_enabled' => false]);
+        $this->actingAs($nurse)->postJson('/api/vaccination-records', $payload)->assertCreated();
+        $this->assertSame(0, OutboundMessage::where('channel', 'email')->count());
+
+        // 2. Nurse re-saves Form 3 (Dose 0 already given, Day 3 & Day 7 already exist) once email is enabled
+        config(['messaging.email_enabled' => true]);
+        $this->actingAs($nurse)->postJson('/api/vaccination-records', $payload)->assertCreated();
+        $this->assertSame(1, OutboundMessage::where('channel', 'email')->where('purpose', 'appointment_update')->count());
+
+        $msg = OutboundMessage::where('channel', 'email')->where('purpose', 'appointment_update')->firstOrFail();
+        $this->assertSame('patient@example.test', $msg->recipient);
+        $this->assertStringContainsString('Day 3:', $msg->body);
+        $this->assertStringContainsString('Day 7:', $msg->body);
+
+        app(OutboundDelivery::class)->deliver($msg->id);
+        $this->assertSame('accepted', $msg->fresh()->status, (string) $msg->fresh()->error_code);
+
+        // 3. Another re-save must NOT spam a duplicate email
+        $this->actingAs($nurse)->postJson('/api/vaccination-records', $payload)->assertCreated();
+        $this->assertSame(1, OutboundMessage::where('channel', 'email')->where('purpose', 'appointment_update')->count());
+    }
+
+    public function test_form3_propagates_mobile_booking_account_to_follow_up_appointments_and_allowlist_is_case_insensitive(): void
+    {
+        Queue::fake();
+        config([
+            'messaging.appointment_events_enabled' => true,
+            'messaging.test_mode' => true,
+            'messaging.test_recipients' => ['Guardian@Example.TEST'],
+        ]);
+
+        $clinic = Clinic::create(['name' => 'Tagoloan ABTC']);
+        $doctor = User::factory()->create(['clinic_id' => $clinic->id, 'role' => 'triage', 'is_active' => true]);
+        $nurse = User::factory()->create(['clinic_id' => $clinic->id, 'role' => 'treatment', 'is_active' => true]);
+
+        $patient = Patient::create([
+            'clinic_id' => $clinic->id,
+            'patient_number' => 'PAT-DEP-01',
+            'first_name' => 'Child',
+            'last_name' => 'Cruz',
+            'gender' => 'male',
+            'email' => null,
+        ]);
+        $otherAccount = PatientAccount::create([
+            'name' => 'Other Linked Account',
+            'email' => 'other@example.test',
+            'password' => 'password123',
+            'is_active' => true,
+        ]);
+        $guardianAccount = PatientAccount::create([
+            'name' => 'Parent Account',
+            'email' => 'guardian@example.test',
+            'password' => 'password123',
+            'is_active' => true,
+        ]);
+        $otherAccount->patients()->attach($patient->patient_id, [
+            'relationship' => 'self',
+            'is_primary' => true,
+            'status' => 'verified',
+        ]);
+        $guardianAccount->patients()->attach($patient->patient_id, [
+            'relationship' => 'dependent',
+            'is_primary' => false,
+            'status' => 'verified',
+        ]);
+
+        $incident = \App\Models\BiteIncident::create([
+            'clinic_id' => $clinic->id,
+            'patient_id' => $patient->patient_id,
+            'episode_number' => 1,
+            'episode_type' => 'primary',
+            'bite_date' => today()->subDay()->toDateString(),
+            'bite_place' => 'Poblacion, Tagoloan',
+            'exposure_type' => 'bite',
+            'exposure_category' => 'II',
+            'severity' => 'moderate',
+            'animal_type' => 'dog',
+            'status' => 'active',
+            'confirmed_by' => $doctor->id,
+            'confirmed_at' => now(),
+            'created_by' => $doctor->id,
+        ]);
+        // Initial mobile booking made by guardianAccount
+        Appointment::withoutEvents(fn () => Appointment::create([
+            'clinic_id' => $clinic->id,
+            'patient_id' => $patient->patient_id,
+            'bite_id' => $incident->bite_id,
+            'booked_by_account_id' => $guardianAccount->id,
+            'appointment_date' => today()->toDateString(),
+            'scheduled_date' => today()->toDateString(),
+            'appointment_time' => '08:00:00',
+            'appointment_type' => 'consultation',
+            'status' => 'scheduled',
+        ]));
+        \App\Models\TreatmentPlan::create([
+            'clinic_id' => $clinic->id,
+            'bite_id' => $incident->bite_id,
+            'patient_id' => $patient->patient_id,
+            'plan_type' => 'full_pep',
+            'status' => 'approved',
+            'decided_by' => $doctor->id,
+            'decided_at' => now(),
+        ]);
+        \App\Models\VaccineInventory::create([
+            'clinic_id' => $clinic->id,
+            'vaccine_type' => 'Verorab',
+            'brand_name' => 'Verorab',
+            'batch_number' => 'VER-2026-03',
+            'current_quantity' => 50,
+            'expiration_date' => today()->addYear()->toDateString(),
+            'status' => 'active',
+        ]);
+
+        $this->actingAs($nurse)->postJson('/api/vaccination-records', [
+            'patient_id' => $patient->patient_id,
+            'bite_id' => $incident->bite_id,
+            'mode_of_exposure' => ['transdermal_bite'],
+            'body_part_affected' => ['lower_extremities'],
+            'animal_type' => 'dog',
+            'doses' => [[
+                'period' => 'Day 0',
+                'date' => today()->toDateString(),
+                'route' => 'IM',
+                'vaccine_type' => 'Verorab',
+            ]],
+        ])->assertCreated();
+
+        $followUps = Appointment::where('bite_id', $incident->bite_id)
+            ->whereIn('dose_number', [3, 7])
+            ->get();
+        $this->assertCount(2, $followUps);
+        $this->assertTrue($followUps->every(fn ($a) => (int) $a->booked_by_account_id === (int) $guardianAccount->id));
+
+        $msg = OutboundMessage::where('channel', 'email')->where('purpose', 'appointment_update')->firstOrFail();
+        $this->assertSame('guardian@example.test', $msg->recipient);
+
+        app(OutboundDelivery::class)->deliver($msg->id);
+        $this->assertSame('accepted', $msg->fresh()->status, (string) $msg->fresh()->error_code);
+    }
+
+    public function test_patient_email_resolver_never_targets_rejected_mobile_account_linkage(): void
+    {
+        $clinic = Clinic::create(['name' => 'Tagoloan ABTC']);
+        $patient = Patient::create([
+            'clinic_id' => $clinic->id,
+            'patient_number' => 'PAT-REJ-01',
+            'first_name' => 'Ana',
+            'last_name' => 'Reyes',
+            'gender' => 'female',
+            'email' => null,
+        ]);
+
+        $rejectedAccount = PatientAccount::create([
+            'name' => 'Rejected Account',
+            'email' => 'rejected@example.test',
+            'password' => 'password123',
+            'is_active' => true,
+        ]);
+        $verifiedAccount = PatientAccount::create([
+            'name' => 'Verified Account',
+            'email' => 'verified@example.test',
+            'password' => 'password123',
+            'is_active' => true,
+        ]);
+
+        $rejectedAccount->patients()->attach($patient->patient_id, [
+            'relationship' => 'dependent',
+            'is_primary' => false,
+            'status' => 'rejected',
+        ]);
+
+        // Even when passed explicitly as bookedByAccountId, a rejected linkage must never be resolved
+        $this->assertSame(
+            '',
+            \App\Services\Messaging\PatientEmailResolver::resolve($patient->fresh(), (int) $rejectedAccount->id)
+        );
+
+        // Once a valid verified account exists, it resolves that one instead
+        $verifiedAccount->patients()->attach($patient->patient_id, [
+            'relationship' => 'self',
+            'is_primary' => true,
+            'status' => 'verified',
+        ]);
+        $this->assertSame(
+            'verified@example.test',
+            \App\Services\Messaging\PatientEmailResolver::resolve($patient->fresh(), (int) $rejectedAccount->id)
+        );
+    }
+
+    public function test_email_diagnose_command_reports_disabled_channel_and_empty_allowlist(): void
+    {
+        config([
+            'messaging.email_enabled' => false,
+            'messaging.test_mode' => true,
+            'messaging.test_recipients' => [],
+            'messaging.queue_connection' => 'database',
+        ]);
+
+        $this->artisan('email:diagnose')
+            ->expectsOutputToContain('Email channel    : disabled')
+            ->expectsOutputToContain('Recipient policy : allowlist only (0 recipient(s))')
+            ->expectsOutputToContain('EMAIL_ENABLED is false')
+            ->expectsOutputToContain('MESSAGING_TEST_MODE is true with 0 MESSAGING_TEST_RECIPIENTS')
+            ->assertExitCode(0);
+    }
 }

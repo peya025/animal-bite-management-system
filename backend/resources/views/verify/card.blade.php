@@ -191,6 +191,21 @@
             font-size: 11px;
             color: #6b7280;
         }
+        .clinic-link {
+            color: #ffffff;
+            text-decoration: underline;
+            text-underline-offset: 2px;
+            font-weight: 600;
+        }
+        @media print {
+            body { background: #ffffff; padding: 0; }
+            .card { box-shadow: none; border: 1.5px solid #111827; }
+            .header { -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+            .referral-box, .dose-status, .status-pill {
+                -webkit-print-color-adjust: exact;
+                print-color-adjust: exact;
+            }
+        }
     </style>
 </head>
 <body>
@@ -227,10 +242,19 @@
                     </span>
                 </div>
                 <h1 class="clinic-name">{{ $clinic['name'] }}</h1>
+                @php
+                    $rawContact = (string) ($clinic['contact_number'] ?? '');
+                    $telDigits = preg_replace('/[^0-9+]/', '', $rawContact);
+                @endphp
                 <p class="clinic-meta">
                     DOH Acc: {{ $clinic['doh_accreditation_no'] }} · PhilHealth: {{ $clinic['philhealth_accreditation_no'] }}
-                    @if(!empty($clinic['contact_number']) && $clinic['contact_number'] !== '—')
-                        <br>Clinic Contact: {{ $clinic['contact_number'] }}
+                    @if($rawContact !== '' && $rawContact !== '—')
+                        <br>Clinic Contact:
+                        @if($telDigits !== '')
+                            <a class="clinic-link" href="tel:{{ $telDigits }}">{{ $rawContact }}</a>
+                        @else
+                            {{ $rawContact }}
+                        @endif
                     @endif
                 </p>
             </div>
@@ -260,14 +284,19 @@
                     </div>
                     <div>
                         <div class="field-label">Age / Gender</div>
-                        <div class="field-value">{{ $patient['age'] }} yrs · {{ $patient['gender'] }}</div>
+                        <div class="field-value">{{ is_numeric($patient['age']) ? $patient['age'] . ' yrs' : '—' }} · {{ $patient['gender'] }}</div>
                     </div>
                     <div>
                         <div class="field-label">Exposure Category</div>
-                        <div class="field-value">
-                            {{ $card['exposure_category'] !== '—' ? 'Category ' . $card['exposure_category'] : '—' }}
-                            ({{ $card['date_of_exposure'] }})
-                        </div>
+                        @php
+                            $expCatLabel = $card['exposure_category'] !== '—'
+                                ? 'Category ' . $card['exposure_category']
+                                : '—';
+                            $expDateLabel = ($card['date_of_exposure'] ?? '—') !== '—'
+                                ? ' (' . $card['date_of_exposure'] . ')'
+                                : '';
+                        @endphp
+                        <div class="field-value">{{ $expCatLabel }}{{ $expDateLabel }}</div>
                     </div>
                 </div>
 

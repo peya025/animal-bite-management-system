@@ -7,6 +7,7 @@ use App\Models\Appointment;
 use App\Models\Clinic;
 use App\Models\OutboundMessage;
 use App\Models\Patient;
+use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Str;
 
 class AppointmentEmailEvents
@@ -39,6 +40,12 @@ class AppointmentEmailEvents
     public function record(Appointment $appointment, string $event): void
     {
         if (! config('messaging.appointment_events_enabled') || ! config('messaging.email_enabled')) {
+            Log::info('Appointment email skipped.', [
+                'appointment_id' => (int) $appointment->appointment_id,
+                'event' => $event,
+                'reason' => ! config('messaging.email_enabled') ? 'email_disabled' : 'appointment_events_disabled',
+            ]);
+
             return;
         }
         $patient = $appointment->patient()->first();
@@ -49,8 +56,35 @@ class AppointmentEmailEvents
             $patient,
             $appointment->booked_by_account_id ? (int) $appointment->booked_by_account_id : null
         );
-        if (! CommunicationConsent::allows((int) $patient->patient_id, 'email')
-            || app(DeliveryPolicy::class)->error('email', $recipient)) {
+        if ($recipient === '') {
+            Log::info('Appointment email skipped.', [
+                'patient_id' => (int) $patient->patient_id,
+                'appointment_id' => (int) $appointment->appointment_id,
+                'event' => $event,
+                'reason' => 'no_email_address',
+            ]);
+
+            return;
+        }
+        if (! CommunicationConsent::allows((int) $patient->patient_id, 'email')) {
+            Log::info('Appointment email skipped.', [
+                'patient_id' => (int) $patient->patient_id,
+                'appointment_id' => (int) $appointment->appointment_id,
+                'event' => $event,
+                'reason' => 'email_consent_disabled',
+            ]);
+
+            return;
+        }
+        $policyError = app(DeliveryPolicy::class)->error('email', $recipient);
+        if ($policyError !== null) {
+            Log::warning('Appointment email skipped by delivery policy.', [
+                'patient_id' => (int) $patient->patient_id,
+                'appointment_id' => (int) $appointment->appointment_id,
+                'event' => $event,
+                'reason' => $policyError,
+            ]);
+
             return;
         }
         // Include database defaults (for example appointment_time) in the queued snapshot.
@@ -90,12 +124,25 @@ class AppointmentEmailEvents
             return null;
         }
         if (! config('messaging.appointment_events_enabled') || ! config('messaging.email_enabled')) {
+            Log::info('Follow-up schedule email skipped.', [
+                'patient_id' => (int) $patient->patient_id,
+                'clinic_id' => (int) $clinic->id,
+                'reason' => ! config('messaging.email_enabled') ? 'email_disabled' : 'appointment_events_disabled',
+            ]);
+
             return null;
         }
 
         /** @var Appointment $primaryAppt */
         $primaryAppt = $createdFollowUps[0]['appointment']->fresh();
         if (! $primaryAppt || $patient->clinic_id != $primaryAppt->clinic_id) {
+            Log::warning('Follow-up schedule email skipped.', [
+                'patient_id' => (int) $patient->patient_id,
+                'clinic_id' => (int) $clinic->id,
+                'appointment_id' => $primaryAppt?->appointment_id,
+                'reason' => 'appointment_missing_or_clinic_mismatch',
+            ]);
+
             return null;
         }
 
@@ -103,13 +150,47 @@ class AppointmentEmailEvents
             $patient,
             $primaryAppt->booked_by_account_id ? (int) $primaryAppt->booked_by_account_id : null
         );
-        if (! CommunicationConsent::allows((int) $patient->patient_id, 'email')
-            || app(DeliveryPolicy::class)->error('email', $recipient)) {
+        if ($recipient === '') {
+            Log::info('Follow-up schedule email skipped.', [
+                'patient_id' => (int) $patient->patient_id,
+                'appointment_id' => (int) $primaryAppt->appointment_id,
+                'bite_id' => $primaryAppt->bite_id,
+                'reason' => 'no_email_address',
+            ]);
+
+            return null;
+        }
+        if (! CommunicationConsent::allows((int) $patient->patient_id, 'email')) {
+            Log::info('Follow-up schedule email skipped.', [
+                'patient_id' => (int) $patient->patient_id,
+                'appointment_id' => (int) $primaryAppt->appointment_id,
+                'bite_id' => $primaryAppt->bite_id,
+                'reason' => 'email_consent_disabled',
+            ]);
+
+            return null;
+        }
+        $policyError = app(DeliveryPolicy::class)->error('email', $recipient);
+        if ($policyError !== null) {
+            Log::warning('Follow-up schedule email skipped by delivery policy.', [
+                'patient_id' => (int) $patient->patient_id,
+                'appointment_id' => (int) $primaryAppt->appointment_id,
+                'bite_id' => $primaryAppt->bite_id,
+                'reason' => $policyError,
+            ]);
+
             return null;
         }
 
         $snapshot = self::snapshot($primaryAppt);
         if (! $snapshot['date']) {
+            Log::warning('Follow-up schedule email skipped.', [
+                'patient_id' => (int) $patient->patient_id,
+                'appointment_id' => (int) $primaryAppt->appointment_id,
+                'bite_id' => $primaryAppt->bite_id,
+                'reason' => 'missing_appointment_date',
+            ]);
+
             return null;
         }
 
@@ -146,6 +227,14 @@ class AppointmentEmailEvents
         ]);
 
         DeliverOutboundMessage::dispatch($message->id);
+
+        Log::info('Queued consolidated follow-up schedule email.', [
+            'outbound_message_id' => (int) $message->id,
+            'patient_id' => (int) $patient->patient_id,
+            'appointment_id' => (int) $primaryAppt->appointment_id,
+            'bite_id' => $primaryAppt->bite_id,
+            'provider' => $message->provider,
+        ]);
 
         return $message;
     }

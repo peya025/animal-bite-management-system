@@ -29,8 +29,14 @@ class DeliveryPolicy
             return 'channel_disabled';
         }
         if ($channel === 'email') {
-            if (config('messaging.test_mode') && ! in_array($recipient, config('messaging.test_recipients'), true)) {
-                return 'recipient_not_allowlisted';
+            if (config('messaging.test_mode')) {
+                $allowlist = array_map(
+                    fn (string $entry) => strtolower(trim($entry)),
+                    array_filter((array) config('messaging.test_recipients', []), 'is_string')
+                );
+                if (! in_array(strtolower(trim($recipient)), $allowlist, true)) {
+                    return 'recipient_not_allowlisted';
+                }
             }
             if (! filter_var($recipient, FILTER_VALIDATE_EMAIL)) {
                 return 'invalid_email';

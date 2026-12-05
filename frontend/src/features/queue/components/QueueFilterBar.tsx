@@ -29,6 +29,7 @@ interface QueueFilterBarProps {
   /** Individual station views are already clinically scoped, so their visit type must not be changed. */
   lockedVisitTypeLabel?: string;
   simplifiedStatus?: boolean;
+  hideCompletedStatus?: boolean;
   onClear: () => void;
 }
 
@@ -43,6 +44,7 @@ export function QueueFilterBar({
   onVisitTypeChange,
   lockedVisitTypeLabel,
   simplifiedStatus = false,
+  hideCompletedStatus = false,
   onClear,
 }: QueueFilterBarProps) {
   const theme = useTheme();
@@ -127,7 +129,7 @@ export function QueueFilterBar({
         <Grid size={{ xs: 12, sm: onVisitTypeChange ? 2 : 3, md: onVisitTypeChange ? 2 : 3 }}>
           <FormControl data-walkthrough="queue-filter-status" fullWidth size="small">
             <InputLabel sx={{ fontFamily: "'Poppins', sans-serif", fontSize: 13, color: isDark ? '#94a3b8' : undefined, '&.Mui-focused': { color: '#10b981' } }}>Status</InputLabel>
-            <Select label="Status" value={statusFilter} onChange={e => onStatusChange(e.target.value)} MenuProps={menuPaperSx} sx={selectSx}>
+            <Select label="Status" value={hideCompletedStatus && statusFilter === 'completed' ? '' : statusFilter} onChange={e => onStatusChange(e.target.value)} MenuProps={menuPaperSx} sx={selectSx}>
               <MenuItem value="">All Statuses</MenuItem>
               <Divider sx={{ my: 0.5, borderColor: isDark ? 'rgba(255,255,255,0.08)' : undefined }} />
               {/* Active */}
@@ -168,11 +170,13 @@ export function QueueFilterBar({
               ]}
               <Divider sx={{ my: 0.5, borderColor: isDark ? 'rgba(255,255,255,0.08)' : undefined }} />
               {/* Terminal */}
-              <MenuItem value="completed">
-                <Box sx={{ display: 'inline-flex', alignItems: 'center', gap: 1 }}>
-                  <HugeiconsIcon icon={CheckmarkCircle02Icon} size={14} /> Completed
-                </Box>
-              </MenuItem>
+              {!hideCompletedStatus && (
+                <MenuItem value="completed">
+                  <Box sx={{ display: 'inline-flex', alignItems: 'center', gap: 1 }}>
+                    <HugeiconsIcon icon={CheckmarkCircle02Icon} size={14} /> Completed
+                  </Box>
+                </MenuItem>
+              )}
               {simplifiedStatus ? (
                 <MenuItem value="cancelled_or_absent">
                   <Box sx={{ display: 'inline-flex', alignItems: 'center', gap: 1 }}>

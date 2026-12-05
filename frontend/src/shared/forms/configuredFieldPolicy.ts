@@ -175,9 +175,9 @@ export const FIELD_SURFACES: Record<keyof FieldRules, FieldPolicySurface[]> = {
   bite_place: ['mobile_intake', 'web_form1'],
   site_washed: ['mobile_intake', 'web_form1'],
   exposure_type: ['mobile_intake', 'web_form1'],
-  animal_type: ['mobile_intake', 'web_form1'],
-  animal_status: ['mobile_intake', 'web_form1'],
-  animal_captured: ['mobile_intake', 'web_form1'],
+  animal_type: ['mobile_intake', 'web_form1', 'web_form3'],
+  animal_status: ['mobile_intake', 'web_form1', 'web_form3'],
+  animal_captured: ['mobile_intake', 'web_form1', 'web_form3'],
   wound_location: ['mobile_intake', 'web_form1'],
   patient_description: ['mobile_intake', 'web_form1'],
 

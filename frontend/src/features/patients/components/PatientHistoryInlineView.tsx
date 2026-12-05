@@ -262,7 +262,39 @@ export function PatientHistoryInlineView({
     })
     .sort((a, b) => String(a.appointment_date).localeCompare(String(b.appointment_date)));
 
-  const expectedDoses = [0, 3, 7];
+  const latestConsultation = consultations.length > 0 ? consultations[consultations.length - 1] : null;
+  const planType = String(
+    bite?.plan_type || latestConsultation?.prophylaxis_orders?.consultation_treatment_plan || ''
+  ).toLowerCase();
+
+  const isTransferredOut =
+    bite?.status === 'transferred_out' ||
+    consultations.some(
+      (c: any) =>
+        c?.administration_status === 'Transferred/Referred' ||
+        c?.outcome === 'Transferred/Referred'
+    );
+
+  const hasAnyPepPrescribed = consultations.some((c: any) => Boolean(c?.prescribed_vaccine_type));
+  const hasAnyProphylaxis =
+    consultations.some((c: any) => Boolean(c?.prescribed_tt || c?.prescribed_ats || c?.prescribed_rig)) ||
+    (Array.isArray(cData.prophylaxis_records) && cData.prophylaxis_records.length > 0);
+  const isProphylaxisAdministered =
+    consultations.some((c: any) => c?.administration_status === 'Administered') ||
+    (Array.isArray(cData.prophylaxis_records) &&
+      cData.prophylaxis_records.some((r: any) => String(r?.status || '').toLowerCase() === 'completed'));
+
+  const isNoPepPlan =
+    !isTransferredOut &&
+    givenDoseNumbers.size === 0 &&
+    (planType === 'no_vaccine' || (consultations.length > 0 && !hasAnyPepPrescribed));
+
+  const expectedDoses =
+    planType === 'single_booster'
+      ? [0]
+      : planType === 'two_dose_booster' || isReExposure
+        ? [0, 3]
+        : [0, 3, 7];
 
   return (
     <Box sx={{ p: { xs: 1.5, sm: 2.5 }, display: 'flex', flexDirection: 'column', gap: 2 }}>
@@ -787,18 +819,34 @@ export function PatientHistoryInlineView({
             PEP Progress
           </Typography>
           <Box sx={{ display: 'flex', flexWrap: 'wrap', gap: 0.75, alignItems: 'center' }}>
-            {expectedDoses.map((n) => {
-              const appt = appointments.find((a) => Number(a.dose_number) === n);
-              const done = givenDoseNumbers.has(n);
-              const missed = !done && String(appt?.status || '').toLowerCase() === 'missed';
-              return (
-                <StatusChip
-                  key={n}
-                  tone={done ? 'green' : missed ? 'red' : appt ? 'blue' : 'gray'}
-                  label={`${doseLabel(n)} · ${done ? 'Given' : missed ? 'Missed' : appt ? fmtDay(toDay(appt.appointment_date)) : 'Pending'}`}
-                />
-              );
-            })}
+            {isTransferredOut && givenDoseNumbers.size === 0 ? (
+              <StatusChip tone="blue" label="Transferred / Referred Out" />
+            ) : isNoPepPlan ? (
+              <StatusChip
+                tone={hasAnyProphylaxis && isProphylaxisAdministered ? 'green' : 'gray'}
+                label={
+                  hasAnyProphylaxis
+                    ? isProphylaxisAdministered
+                      ? 'No Rabies PEP (Prophylaxis Administered)'
+                      : 'No Rabies PEP (Prophylaxis Only)'
+                    : 'No Rabies PEP Prescribed'
+                }
+              />
+            ) : (
+              expectedDoses.map((n) => {
+                const appt = appointments.find((a) => Number(a.dose_number) === n);
+                const done = givenDoseNumbers.has(n);
+                const transferred = !done && isTransferredOut;
+                const missed = !done && !transferred && String(appt?.status || '').toLowerCase() === 'missed';
+                return (
+                  <StatusChip
+                    key={n}
+                    tone={done ? 'green' : transferred ? 'blue' : missed ? 'red' : appt ? 'blue' : 'gray'}
+                    label={`${doseLabel(n)} · ${done ? 'Given' : transferred ? 'Transferred' : missed ? 'Missed' : appt ? fmtDay(toDay(appt.appointment_date)) : 'Pending'}`}
+                  />
+                );
+              })
+            )}
           </Box>
         </Box>
       )}

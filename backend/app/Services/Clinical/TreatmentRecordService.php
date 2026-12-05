@@ -802,6 +802,18 @@ class TreatmentRecordService
 
                 Cache::forget("web:queue:clinic:{$clinicId}:date:{$todayQueue->queue_date->toDateString()}");
             }
+
+            if ($planStopsImmediateTreatment && !$isReferralOut && $activeIncident->status === 'completed') {
+                Appointment::where('clinic_id', $clinicId)
+                    ->where('patient_id', $validated['patient_id'])
+                    ->where(function ($q) use ($activeIncident) {
+                        $q->where('bite_id', $activeIncident->bite_id)
+                          ->orWhereNull('bite_id');
+                    })
+                    ->where('appointment_type', 'consultation')
+                    ->whereIn('status', ['scheduled', 'confirmed', 'checked_in'])
+                    ->update(['status' => 'completed']);
+            }
         } else {
             $treatmentStationEnabled = app(StationCapabilityPolicy::class)
                 ->isStationEnabled($clinicId, StationCapabilityPolicy::STATION_TREATMENT);

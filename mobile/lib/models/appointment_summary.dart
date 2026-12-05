@@ -75,6 +75,38 @@ class AppointmentSummary {
       ['pending', 'scheduled', 'confirmed'].contains(status) &&
       isFollowUpOrBooster;
 
+  /// Returns true when this appointment is an active/upcoming bite consultation
+  /// (pending, scheduled, confirmed, or checked in) that should block duplicate
+  /// bite consultation bookings for the same patient.
+  bool get isActiveConsultation {
+    if (type.toLowerCase() != 'consultation') {
+      return false;
+    }
+    final normalizedStatus = status.toLowerCase();
+    if (normalizedStatus == 'checked_in') {
+      return true;
+    }
+    if (!const ['pending', 'scheduled', 'confirmed']
+        .contains(normalizedStatus)) {
+      return false;
+    }
+    final now = DateTime.now();
+    final today = DateTime(now.year, now.month, now.day);
+    final localDate = scheduledDate.toLocal();
+    final apptDate = DateTime(localDate.year, localDate.month, localDate.day);
+    return !apptDate.isBefore(today);
+  }
+
+  String get consultationStatusLabel {
+    return switch (status.toLowerCase()) {
+      'confirmed' => 'Confirmed',
+      'checked_in' => 'Checked in',
+      'pending' => 'Pending',
+      'scheduled' => 'Scheduled',
+      _ => status,
+    };
+  }
+
   String get typeLabel {
     if (typeLabelOverride != null && typeLabelOverride!.isNotEmpty) {
       return typeLabelOverride!;
@@ -111,7 +143,10 @@ class AppointmentSummary {
 
     return AppointmentSummary(
       id: json['appointment_id'] as int? ?? 0,
-      patientId: json['patient_id'] as int? ?? patient?['patient_id'] as int? ?? 0,
+      patientId: json['patient_id'] as int? ??
+          patient?['patient_id'] as int? ??
+          patient?['id'] as int? ??
+          0,
       patientName: pName,
       type: json['appointment_type'] as String? ?? json['type'] as String? ?? 'consultation',
       scheduledDate: parsedDate,

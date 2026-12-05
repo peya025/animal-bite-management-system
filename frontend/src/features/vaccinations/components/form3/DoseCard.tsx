@@ -304,54 +304,6 @@ export function DoseCard({
               {vaccineError}
             </span>
           )}
-
-          {/* Transferred-in toggle */}
-          <div style={{ marginTop: 6 }}>
-            <label style={{ display: 'inline-flex', alignItems: 'center', gap: 6, fontSize: 11.5, color: '#0369a1', cursor: isLocked ? 'default' : 'pointer', fontWeight: 500 }}>
-              <input
-                type="checkbox"
-                checked={isExternal}
-                disabled={isLocked}
-                onChange={(e) => onDoseChange(index, 'is_external', e.target.checked)}
-              />
-              <span>Transferred-in (External Clinic)</span>
-            </label>
-            {isExternal && (
-              <div id={`field-dose_external_facility-${dose.period}`} style={{ marginTop: 6 }}>
-                <input
-                  type="text"
-                  value={dose.external_facility_name || ''}
-                  placeholder="External hospital / clinic name"
-                  disabled={isLocked}
-                  onChange={(e) => onDoseChange(index, 'external_facility_name', e.target.value)}
-                  style={{
-                    width: '100%',
-                    padding: '6px 10px',
-                    fontSize: 12,
-                    borderRadius: BORDER_RADIUS,
-                    border: facilityError ? '1.5px solid #ef4444' : '1px solid #7dd3fc',
-                    backgroundColor: isLocked ? 'var(--card-bg-nested, #f8fafc)' : '#f0f9ff',
-                    color: isLocked ? 'var(--text-secondary, #64748b)' : '#0c4a6e',
-                    cursor: isLocked ? 'not-allowed' : undefined,
-                    boxSizing: 'border-box',
-                    boxShadow: facilityError ? '0 0 0 2px rgba(239, 68, 68, 0.15)' : 'none',
-                    outline: 'none',
-                  }}
-                  onFocus={(e) => {
-                    if (facilityError) {
-                      e.currentTarget.style.borderColor = '#ef4444';
-                      e.currentTarget.style.boxShadow = '0 0 0 3px rgba(239, 68, 68, 0.25)';
-                    }
-                  }}
-                />
-                {facilityError && (
-                  <span style={{ color: '#ef4444', fontSize: 12, fontWeight: 500, marginTop: 4, display: 'block' }}>
-                    {facilityError}
-                  </span>
-                )}
-              </div>
-            )}
-          </div>
         </div>
       </div>
 

@@ -2351,58 +2351,6 @@ export default function VaccinationRecordForm({ open, entry, onClose, onSave, re
               })}
             </div>
 
-            {/* Secondary text buttons below the list */}
-            <div style={{ display: 'flex', gap: 16, marginTop: 12, alignItems: 'center' }}>
-              {!readOnly && (
-                <button
-                  type="button"
-                  onClick={() => {
-                    setManualReExposure(v => !v);
-                    setShowFullSchedule(false);
-                  }}
-                  style={{
-                    background: 'none',
-                    border: 'none',
-                    padding: 0,
-                    color: manualReExposure ? '#b45309' : '#047857',
-                    fontSize: 13,
-                    fontWeight: 500,
-                    cursor: 'pointer',
-                    textDecoration: 'none',
-                  }}
-                  onMouseEnter={(e) => { e.currentTarget.style.textDecoration = 'underline'; }}
-                  onMouseLeave={(e) => { e.currentTarget.style.textDecoration = 'none'; }}
-                >
-                  {manualReExposure ? (
-                    <span style={{ display: 'inline-flex', alignItems: 'center', gap: 4 }}>
-                      <HugeiconsIcon icon={CheckmarkCircle02Icon} size={13} color="#b45309" />
-                      <span>Re-bite active</span>
-                    </span>
-                  ) : (
-                    'Re-bite / re-exposure'
-                  )}
-                </button>
-              )}
-              <button
-                type="button"
-                onClick={() => setTransferModalOpen(true)}
-                style={{
-                  background: 'none',
-                  border: 'none',
-                  padding: 0,
-                  color: '#047857',
-                  fontSize: 13,
-                  fontWeight: 500,
-                  cursor: 'pointer',
-                  textDecoration: 'none',
-                }}
-                onMouseEnter={(e) => { e.currentTarget.style.textDecoration = 'underline'; }}
-                onMouseLeave={(e) => { e.currentTarget.style.textDecoration = 'none'; }}
-              >
-                Transfer out / referral slip
-              </button>
-            </div>
-
             {/* Subtle helper line */}
             <p style={{ fontSize: 12, color: '#64748b', marginTop: 12, marginBottom: 0 }}>Automatic FIFO stock deduction on save · Cross-clinic continuity supported</p>
           </>

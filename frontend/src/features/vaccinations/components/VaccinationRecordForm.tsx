@@ -395,7 +395,7 @@ const hasAnyProphylaxisOrder = (orders: any): boolean => {
 
 export default function VaccinationRecordForm({ open, entry, onClose, onSave, readOnly = false, inline = false }: VaccinationRecordFormProps) {
   const { isFieldVisible, isFieldRequired, isSectionEnabled, clinicalOptions } = useClinicModuleConfig();
-  const isAnimalTypeRequired = isFieldRequired('animal_type');
+  const isAnimalTypeRequired = true; // Locked required for Bite Map & Bite Cases analytics
   const isAnimalStatusRequired = isFieldRequired('animal_status');
   const isAnimalAvailableRequired = isFieldRequired('animal_captured');
   const isAnimalConditionRequired = isFieldRequired('animal_observation_status');

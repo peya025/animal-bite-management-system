@@ -142,6 +142,7 @@ class ClinicModuleConfigService
         return [
             'date_of_birth'     => 'required',
             'exposure_category' => 'required',
+            'animal_type'       => 'required',
         ];
     }
 

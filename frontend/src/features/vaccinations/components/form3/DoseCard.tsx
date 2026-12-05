@@ -189,14 +189,16 @@ export function DoseCard({
         {/* 2. Date */}
         <div id={`field-dose_date-${dose.period}`}>
           <label style={{ display: 'block', fontSize: 13, fontWeight: 600, color: dateError ? '#dc2626' : 'var(--text-h, #374151)', marginBottom: 6 }}>
-            Date
+            Date {!isExternal && !isLocked && <span style={{ fontSize: 11, fontWeight: 500, color: 'var(--text-secondary, #64748b)' }}>(Locked to today)</span>}
           </label>
           <input
             type="date"
             value={dose.date || ''}
             min="1000-01-01"
             max="9999-12-31"
+            readOnly={!isExternal}
             onInput={(e) => {
+              if (!isExternal) return;
               const target = e.currentTarget;
               const val = sanitizeDateInput(target.value);
               if (val !== target.value) {
@@ -204,17 +206,20 @@ export function DoseCard({
                 onDoseChange(index, 'date', val);
               }
             }}
-            onChange={(e) => onDoseChange(index, 'date', sanitizeDateInput(e.target.value))}
-            disabled={isLocked}
+            onChange={(e) => {
+              if (!isExternal) return;
+              onDoseChange(index, 'date', sanitizeDateInput(e.target.value));
+            }}
+            disabled={isLocked || !isExternal}
             style={{
               width: '100%',
               padding: '8px 12px',
               border: dateError ? '1.5px solid #ef4444' : '1px solid var(--input-border, #d1d5db)',
               borderRadius: BORDER_RADIUS,
               fontSize: 13,
-              backgroundColor: isLocked ? 'var(--card-bg-nested, #f8fafc)' : 'var(--card-bg-solid, #ffffff)',
-              color: isLocked ? 'var(--text-secondary, #64748b)' : 'var(--input-text, #111827)',
-              cursor: isLocked ? 'not-allowed' : undefined,
+              backgroundColor: (isLocked || !isExternal) ? 'var(--card-bg-nested, #f8fafc)' : 'var(--card-bg-solid, #ffffff)',
+              color: (isLocked || !isExternal) ? 'var(--text-secondary, #64748b)' : 'var(--input-text, #111827)',
+              cursor: (isLocked || !isExternal) ? 'not-allowed' : undefined,
               boxSizing: 'border-box',
               outline: 'none',
               boxShadow: dateError ? '0 0 0 2px rgba(239, 68, 68, 0.15)' : 'none',

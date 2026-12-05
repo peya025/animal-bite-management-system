@@ -1305,8 +1305,11 @@ export default function VaccinationRecordForm({ open, entry, onClose, onSave, re
       }
     }
 
-    // Auto-fill today's date for candidate doses with vaccine type selected
+    // Auto-fill today's date for candidate doses with vaccine type selected (and lock clinic doses to today)
     const candidateDoses = doses.map(d => {
+      if (!d.is_completed && !d.inventory_linked && !d.is_external && !isDosePrerequisiteLocked(d.period) && !isDoseScheduleLocked(d.period)) {
+        return { ...d, date: todayStr };
+      }
       if (d.vaccine_type && !d.date) {
         return { ...d, date: todayStr };
       }

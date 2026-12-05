@@ -320,7 +320,50 @@ class MobileAppointmentCharacterizationTest extends TestCase
         ]);
         $res2->assertStatus(422)
             ->assertJsonPath('existing_appointment.scheduled_date', $date1)
-            ->assertJsonStructure(['message', 'existing_appointment' => ['appointment_id', 'scheduled_date', 'time_slot']]);
+            ->assertJsonStructure(['message', 'existing_appointment' => ['appointment_id', 'scheduled_date', 'time_slot', 'status']]);
+    }
+
+    public function test_cannot_book_second_consultation_when_first_consultation_is_confirmed_or_checked_in(): void
+    {
+        Sanctum::actingAs($this->patientAccount);
+
+        $date1 = Carbon::today()->addDays(1)->toDateString();
+        $date2 = Carbon::today()->addDays(3)->toDateString();
+
+        $confirmed = Appointment::create([
+            'clinic_id'            => $this->clinic->id,
+            'patient_id'           => $this->patient->patient_id,
+            'appointment_type'     => 'consultation',
+            'scheduled_date'       => $date1,
+            'appointment_date'     => $date1,
+            'time_slot'            => 'morning',
+            'status'               => 'confirmed',
+            'booked_by_account_id' => $this->patientAccount->id,
+        ]);
+
+        // Confirmed consultation blocks second booking
+        $resConfirmed = $this->postJson('/api/mobile/appointments', [
+            'patient_id'       => $this->patient->patient_id,
+            'appointment_type' => 'consultation',
+            'scheduled_date'   => $date2,
+            'intake'           => $this->validIntakePayload(),
+        ]);
+        $resConfirmed->assertStatus(422)
+            ->assertJsonPath('existing_appointment.appointment_id', $confirmed->appointment_id)
+            ->assertJsonPath('existing_appointment.status', 'confirmed');
+
+        // Checked-in consultation also blocks second booking
+        $confirmed->update(['status' => 'checked_in']);
+
+        $resCheckedIn = $this->postJson('/api/mobile/appointments', [
+            'patient_id'       => $this->patient->patient_id,
+            'appointment_type' => 'consultation',
+            'scheduled_date'   => $date2,
+            'intake'           => $this->validIntakePayload(),
+        ]);
+        $resCheckedIn->assertStatus(422)
+            ->assertJsonPath('existing_appointment.appointment_id', $confirmed->appointment_id)
+            ->assertJsonPath('existing_appointment.status', 'checked_in');
     }
 
     public function test_can_book_consultation_after_cancelling_previous_consultation(): void

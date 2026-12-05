@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 
 import '../app/app_routes.dart';
 import '../app/app_theme.dart';
+import '../models/appointment_summary.dart';
 import '../models/bite_intake_route_args.dart';
 import '../models/booking_draft.dart';
 import '../models/patient_profile.dart';
@@ -24,10 +25,12 @@ class BookingView extends StatefulWidget {
     super.key,
     this.initialService,
     this.startWalkthrough = false,
+    this.initialAppointments,
   });
 
   final BookingService? initialService;
   final bool startWalkthrough;
+  final List<AppointmentSummary>? initialAppointments;
 
   @override
   State<BookingView> createState() => _BookingViewState();
@@ -39,7 +42,10 @@ class _BookingViewState extends State<BookingView> {
   final _notesController = TextEditingController();
   List<PatientProfile> _patients = const [];
   PatientProfile? _selectedPatient;
+  List<AppointmentSummary> _appointments = const [];
   bool _loadingPatients = true;
+  bool _loadingAppointments = true;
+  Future<void>? _appointmentsFuture;
   bool _booking = false;
   String? _profileError;
   List<int> _openDaysOfWeek = const [1, 2, 3, 4, 5];
@@ -68,6 +74,12 @@ class _BookingViewState extends State<BookingView> {
     _selectedDate = DateUtils.dateOnly(DateTime.now());
     _loadPatients();
     _loadScheduleSummary();
+    if (widget.initialAppointments != null) {
+      _appointments = widget.initialAppointments!;
+      _loadingAppointments = false;
+    } else {
+      _appointmentsFuture = _loadAppointments();
+    }
   }
 
   @override
@@ -188,6 +200,69 @@ class _BookingViewState extends State<BookingView> {
     } finally {
       if (mounted) setState(() => _loadingPatients = false);
     }
+  }
+
+  Future<void> _loadAppointments() async {
+    try {
+      final rawAppointments =
+          await api.appointments() as List<AppointmentSummary>;
+      if (!mounted) return;
+      setState(() {
+        _appointments = rawAppointments;
+      });
+    } catch (_) {
+      // Non-fatal: backend still enforces duplicate consultation guard on submit
+    } finally {
+      if (mounted) setState(() => _loadingAppointments = false);
+    }
+  }
+
+  AppointmentSummary? _activeConsultationFor(PatientProfile? patient) {
+    if (patient == null) return null;
+    for (final appointment in _appointments) {
+      if (appointment.patientId == patient.id &&
+          appointment.isActiveConsultation) {
+        return appointment;
+      }
+    }
+    return null;
+  }
+
+  Future<void> _showDuplicateConsultationDialog(
+    PatientProfile patient,
+    AppointmentSummary existing,
+  ) async {
+    final statusWord = existing.consultationStatusLabel.toLowerCase();
+    await showDialog<void>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(28),
+        ),
+        icon: const Icon(
+          Icons.block_rounded,
+          color: Color(0xFFDC2626),
+          size: 36,
+        ),
+        title: const Text('Bite Consultation Already Booked'),
+        content: Text(
+          '${patient.name} already has a $statusWord bite consultation scheduled for ${existing.formattedDate}.\n\nDouble booking is not allowed. Please view or manage your existing appointment in History first.',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(dialogContext).pop(),
+            child: const Text('Close'),
+          ),
+          FilledButton(
+            onPressed: () {
+              Navigator.of(dialogContext).pop();
+              Navigator.of(context).pushReplacementNamed(AppRoutes.history);
+            },
+            child: const Text('View History'),
+          ),
+        ],
+      ),
+    );
   }
 
   Future<void> _addDependent() async {
@@ -353,6 +428,16 @@ class _BookingViewState extends State<BookingView> {
     );
 
     if (_service == BookingService.consultation) {
+      if (_loadingAppointments && _appointmentsFuture != null) {
+        await _appointmentsFuture;
+        if (!mounted) return;
+      }
+      final existingConsultation = _activeConsultationFor(patient);
+      if (existingConsultation != null) {
+        await _showDuplicateConsultationDialog(patient, existingConsultation);
+        return;
+      }
+
       setState(() => _booking = true);
       try {
         final config = await const FormConfigurationRepository().forPatient(
@@ -428,6 +513,9 @@ class _BookingViewState extends State<BookingView> {
         AppRoutes.biteIntake,
         arguments: BiteIntakeRouteArgs(patient: patient, booking: booking),
       );
+      if (mounted && widget.initialAppointments == null) {
+        _appointmentsFuture = _loadAppointments();
+      }
       return;
     }
 
@@ -541,6 +629,9 @@ class _BookingViewState extends State<BookingView> {
   @override
   Widget build(BuildContext context) {
     final patient = _selectedPatient;
+    final activeConsultation = _activeConsultationFor(patient);
+    final isConsultationBlocked =
+        _service == BookingService.consultation && activeConsultation != null;
 
     return Scaffold(
       backgroundColor: const Color(0xFFF5F5F5),
@@ -843,11 +934,87 @@ class _BookingViewState extends State<BookingView> {
                               key: _serviceSectionKey,
                               child: ServiceSelector(
                                 selected: _service,
+                                blockedBadges: activeConsultation != null
+                                    ? {
+                                        BookingService.consultation:
+                                            activeConsultation
+                                                .consultationStatusLabel,
+                                      }
+                                    : const {},
                                 onSelected: (service) {
                                   setState(() => _service = service);
                                 },
                               ),
                             ),
+
+                            if (isConsultationBlocked) ...[
+                              const SizedBox(height: 12),
+                              Container(
+                                padding: const EdgeInsets.all(12),
+                                decoration: BoxDecoration(
+                                  color: const Color(0xFFFEF2F2),
+                                  borderRadius: BorderRadius.circular(14),
+                                  border: Border.all(
+                                    color: const Color(0xFFFCA5A5),
+                                    width: 0.8,
+                                  ),
+                                ),
+                                child: Row(
+                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                  children: [
+                                    const Icon(
+                                      Icons.block_rounded,
+                                      color: Color(0xFFDC2626),
+                                      size: 20,
+                                    ),
+                                    const SizedBox(width: 8),
+                                    Expanded(
+                                      child: Column(
+                                        crossAxisAlignment:
+                                            CrossAxisAlignment.start,
+                                        children: [
+                                          const Text(
+                                            'ACTIVE BITE CONSULTATION BOOKING',
+                                            style: TextStyle(
+                                              color: Color(0xFFB91C1C),
+                                              fontWeight: FontWeight.w700,
+                                              fontSize: 11,
+                                              letterSpacing: 0.5,
+                                            ),
+                                          ),
+                                          const SizedBox(height: 3),
+                                          Text(
+                                            '${patient!.name} already has a ${activeConsultation.consultationStatusLabel.toLowerCase()} bite consultation on ${activeConsultation.formattedDate}. Double booking is blocked until the current appointment is completed or cancelled.',
+                                            style: const TextStyle(
+                                              color: Color(0xFF991B1B),
+                                              fontSize: 11.5,
+                                              height: 1.35,
+                                            ),
+                                          ),
+                                          const SizedBox(height: 6),
+                                          InkWell(
+                                            onTap: () => Navigator.of(context)
+                                                .pushReplacementNamed(
+                                              AppRoutes.history,
+                                            ),
+                                            child: const Text(
+                                              'View existing booking in History →',
+                                              style: TextStyle(
+                                                color: Color(0xFFDC2626),
+                                                fontSize: 11.5,
+                                                fontWeight: FontWeight.w700,
+                                                decoration:
+                                                    TextDecoration.underline,
+                                              ),
+                                            ),
+                                          ),
+                                        ],
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                              ),
+                            ],
 
                             if (_service == BookingService.consultation &&
                                 _urgentPolicy != null) ...[
@@ -1051,67 +1218,90 @@ class _BookingViewState extends State<BookingView> {
                               child: Column(
                                 crossAxisAlignment: CrossAxisAlignment.stretch,
                                 children: [
-                                  DateSelector(
-                                    selectedDate: _selectedDate,
-                                    openDaysOfWeek: _openDaysOfWeek,
-                                    exceptions: _scheduleExceptions,
-                                    onSelected: (date) {
-                                      setState(() => _selectedDate = date);
-                                    },
-                                  ),
-                                  const SizedBox(height: 20),
-                                  const Text(
-                                    'REASON FOR VISIT / NOTES (OPTIONAL)',
-                                    style: TextStyle(
-                                      color: Color(0xFF6B7280),
-                                      fontSize: 11,
-                                      fontWeight: FontWeight.w600,
-                                      letterSpacing: 0.8,
-                                    ),
-                                  ),
-                                  const SizedBox(height: 8),
-                                  TextField(
-                                    controller: _notesController,
-                                    maxLines: 2,
-                                    style: const TextStyle(fontSize: 13),
-                                    decoration: InputDecoration(
-                                      hintText:
-                                          'e.g. Follow-up dose, rabies exposure concern, etc.',
-                                      hintStyle: const TextStyle(
-                                        fontSize: 12,
-                                        color: Color(0xFF9CA3AF),
+                                  IgnorePointer(
+                                    ignoring: isConsultationBlocked,
+                                    child: Opacity(
+                                      opacity:
+                                          isConsultationBlocked ? 0.45 : 1.0,
+                                      child: Column(
+                                        crossAxisAlignment:
+                                            CrossAxisAlignment.stretch,
+                                        children: [
+                                          DateSelector(
+                                            selectedDate: _selectedDate,
+                                            openDaysOfWeek: _openDaysOfWeek,
+                                            exceptions: _scheduleExceptions,
+                                            onSelected: (date) {
+                                              setState(
+                                                () => _selectedDate = date,
+                                              );
+                                            },
+                                          ),
+                                          const SizedBox(height: 20),
+                                          const Text(
+                                            'REASON FOR VISIT / NOTES (OPTIONAL)',
+                                            style: TextStyle(
+                                              color: Color(0xFF6B7280),
+                                              fontSize: 11,
+                                              fontWeight: FontWeight.w600,
+                                              letterSpacing: 0.8,
+                                            ),
+                                          ),
+                                          const SizedBox(height: 8),
+                                          TextField(
+                                            controller: _notesController,
+                                            maxLines: 2,
+                                            style: const TextStyle(
+                                              fontSize: 13,
+                                            ),
+                                            decoration: InputDecoration(
+                                              hintText:
+                                                  'e.g. Follow-up dose, rabies exposure concern, etc.',
+                                              hintStyle: const TextStyle(
+                                                fontSize: 12,
+                                                color: Color(0xFF9CA3AF),
+                                              ),
+                                              fillColor: Colors.white,
+                                              filled: true,
+                                              border: OutlineInputBorder(
+                                                borderRadius:
+                                                    BorderRadius.circular(18),
+                                                borderSide: BorderSide(
+                                                  color: Colors.grey.shade200,
+                                                  width: 0.5,
+                                                ),
+                                              ),
+                                              enabledBorder: OutlineInputBorder(
+                                                borderRadius:
+                                                    BorderRadius.circular(18),
+                                                borderSide: BorderSide(
+                                                  color: Colors.grey.shade200,
+                                                  width: 0.5,
+                                                ),
+                                              ),
+                                              contentPadding:
+                                                  const EdgeInsets.all(12),
+                                            ),
+                                          ),
+                                        ],
                                       ),
-                                      fillColor: Colors.white,
-                                      filled: true,
-                                      border: OutlineInputBorder(
-                                        borderRadius: BorderRadius.circular(18),
-                                        borderSide: BorderSide(
-                                          color: Colors.grey.shade200,
-                                          width: 0.5,
-                                        ),
-                                      ),
-                                      enabledBorder: OutlineInputBorder(
-                                        borderRadius: BorderRadius.circular(18),
-                                        borderSide: BorderSide(
-                                          color: Colors.grey.shade200,
-                                          width: 0.5,
-                                        ),
-                                      ),
-                                      contentPadding: const EdgeInsets.all(12),
                                     ),
                                   ),
                                   const SizedBox(height: 24),
                                   BookingSummary(
                                     onConfirm: _continueBooking,
                                     isLoading: _booking,
-                                    confirmLabel:
-                                        _service == BookingService.consultation
-                                        ? 'Continue to intake'
-                                        : (_selectedPatient != null &&
-                                                  !_selectedPatient!
-                                                      .hasCompletedPrimary
-                                              ? 'Primary PEP incomplete'
-                                              : 'Confirm booster booking'),
+                                    isDisabled: isConsultationBlocked,
+                                    confirmLabel: isConsultationBlocked
+                                        ? 'Bite consultation already booked'
+                                        : _service ==
+                                                BookingService.consultation
+                                            ? 'Continue to intake'
+                                            : (_selectedPatient != null &&
+                                                    !_selectedPatient!
+                                                        .hasCompletedPrimary
+                                                ? 'Primary PEP incomplete'
+                                                : 'Confirm booster booking'),
                                   ),
                                 ],
                               ),

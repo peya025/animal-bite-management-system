@@ -6,11 +6,13 @@ class BookingSummary extends StatelessWidget {
     super.key,
     required this.onConfirm,
     this.isLoading = false,
+    this.isDisabled = false,
     this.confirmLabel,
   });
 
   final VoidCallback onConfirm;
   final bool isLoading;
+  final bool isDisabled;
   final String? confirmLabel;
 
   @override
@@ -21,10 +23,12 @@ class BookingSummary extends StatelessWidget {
         SizedBox(
           height: 52,
           child: ElevatedButton(
-            onPressed: isLoading ? null : onConfirm,
+            onPressed: (isLoading || isDisabled) ? null : onConfirm,
             style: ElevatedButton.styleFrom(
               backgroundColor: AppColors.primary,
               foregroundColor: Colors.white,
+              disabledBackgroundColor: const Color(0xFFE5E7EB),
+              disabledForegroundColor: const Color(0xFF6B7280),
               elevation: 0,
               shadowColor: Colors.transparent,
               shape: RoundedRectangleBorder(

@@ -133,13 +133,18 @@ class MobileAppointmentService
 
         // 2. Option A Consultation Check: Block duplicate active/upcoming bite consultation
         if ($validated['appointment_type'] === 'consultation') {
+            $today = Carbon::today()->toDateString();
             $existingConsultation = Appointment::where('patient_id', $patient->patient_id)
-                ->whereIn('status', ['pending', 'scheduled', 'confirmed'])
                 ->where('appointment_type', 'consultation')
-                ->where(function ($q) {
-                    $today = Carbon::today()->toDateString();
-                    $q->whereDate('scheduled_date', '>=', $today)
-                      ->orWhereDate('appointment_date', '>=', $today);
+                ->where(function ($statusQuery) use ($today) {
+                    $statusQuery->where('status', 'checked_in')
+                        ->orWhere(function ($upcomingQuery) use ($today) {
+                            $upcomingQuery->whereIn('status', ['pending', 'scheduled', 'confirmed'])
+                                ->where(function ($dateQuery) use ($today) {
+                                    $dateQuery->whereDate('scheduled_date', '>=', $today)
+                                        ->orWhereDate('appointment_date', '>=', $today);
+                                });
+                        });
                 })
                 ->first();
 
@@ -147,13 +152,20 @@ class MobileAppointmentService
                 $rawDate = $existingConsultation->scheduled_date ?? $existingConsultation->appointment_date;
                 $dateStr = Carbon::parse($rawDate)->format('F j, Y');
                 $timeSlot = ucfirst($existingConsultation->time_slot ?? 'morning');
+                $statusLabel = match ($existingConsultation->status) {
+                    'confirmed'  => 'confirmed',
+                    'checked_in' => 'checked-in',
+                    'pending'    => 'pending',
+                    default      => 'scheduled',
+                };
                 throw new HttpResponseException(
                     response()->json([
-                        'message'              => "This patient profile already has an upcoming bite consultation scheduled for {$dateStr} ({$timeSlot}). Please reschedule or cancel the existing appointment if you need a different date.",
+                        'message'              => "This patient profile already has a {$statusLabel} bite consultation for {$dateStr} ({$timeSlot}). Double booking is not allowed — please manage or cancel the existing appointment first.",
                         'existing_appointment' => [
                             'appointment_id' => $existingConsultation->appointment_id,
                             'scheduled_date' => Carbon::parse($rawDate)->format('Y-m-d'),
                             'time_slot'      => $existingConsultation->time_slot ?? 'morning',
+                            'status'         => $existingConsultation->status,
                         ],
                     ], 422)
                 );

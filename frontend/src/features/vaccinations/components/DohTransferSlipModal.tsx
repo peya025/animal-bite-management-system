@@ -87,21 +87,9 @@ export function DohTransferSlipModal({
             DOH Rabies PEP Referral & Transfer Certificate
           </Typography>
         </Box>
-        <Box sx={{ display: 'flex', gap: 1 }}>
-          <Button
-            variant="contained"
-            color="success"
-            size="small"
-            startIcon={<HugeiconsIcon icon={PrinterIcon} size={16} />}
-            onClick={handlePrint}
-            sx={{ fontWeight: 600, textTransform: 'none', px: 2, borderRadius: 2 }}
-          >
-            Print Referral Slip
-          </Button>
-          <IconButton onClick={onClose} size="small" sx={{ color: 'var(--text-secondary, #64748b)' }}>
-            <HugeiconsIcon icon={Cancel01Icon} size={18} />
-          </IconButton>
-        </Box>
+        <IconButton onClick={onClose} size="small" sx={{ color: 'var(--text-secondary, #64748b)' }}>
+          <HugeiconsIcon icon={Cancel01Icon} size={18} />
+        </IconButton>
       </DialogTitle>
 
       <DialogContent sx={{ p: 4, bgcolor: '#ffffff' }} ref={printRef}>

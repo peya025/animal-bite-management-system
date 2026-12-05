@@ -273,6 +273,70 @@ class PatientDuplicatePreventionTest extends TestCase
             'patient_id'     => $newPatientId,
             'blood_pressure' => '120/80',
         ]);
+
+        // Same-name distinct homonym creation should still be recorded in audit logs
+        $sameNameAudit = AuditLog::where('action', 'create_same_name_patient')
+            ->where('model', 'Patient')
+            ->where('model_id', $newPatientId)
+            ->first();
+        $this->assertNotNull($sameNameAudit);
+    }
+
+    public function test_check_duplicates_finds_match_beyond_50_same_surname_records_excludes_voided_visits_and_respects_gender(): void
+    {
+        // Seed 55 patients sharing the surname "Dela Cruz" with different first names
+        for ($i = 1; $i <= 55; $i++) {
+            Patient::create([
+                'clinic_id'     => $this->clinic->id,
+                'first_name'    => "Other{$i}",
+                'last_name'     => 'Dela Cruz',
+                'gender'        => 'male',
+                'date_of_birth' => '1985-01-01',
+                'registered_by' => $this->registrationStaff->id,
+            ]);
+        }
+
+        // Target patient is the 56th "Dela Cruz"
+        $target = Patient::create([
+            'clinic_id'      => $this->clinic->id,
+            'first_name'     => 'Cyrill James',
+            'last_name'      => 'Dela Cruz',
+            'gender'         => 'male',
+            'date_of_birth'  => '2006-10-10',
+            'contact_number' => '09175559999',
+            'registered_by'  => $this->registrationStaff->id,
+        ]);
+
+        // Add a voided treatment record that must NOT appear as last_visit_date
+        TreatmentRecord::create([
+            'clinic_id'         => $this->clinic->id,
+            'patient_id'        => $target->patient_id,
+            'dose_number'       => 0,
+            'status'            => 'completed',
+            'consultation_date' => '2026-12-05',
+            'treatment_date'    => '2026-12-05',
+            'voided_at'         => now(),
+        ]);
+
+        // Exact match still found despite >50 other "Dela Cruz" records, with contact_number and null last_visit_date
+        $exactRes = $this->actingAs($this->registrationStaff)
+            ->getJson('/api/patients/check-duplicates?first_name=Cyrill+James&last_name=Dela+Cruz&date_of_birth=2006-10-10&gender=male');
+
+        $exactRes->assertOk()
+            ->assertJsonPath('has_exact_match', true)
+            ->assertJsonPath('matches.0.patient_id', $target->patient_id)
+            ->assertJsonPath('matches.0.match_tier', 'exact')
+            ->assertJsonPath('matches.0.contact_number', '09175559999')
+            ->assertJsonPath('matches.0.last_visit_date', null);
+
+        // Opposing gender downgrades exact match to homonym
+        $genderConflictRes = $this->actingAs($this->registrationStaff)
+            ->getJson('/api/patients/check-duplicates?first_name=Cyrill+James&last_name=Dela+Cruz&date_of_birth=2006-10-10&gender=female');
+
+        $genderConflictRes->assertOk()
+            ->assertJsonPath('has_exact_match', false)
+            ->assertJsonPath('matches.0.patient_id', $target->patient_id)
+            ->assertJsonPath('matches.0.match_tier', 'homonym');
     }
 
     public function test_patient_suffix_dropdown_options_create_and_edit_behavior(): void

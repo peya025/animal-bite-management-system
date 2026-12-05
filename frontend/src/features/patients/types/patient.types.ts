@@ -228,6 +228,7 @@ export interface DuplicatePatientMatch {
   gender: 'male' | 'female' | string;
   date_of_birth?: string | null;
   age?: number | null;
+  contact_number?: string | null;
   registration_source: string;
   has_mobile_account: boolean;
   address_barangay?: string | null;

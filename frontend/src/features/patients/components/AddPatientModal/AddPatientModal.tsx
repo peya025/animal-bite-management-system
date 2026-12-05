@@ -101,11 +101,18 @@ export default function AddPatientModal({
     }
   }, [fieldErrors]);
 
-  // Reset override checkbox if primary identity fields change
+  // Reset override checkbox if any primary identity field changes
   useEffect(() => {
     setConfirmedDifferentPerson(false);
     setHighlightDuplicateConfirmation(false);
-  }, [enrolment.first_name, enrolment.last_name, enrolment.date_of_birth]);
+  }, [
+    enrolment.first_name,
+    enrolment.last_name,
+    enrolment.middle_name,
+    enrolment.suffix,
+    enrolment.date_of_birth,
+    enrolment.sex,
+  ]);
 
   // Debounced live duplicate & homonym check (Fail-Open: never blocks form input on network error)
   useEffect(() => {
@@ -637,9 +644,17 @@ export default function AddPatientModal({
     if (hasExactDuplicate && !confirmedDifferentPerson) {
       setHighlightDuplicateConfirmation(true);
       setError(
-        'Possible duplicate patient detected with the same name and birth date. Please click "Use Existing Record" in Section I, or check the confirmation box if you verified this is a different person.'
+        'Exact duplicate patient detected with the same name and birth date. Please click "Use existing record" in Section I, or check the confirmation box if you verified this is a different person.'
       );
-      requestAnimationFrame(() => summaryRef.current?.focus());
+      requestAnimationFrame(() => {
+        const confirmBox = dialogRef.current?.querySelector<HTMLElement>('#duplicate-confirmation-box');
+        if (confirmBox) {
+          confirmBox.scrollIntoView({ behavior: 'smooth', block: 'center' });
+          confirmBox.querySelector<HTMLInputElement>('input[type="checkbox"]')?.focus();
+        } else {
+          summaryRef.current?.focus();
+        }
+      });
       return;
     }
 
@@ -708,7 +723,15 @@ export default function AddPatientModal({
         setHasExactDuplicate(true);
         setHighlightDuplicateConfirmation(true);
         setError(message);
-        requestAnimationFrame(() => summaryRef.current?.focus());
+        requestAnimationFrame(() => {
+          const confirmBox = dialogRef.current?.querySelector<HTMLElement>('#duplicate-confirmation-box');
+          if (confirmBox) {
+            confirmBox.scrollIntoView({ behavior: 'smooth', block: 'center' });
+            confirmBox.querySelector<HTMLInputElement>('input[type="checkbox"]')?.focus();
+          } else {
+            summaryRef.current?.focus();
+          }
+        });
         return;
       }
 
@@ -798,6 +821,7 @@ export default function AddPatientModal({
             duplicateMatches={duplicateMatches}
             hasExactDuplicate={hasExactDuplicate}
             checkingDuplicates={checkingDuplicates}
+            dobEntered={Boolean(enrolment.date_of_birth && isValidFourDigitYearDate(enrolment.date_of_birth))}
             confirmedDifferentPerson={confirmedDifferentPerson}
             onConfirmDifferentPersonChange={(checked) => {
               setConfirmedDifferentPerson(checked);

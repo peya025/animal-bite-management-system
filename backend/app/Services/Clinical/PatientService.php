@@ -287,6 +287,7 @@ class PatientService
         $lastName = $this->normalizeNamePart($input['last_name'] ?? '');
         $middleName = $this->normalizeNamePart($input['middle_name'] ?? '');
         $suffix = $this->normalizeSuffix($input['suffix'] ?? '');
+        $gender = $this->normalizeNamePart($input['gender'] ?? '');
         $dob = !empty($input['date_of_birth'])
             ? Carbon::parse($input['date_of_birth'])->toDateString()
             : null;
@@ -302,14 +303,23 @@ class PatientService
             ];
         }
 
+        // Narrow by first-name token in SQL before limit(50) so common surnames
+        // (e.g., Dela Cruz, Santos, Reyes) never truncate true matches out of the result window.
+        $firstToken = explode(' ', $firstName)[0];
+        $escapedFirstToken = addcslashes($firstToken, '\\%_');
+
         $candidates = Patient::where('clinic_id', $clinicId)
             ->when($excludeId, fn($q) => $q->where('patient_id', '!=', $excludeId))
             ->whereRaw('LOWER(TRIM(last_name)) = ?', [$lastName])
+            ->where(function ($q) use ($firstToken, $escapedFirstToken) {
+                $q->whereRaw('LOWER(TRIM(first_name)) = ?', [$firstToken])
+                    ->orWhereRaw("LOWER(TRIM(first_name)) LIKE ? ESCAPE '\\'", [$escapedFirstToken . ' %']);
+            })
             ->with([
                 'details',
                 'accounts',
                 'biteIncidents' => fn($q) => $q->latest('bite_date'),
-                'treatmentRecords' => fn($q) => $q->latest('consultation_date'),
+                'treatmentRecords' => fn($q) => $q->whereNull('voided_at')->latest('consultation_date'),
             ])
             ->limit(50)
             ->get();
@@ -321,6 +331,7 @@ class PatientService
             $candFirst = $this->normalizeNamePart($candidate->first_name);
             $candMiddle = $this->normalizeNamePart($candidate->middle_name);
             $candSuffix = $this->normalizeSuffix($candidate->suffix);
+            $candGender = $this->normalizeNamePart($candidate->gender);
             $candDob = $candidate->date_of_birth
                 ? $candidate->date_of_birth->format('Y-m-d')
                 : null;
@@ -340,14 +351,17 @@ class PatientService
                 || ($suffix !== '' && $candSuffix === '' && in_array($suffix, ['jr', 'sr', 'ii', 'iii', 'iv', 'v'], true))
                 || ($suffix === '' && $candSuffix !== '' && in_array($candSuffix, ['jr', 'sr', 'ii', 'iii', 'iv', 'v'], true));
 
+            // Detect explicit sex/gender conflict when both are provided
+            $hasGenderConflict = ($gender !== '' && $candGender !== '' && $gender !== $candGender);
+
             if ($dob !== null && $candDob !== null) {
-                if ($dob === $candDob && $isExactFirst && !$hasExplicitSuffixConflict) {
+                if ($dob === $candDob && $isExactFirst && !$hasExplicitSuffixConflict && !$hasGenderConflict) {
                     $tier = 'exact';
                 } else {
                     $tier = 'homonym';
                 }
             } else {
-                if ($hasExplicitSuffixConflict) {
+                if ($hasExplicitSuffixConflict || $hasGenderConflict) {
                     $tier = 'homonym';
                 } elseif ($middleName !== '' && $candMiddle !== '' && $middleName !== $candMiddle) {
                     $tier = 'homonym';
@@ -376,6 +390,7 @@ class PatientService
                 'gender'                => $candidate->gender,
                 'date_of_birth'         => $candDob,
                 'age'                   => $candidate->age,
+                'contact_number'        => $candidate->contact_number,
                 'registration_source'   => $candidate->registration_source ?? 'staff',
                 'has_mobile_account'    => ($candidate->registration_source === 'mobile') || $candidate->accounts->isNotEmpty(),
                 'address_barangay'      => $candidate->details?->address_barangay,
@@ -606,15 +621,24 @@ class PatientService
             return $patient;
         });
 
-        if ($forceCreate && !empty($duplicateCheck['matches'])) {
+        if (!empty($duplicateCheck['matches'])) {
             try {
                 $existingNumbers = implode(', ', array_column($duplicateCheck['matches'], 'patient_number'));
-                AuditLog::log('create_homonym_override', 'Patient', $patient->patient_id, [
-                    'description' => "Staff {$user->name} confirmed new patient {$patient->name} ({$patient->patient_number}) is distinct from existing same-name record(s): {$existingNumbers}",
+                $action = $forceCreate ? 'create_homonym_override' : 'create_same_name_patient';
+                $overrideType = $forceCreate
+                    ? ($duplicateCheck['has_exact_match'] ? 'exact_duplicate_override' : 'confirmed_different_person')
+                    : 'distinct_homonym';
+                $description = $forceCreate
+                    ? "Staff {$user->name} confirmed new patient {$patient->name} ({$patient->patient_number}) is distinct from existing same-name record(s): {$existingNumbers}"
+                    : "Staff {$user->name} registered same-name patient {$patient->name} ({$patient->patient_number}) with distinct demographics alongside existing record(s): {$existingNumbers}";
+
+                AuditLog::log($action, 'Patient', $patient->patient_id, [
+                    'description' => $description,
                     'new_values'  => [
                         'patient_number'           => $patient->patient_number,
                         'full_name'                => $patient->name,
                         'date_of_birth'            => $patient->date_of_birth?->format('Y-m-d'),
+                        'override_type'            => $overrideType,
                         'overridden_patient_ids'   => array_column($duplicateCheck['matches'], 'patient_id'),
                         'overridden_patient_nos'   => array_column($duplicateCheck['matches'], 'patient_number'),
                     ],

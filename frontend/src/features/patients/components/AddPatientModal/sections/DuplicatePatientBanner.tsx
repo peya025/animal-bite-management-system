@@ -5,6 +5,7 @@ interface DuplicatePatientBannerProps {
   matches: DuplicatePatientMatch[];
   hasExactMatch: boolean;
   checking?: boolean;
+  dobEntered?: boolean;
   confirmedDifferentPerson: boolean;
   onConfirmDifferentPersonChange: (checked: boolean) => void;
   onSelectExistingPatient?: (patientId: number) => void;
@@ -33,7 +34,7 @@ const formatAddress = (barangay?: string | null, municipality?: string | null): 
   const mun = (municipality || '').trim();
   const formattedBrgy = brgy
     ? /^(brgy\.?|barangay)\b/i.test(brgy)
-      ? `Brgy. ${brgy}`
+      ? brgy
       : `Brgy. ${brgy}`
     : '';
   return [formattedBrgy, mun].filter(Boolean).join(', ') || '—';
@@ -43,6 +44,7 @@ export const DuplicatePatientBanner: React.FC<DuplicatePatientBannerProps> = ({
   matches,
   hasExactMatch,
   checking = false,
+  dobEntered = false,
   confirmedDifferentPerson,
   onConfirmDifferentPersonChange,
   onSelectExistingPatient,
@@ -81,17 +83,31 @@ export const DuplicatePatientBanner: React.FC<DuplicatePatientBannerProps> = ({
       ? 'high'
       : 'homonym';
 
+  const hasMotherMaidenOnAnyMatch = matches.some((m) => Boolean(m.mother_maiden_name));
+  const hasContactOnAnyMatch = matches.some((m) => Boolean(m.contact_number));
+  const verifiableFields = [
+    'birthdate',
+    'middle name',
+    'address',
+    ...(hasContactOnAnyMatch ? ['contact number'] : []),
+    ...(hasMotherMaidenOnAnyMatch ? ["mother's maiden name"] : []),
+  ];
+  const attestationText =
+    verifiableFields.length > 1
+      ? `I verified ${verifiableFields.slice(0, -1).join(', ')}, and ${verifiableFields[verifiableFields.length - 1]} with the patient.`
+      : 'I verified the patient identity details.';
+
   const accent =
     primaryTier === 'exact'
       ? {
           stripe: '#ef4444',
           iconBg: '#fef2f2',
           iconColor: '#dc2626',
-          title: 'Possible duplicate patient found',
+          title: 'Exact duplicate patient found',
           subtitle:
             matches.length === 1
-              ? '1 existing record matches this name and birthdate. Verify with the patient first.'
-              : `${matches.length} existing records match this name. Verify with the patient first.`,
+              ? '1 existing record matches this name and birthdate. Reuse it unless you verified this is a different person.'
+              : `${matches.length} existing records match this name and birthdate. Verify with the patient first.`,
         }
       : primaryTier === 'high'
         ? {
@@ -101,18 +117,22 @@ export const DuplicatePatientBanner: React.FC<DuplicatePatientBannerProps> = ({
             title: 'Possible duplicate patient found',
             subtitle:
               matches.length === 1
-                ? '1 existing record matches this name. Verify with the patient first.'
-                : `${matches.length} existing records match this name. Verify with the patient first.`,
+                ? dobEntered
+                  ? '1 existing record matches this name. Verify with the patient first.'
+                  : '1 existing record matches this name. Enter Date of Birth above to verify.'
+                : dobEntered
+                  ? `${matches.length} existing records match this name. Verify with the patient first.`
+                  : `${matches.length} existing records match this name. Enter Date of Birth above to verify.`,
           }
         : {
-            stripe: '#f59e0b',
-            iconBg: '#fef3c7',
-            iconColor: '#d97706',
-            title: 'Possible duplicate patient found',
+            stripe: '#0284c7',
+            iconBg: '#e0f2fe',
+            iconColor: '#0369a1',
+            title: 'Same-name patient found (different details)',
             subtitle:
               matches.length === 1
-                ? '1 existing record shares this name. Verify with the patient first.'
-                : `${matches.length} existing records share this name. Verify with the patient first.`,
+                ? '1 existing record shares this name with a different birthdate, sex, middle name, or suffix.'
+                : `${matches.length} existing records share this name with different details. Confirm whether any is the same person.`,
           };
 
   return (
@@ -125,7 +145,8 @@ export const DuplicatePatientBanner: React.FC<DuplicatePatientBannerProps> = ({
         border: '1px solid var(--border-color, #e2e8f0)',
         borderLeft: `4px solid ${accent.stripe}`,
         borderRadius: 12,
-        padding: '20px 22px',
+        padding: '14px 16px',
+        marginBottom: 14,
         boxShadow: highlightConfirmation
           ? '0 0 0 3px rgba(239, 68, 68, 0.2)'
           : '0 1px 3px rgba(15, 23, 42, 0.04)',
@@ -139,15 +160,15 @@ export const DuplicatePatientBanner: React.FC<DuplicatePatientBannerProps> = ({
           alignItems: 'center',
           justifyContent: 'space-between',
           gap: 12,
-          marginBottom: 16,
+          marginBottom: 12,
         }}
       >
-        <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
+        <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
           <div
             style={{
-              width: 40,
-              height: 40,
-              borderRadius: 10,
+              width: 36,
+              height: 36,
+              borderRadius: 9,
               background: accent.iconBg,
               color: accent.iconColor,
               display: 'flex',
@@ -157,8 +178,8 @@ export const DuplicatePatientBanner: React.FC<DuplicatePatientBannerProps> = ({
             }}
           >
             <svg
-              width="20"
-              height="20"
+              width="18"
+              height="18"
               viewBox="0 0 24 24"
               fill="none"
               stroke="currentColor"
@@ -175,7 +196,7 @@ export const DuplicatePatientBanner: React.FC<DuplicatePatientBannerProps> = ({
           <div>
             <div
               style={{
-                fontSize: 15,
+                fontSize: 14.5,
                 fontWeight: 700,
                 color: 'var(--text-h, #0f172a)',
                 lineHeight: 1.3,
@@ -185,7 +206,7 @@ export const DuplicatePatientBanner: React.FC<DuplicatePatientBannerProps> = ({
             </div>
             <div
               style={{
-                fontSize: 13,
+                fontSize: 12.5,
                 color: 'var(--text-secondary, #64748b)',
                 marginTop: 2,
                 lineHeight: 1.4,
@@ -211,7 +232,14 @@ export const DuplicatePatientBanner: React.FC<DuplicatePatientBannerProps> = ({
       </div>
 
       {/* Match Cards */}
-      <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
+      <div
+        style={{
+          display: 'flex',
+          flexDirection: 'column',
+          gap: 10,
+          ...(matches.length > 1 ? { maxHeight: 300, overflowY: 'auto', paddingRight: 4 } : {}),
+        }}
+      >
         {matches.map((match) => {
           const initials = getInitials(match.first_name, match.last_name);
           const sourceLabel = match.has_mobile_account ? 'Mobile account' : 'Walk-in';
@@ -347,31 +375,31 @@ export const DuplicatePatientBanner: React.FC<DuplicatePatientBannerProps> = ({
                 )}
               </div>
 
-              {/* Card Middle 2x2 Details Grid */}
+              {/* Card Middle Details Grid */}
               <div
                 style={{
-                  padding: '14px 18px',
+                  padding: '12px 16px',
                   display: 'grid',
                   gridTemplateColumns: 'repeat(2, minmax(0, 1fr))',
-                  gap: '14px 24px',
+                  gap: '10px 20px',
                 }}
               >
                 <div>
-                  <div style={{ fontSize: 12, color: '#94a3b8', marginBottom: 3 }}>
+                  <div style={{ fontSize: 11.5, color: '#94a3b8', marginBottom: 2 }}>
                     Date of birth
                   </div>
-                  <div style={{ fontSize: 13.5, fontWeight: 600, color: 'var(--text-h, #0f172a)' }}>
+                  <div style={{ fontSize: 13, fontWeight: 600, color: 'var(--text-h, #0f172a)' }}>
                     {dobDisplay}
                   </div>
                 </div>
 
                 <div>
-                  <div style={{ fontSize: 12, color: '#94a3b8', marginBottom: 3 }}>
+                  <div style={{ fontSize: 11.5, color: '#94a3b8', marginBottom: 2 }}>
                     Sex
                   </div>
                   <div
                     style={{
-                      fontSize: 13.5,
+                      fontSize: 13,
                       fontWeight: 600,
                       color: 'var(--text-h, #0f172a)',
                       textTransform: 'capitalize',
@@ -382,29 +410,40 @@ export const DuplicatePatientBanner: React.FC<DuplicatePatientBannerProps> = ({
                 </div>
 
                 <div>
-                  <div style={{ fontSize: 12, color: '#94a3b8', marginBottom: 3 }}>
+                  <div style={{ fontSize: 11.5, color: '#94a3b8', marginBottom: 2 }}>
                     Address
                   </div>
-                  <div style={{ fontSize: 13.5, fontWeight: 600, color: 'var(--text-h, #0f172a)' }}>
+                  <div style={{ fontSize: 13, fontWeight: 600, color: 'var(--text-h, #0f172a)' }}>
                     {formatAddress(match.address_barangay, match.address_municipality)}
                   </div>
                 </div>
 
                 <div>
-                  <div style={{ fontSize: 12, color: '#94a3b8', marginBottom: 3 }}>
+                  <div style={{ fontSize: 11.5, color: '#94a3b8', marginBottom: 2 }}>
                     Last visit
                   </div>
-                  <div style={{ fontSize: 13.5, fontWeight: 600, color: 'var(--text-h, #0f172a)' }}>
+                  <div style={{ fontSize: 13, fontWeight: 600, color: 'var(--text-h, #0f172a)' }}>
                     {match.last_visit_date ? formatReadableDate(match.last_visit_date) : 'No visit yet'}
                   </div>
                 </div>
 
+                {match.contact_number && (
+                  <div>
+                    <div style={{ fontSize: 11.5, color: '#94a3b8', marginBottom: 2 }}>
+                      Contact number
+                    </div>
+                    <div style={{ fontSize: 13, fontWeight: 600, color: 'var(--text-h, #0f172a)', fontFamily: 'monospace' }}>
+                      {match.contact_number}
+                    </div>
+                  </div>
+                )}
+
                 {match.mother_maiden_name && (
-                  <div style={{ gridColumn: '1 / -1' }}>
-                    <div style={{ fontSize: 12, color: '#94a3b8', marginBottom: 3 }}>
+                  <div style={{ gridColumn: match.contact_number ? 'auto' : '1 / -1' }}>
+                    <div style={{ fontSize: 11.5, color: '#94a3b8', marginBottom: 2 }}>
                       Mother’s maiden name
                     </div>
-                    <div style={{ fontSize: 13.5, fontWeight: 600, color: 'var(--text-h, #0f172a)' }}>
+                    <div style={{ fontSize: 13, fontWeight: 600, color: 'var(--text-h, #0f172a)' }}>
                       {match.mother_maiden_name}
                     </div>
                   </div>
@@ -415,7 +454,7 @@ export const DuplicatePatientBanner: React.FC<DuplicatePatientBannerProps> = ({
               {onSelectExistingPatient && (
                 <div
                   style={{
-                    padding: '12px 18px',
+                    padding: '10px 16px',
                     background: 'var(--bg-secondary, #f8fafc)',
                     borderTop: '1px solid var(--border-color, #f1f5f9)',
                     display: 'flex',
@@ -446,9 +485,9 @@ export const DuplicatePatientBanner: React.FC<DuplicatePatientBannerProps> = ({
                     type="button"
                     onClick={() => onSelectExistingPatient(match.patient_id)}
                     style={{
-                      minHeight: 38,
-                      height: 38,
-                      padding: '0 16px',
+                      minHeight: 36,
+                      height: 36,
+                      padding: '0 14px',
                       borderRadius: 8,
                       fontSize: 13,
                       fontWeight: 600,
@@ -481,82 +520,146 @@ export const DuplicatePatientBanner: React.FC<DuplicatePatientBannerProps> = ({
         })}
       </div>
 
-      {/* OR Divider */}
-      <div
-        style={{
-          display: 'flex',
-          alignItems: 'center',
-          gap: 12,
-          margin: '16px 0',
-        }}
-      >
-        <div style={{ flex: 1, height: 1, background: 'var(--border-color, #e2e8f0)' }} />
-        <span
+      {/* Bottom Disambiguation Footer */}
+      {!dobEntered ? (
+        <div
           style={{
-            fontSize: 11,
-            fontWeight: 600,
-            color: '#94a3b8',
-            letterSpacing: '0.06em',
-            textTransform: 'uppercase',
+            marginTop: 12,
+            padding: '10px 14px',
+            borderRadius: 8,
+            background: '#fffbeb',
+            border: '1px solid #fde68a',
+            fontSize: 12.5,
+            color: '#92400e',
+            display: 'flex',
+            alignItems: 'center',
+            gap: 8,
+            lineHeight: 1.4,
           }}
         >
-          OR
-        </span>
-        <div style={{ flex: 1, height: 1, background: 'var(--border-color, #e2e8f0)' }} />
-      </div>
-
-      {/* Confirmation Card */}
-      <label
-        style={{
-          padding: '14px 16px',
-          borderRadius: 10,
-          background: highlightConfirmation ? '#fef2f2' : 'var(--card-bg-solid, #ffffff)',
-          border: highlightConfirmation
-            ? '1.5px solid #ef4444'
-            : '1px solid var(--border-color, #e2e8f0)',
-          display: 'flex',
-          alignItems: 'flex-start',
-          gap: 12,
-          cursor: 'pointer',
-          transition: 'border-color 0.15s ease, background-color 0.15s ease',
-        }}
-      >
-        <input
-          type="checkbox"
-          checked={confirmedDifferentPerson}
-          onChange={(e) => onConfirmDifferentPersonChange(e.target.checked)}
-          style={{
-            width: 18,
-            height: 18,
-            marginTop: 2,
-            accentColor: '#047857',
-            cursor: 'pointer',
-            flexShrink: 0,
-          }}
-        />
-        <div>
-          <div
-            style={{
-              fontSize: 13.5,
-              fontWeight: 600,
-              color: 'var(--text-h, #0f172a)',
-              lineHeight: 1.35,
-            }}
-          >
-            This is a different patient. Register as new.
-          </div>
-          <div
-            style={{
-              fontSize: 12.5,
-              color: 'var(--text-secondary, #64748b)',
-              marginTop: 2,
-              lineHeight: 1.4,
-            }}
-          >
-            I verified birthdate, middle name, barangay, and mother’s maiden name with the patient.
-          </div>
+          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" style={{ flexShrink: 0 }}>
+            <circle cx="12" cy="12" r="10" />
+            <line x1="12" y1="8" x2="12" y2="12" />
+            <line x1="12" y1="16" x2="12.01" y2="16" />
+          </svg>
+          <span>
+            Enter <strong>Date of Birth</strong> above to confirm whether this is the same patient or a different person.
+          </span>
         </div>
-      </label>
+      ) : checking || (!hasExactMatch && primaryTier === 'high') ? (
+        <div
+          aria-live="polite"
+          style={{
+            marginTop: 12,
+            padding: '10px 14px',
+            borderRadius: 8,
+            background: 'var(--bg-secondary, #f8fafc)',
+            border: '1px solid var(--border-color, #e2e8f0)',
+            fontSize: 12.5,
+            color: 'var(--text-secondary, #64748b)',
+            lineHeight: 1.45,
+          }}
+        >
+          Verifying birthdate against existing records…
+        </div>
+      ) : hasExactMatch ? (
+        <>
+          {/* OR Divider */}
+          <div
+            style={{
+              display: 'flex',
+              alignItems: 'center',
+              gap: 12,
+              margin: '12px 0',
+            }}
+          >
+            <div style={{ flex: 1, height: 1, background: 'var(--border-color, #e2e8f0)' }} />
+            <span
+              style={{
+                fontSize: 11,
+                fontWeight: 600,
+                color: '#94a3b8',
+                letterSpacing: '0.06em',
+                textTransform: 'uppercase',
+              }}
+            >
+              OR
+            </span>
+            <div style={{ flex: 1, height: 1, background: 'var(--border-color, #e2e8f0)' }} />
+          </div>
+
+          {/* Required Exact-Match Override Confirmation Card */}
+          <label
+            id="duplicate-confirmation-box"
+            style={{
+              padding: '12px 14px',
+              borderRadius: 10,
+              background: highlightConfirmation ? '#fef2f2' : 'var(--card-bg-solid, #ffffff)',
+              border: highlightConfirmation
+                ? '1.5px solid #ef4444'
+                : '1px solid var(--border-color, #e2e8f0)',
+              display: 'flex',
+              alignItems: 'flex-start',
+              gap: 12,
+              cursor: 'pointer',
+              transition: 'border-color 0.15s ease, background-color 0.15s ease',
+            }}
+          >
+            <input
+              type="checkbox"
+              checked={confirmedDifferentPerson}
+              onChange={(e) => onConfirmDifferentPersonChange(e.target.checked)}
+              aria-describedby="duplicate-confirmation-desc"
+              style={{
+                width: 18,
+                height: 18,
+                marginTop: 2,
+                accentColor: '#047857',
+                cursor: 'pointer',
+                flexShrink: 0,
+              }}
+            />
+            <div>
+              <div
+                style={{
+                  fontSize: 13.5,
+                  fontWeight: 600,
+                  color: 'var(--text-h, #0f172a)',
+                  lineHeight: 1.35,
+                }}
+              >
+                This is a different patient. Register as new.
+              </div>
+              <div
+                id="duplicate-confirmation-desc"
+                style={{
+                  fontSize: 12,
+                  color: 'var(--text-secondary, #64748b)',
+                  marginTop: 2,
+                  lineHeight: 1.4,
+                }}
+              >
+                {attestationText}
+              </div>
+            </div>
+          </label>
+        </>
+      ) : (
+        <div
+          style={{
+            marginTop: 12,
+            padding: '10px 14px',
+            borderRadius: 8,
+            background: '#f8fafc',
+            border: '1px solid #e2e8f0',
+            fontSize: 12.5,
+            color: '#475569',
+            lineHeight: 1.45,
+          }}
+        >
+          Different birthdate or details detected. Click <strong>Use existing record</strong> above if this is the same person, or continue below to register as a new patient.
+        </div>
+      )}
     </div>
   );
 };

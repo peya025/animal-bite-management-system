@@ -551,6 +551,12 @@ export default function QueueDashboard() {
     }
   }, [stationParam, isTriageDoctor]);
 
+  useEffect(() => {
+    if (!isTriageDoctor && stationMode === 'intake' && statusFilter === 'completed') {
+      setStatusFilter('');
+    }
+  }, [isTriageDoctor, stationMode, statusFilter]);
+
   // Close patient record modal and clear URL parameters that trigger automatic opening
   // (queueId, patientId, date), while preserving unrelated filters and selected station.
   const handleClosePatientModal = useCallback(() => {
@@ -1228,6 +1234,7 @@ export default function QueueDashboard() {
                 : undefined
             }
             simplifiedStatus={true}
+            hideCompletedStatus={!isTriageDoctor && stationMode === 'intake'}
             onClear={() => {
               setSearch('');
               setStatusFilter('');

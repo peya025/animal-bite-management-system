@@ -121,6 +121,7 @@ interface VaccinationDose {
   period: string;
   route: 'ID' | 'IM' | '';
   date: string;
+  scheduled_date?: string;
   ideal_date?: string;
   schedule_drift_days?: number;
   schedule_adjustment_reason?: string;
@@ -876,10 +877,12 @@ export default function VaccinationRecordForm({ open, entry, onClose, onSave, re
 
         if (appointment || (record && record.status === 'scheduled')) {
           const scheduledDate = appointment ? (appointment.appointment_date || appointment.scheduled_date) : record?.scheduled_date;
+          const formattedScheduledDate = formatDateForInput(scheduledDate) || undefined;
           return {
             ...dose,
-            date: formatDateForInput(scheduledDate) || dose.date,
-            ideal_date: appointment?.ideal_date ? formatDateForInput(appointment.ideal_date) : (formatDateForInput(scheduledDate) || undefined),
+            date: formattedScheduledDate || dose.date,
+            scheduled_date: formattedScheduledDate,
+            ideal_date: appointment?.ideal_date ? formatDateForInput(appointment.ideal_date) : formattedScheduledDate,
             schedule_drift_days: appointment?.schedule_drift_days,
             schedule_adjustment_reason: appointment?.schedule_adjustment_reason,
             is_completed: false,

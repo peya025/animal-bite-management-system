@@ -77,7 +77,30 @@ function formatExposureType(type?: string | null): string {
     scratch: 'Scratch or abrasion',
     lick: 'Saliva or licking on intact skin',
   };
-  return map[type] || type.replace(/_/g, ' ');
+  const formatted = String(type)
+    .split(',')
+    .map((item) => item.trim())
+    .filter(Boolean)
+    .map((key) => map[key] || key.replace(/_/g, ' '));
+  return formatted.length > 0 ? formatted.join(', ') : 'Bite Exposure';
+}
+
+function formatBodyPartGroup(raw?: string | null): string {
+  if (!raw) return '—';
+  const map: Record<string, string> = {
+    head_neck: 'Head and neck',
+    upper_extremities: 'Upper extremities (arm or hand)',
+    lower_extremities: 'Lower extremities (leg or foot)',
+    trunk_torso: 'Trunk or torso',
+    multiple_sites: 'Multiple sites',
+    na_ingestion: 'Not applicable for ingestion or handling',
+  };
+  const formatted = String(raw)
+    .split(',')
+    .map((item) => item.trim())
+    .filter(Boolean)
+    .map((key) => map[key] || key.replace(/_/g, ' '));
+  return formatted.length > 0 ? formatted.join(', ') : '—';
 }
 
 function sanitizeVitalDecimal(value: string, maxIntDigits = 3, maxDecimals = 1): string {
@@ -800,7 +823,7 @@ export default function OnlineIntakeCheckInModal({
             </div>
             <div>
               <span style={{ color: '#64748b', fontSize: '11px', display: 'block' }}>Wound Location</span>
-              <span style={{ color: '#0f172a' }}>{intake?.wound_location || intake?.body_part_exposed || '—'}</span>
+              <span style={{ color: '#0f172a' }}>{intake?.wound_location || formatBodyPartGroup(intake?.body_part_exposed)}</span>
             </div>
             {(intake?.patient_description || intake?.incident_narrative) && (
               <div style={{ gridColumn: '1 / -1', marginTop: 4 }}>

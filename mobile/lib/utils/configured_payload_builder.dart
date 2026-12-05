@@ -358,14 +358,18 @@ abstract final class ConfiguredPayloadBuilder {
       map['animal_captured'] = draft.animalCaptured;
     }
 
-    putIfPresent(
-      'animal_available_for_observation',
-      draft.animalAvailableForObservation,
-    );
-    putIfPresent(
-      'animal_condition_reported',
-      _clean(draft.animalConditionReported),
-    );
+    if (policy.isIntakeFieldVisible('animal_available')) {
+      putIfPresent(
+        'animal_available_for_observation',
+        draft.animalAvailableForObservation,
+      );
+    }
+    if (policy.isIntakeFieldVisible('animal_condition_reported')) {
+      putIfPresent(
+        'animal_condition_reported',
+        _clean(draft.animalConditionReported),
+      );
+    }
 
     if (policy.isIntakeFieldVisible('wound_location')) {
       putIfPresent('body_part_group', _clean(draft.bodyPartGroup));
@@ -395,14 +399,18 @@ abstract final class ConfiguredPayloadBuilder {
     putIfPresent('referral_weight', _clean(draft.referralWeight));
     putIfPresent('referral_provider_name', _clean(draft.referralProviderName));
     putIfPresent('referral_document_photo', draft.referralDocumentPhoto);
-    putIfPresent('past_bite_history', _clean(draft.pastBiteHistory));
-    putIfPresent('past_bite_dates', _clean(draft.pastBiteDates));
-    putIfPresent('prior_pep_status', _clean(draft.priorPepStatus));
-    if (draft.priorPepDate != null) {
-      map['prior_pep_date'] =
-          draft.priorPepDate!.toIso8601String().split('T').first;
+    if (policy.isIntakeFieldVisible('past_bite_history')) {
+      putIfPresent('past_bite_history', _clean(draft.pastBiteHistory));
+      putIfPresent('past_bite_dates', _clean(draft.pastBiteDates));
     }
-    putIfPresent('prior_pep_facility', _clean(draft.priorPepFacility));
+    if (policy.isIntakeFieldVisible('prior_pep_status')) {
+      putIfPresent('prior_pep_status', _clean(draft.priorPepStatus));
+      if (draft.priorPepDate != null) {
+        map['prior_pep_date'] =
+            draft.priorPepDate!.toIso8601String().split('T').first;
+      }
+      putIfPresent('prior_pep_facility', _clean(draft.priorPepFacility));
+    }
 
     return map;
   }
@@ -460,10 +468,12 @@ abstract final class ConfiguredPayloadBuilder {
         animalCaptured != null) {
       map['animal_captured'] = animalCaptured;
     }
-    if (animalAvailableForObservation != null) {
+    if (policy.isIntakeFieldVisible('animal_available') &&
+        animalAvailableForObservation != null) {
       map['animal_available_for_observation'] = animalAvailableForObservation;
     }
-    if (_clean(animalConditionReported) != null) {
+    if (policy.isIntakeFieldVisible('animal_condition_reported') &&
+        _clean(animalConditionReported) != null) {
       map['animal_condition_reported'] = _clean(animalConditionReported);
     }
     if (policy.isIntakeFieldVisible('wound_location')) {

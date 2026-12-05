@@ -322,8 +322,10 @@ class MockMobileApi {
     'bite_date': 'required', 'bite_place': 'required',
     'site_washed': 'required', 'exposure_type': 'required',
     'animal_type': 'required', 'animal_status': 'required',
-    'animal_captured': 'optional', 'wound_location': 'required',
-    'patient_description': 'optional',
+    'animal_captured': 'optional', 'animal_available': 'optional',
+    'animal_condition_reported': 'optional', 'wound_location': 'required',
+    'patient_description': 'optional', 'past_bite_history': 'optional',
+    'prior_pep_status': 'optional',
   };
 
   Future<PatientProfile> createPatient(

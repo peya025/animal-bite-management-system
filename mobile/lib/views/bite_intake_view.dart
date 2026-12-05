@@ -476,19 +476,13 @@ class _BiteIntakeViewState extends State<BiteIntakeView> {
                   _controller.updateState(() => _controller.washMethod = v),
               washMethods: _controller.contract.washMethods,
               washDurationController: _controller.washDurationController,
-              exposureType: _controller.exposureType,
-              onExposureTypeChanged: (v) =>
-                  _controller.updateState(() => _controller.exposureType = v),
+              selectedExposureTypes: _controller.exposureTypes,
+              onToggleExposureType: _controller.toggleExposureType,
               exposureModes: _controller.contract.exposureModes,
-              bodyPartGroup: _controller.bodyPartGroup,
-              onBodyPartGroupChanged: (v) =>
-                  _controller.updateState(() => _controller.bodyPartGroup = v),
+              selectedBodyPartGroups: _controller.bodyPartGroups,
+              onToggleBodyPartGroup: _controller.toggleBodyPartGroup,
               bodyPartGroups: _controller.contract.bodyPartGroups,
               bodyPartDetailController: _controller.bodyPartDetail,
-              laterality: _controller.laterality,
-              onLateralityChanged: (v) =>
-                  _controller.updateState(() => _controller.laterality = v),
-              lateralityOptions: _controller.contract.laterality,
               descriptionController: _controller.description,
               isReferred: _controller.isReferred,
               onReferredChanged: (val) {
@@ -559,6 +553,7 @@ class _BiteIntakeViewState extends State<BiteIntakeView> {
             ),
           if (stepId == IntakeStepId.history)
             StepHistory(
+              policy: policy,
               pastBiteHistory: _controller.pastBiteHistory,
               onPastBiteHistoryChanged: _changePastBiteHistory,
               pastBiteHistoryOptions: _controller.contract.pastBiteHistory,
@@ -594,12 +589,11 @@ class _BiteIntakeViewState extends State<BiteIntakeView> {
               washDurationMinutes: int.tryParse(
                 _controller.washDurationController.text.trim(),
               ),
-              exposureType: _controller.exposureType,
-              bodyPartGroup: _controller.bodyPartGroup,
+              exposureTypes: _controller.exposureTypes,
+              bodyPartGroups: _controller.bodyPartGroups,
               bodyPartDetail: _controller.optionalText(
                 _controller.bodyPartDetail,
               ),
-              laterality: _controller.laterality,
               description: _controller.optionalText(_controller.description),
               isReferred: _controller.isReferred,
               referralFacility: _controller.optionalText(
@@ -655,8 +649,7 @@ class _BiteIntakeViewState extends State<BiteIntakeView> {
                 _controller.nextStep(context, validateCurrent: false),
             onNextStep1: () => _controller.nextStep(context),
             onNextStep2: () => _controller.nextStep(context),
-            onNextStep3: () =>
-                _controller.nextStep(context, validateCurrent: false),
+            onNextStep3: () => _controller.nextStep(context),
             onSubmitStep4: _submit,
           ),
         ],

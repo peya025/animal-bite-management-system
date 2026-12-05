@@ -428,10 +428,10 @@ class ClinicModuleConfigPerson1Test extends TestCase
         $this->assertEquals(201, $result['status']);
         $newClinicId = $result['payload']['clinic']->id;
 
-        // 2. Fetch created config and verify all 49 rules and sections are present immediately
+        // 2. Fetch created config and verify all 53 rules and sections are present immediately
         $config = ClinicModuleConfig::where('clinic_id', $newClinicId)->first();
         $this->assertNotNull($config);
-        $this->assertCount(49, $config->field_rules);
+        $this->assertCount(53, $config->field_rules);
         $this->assertEquals('required', $config->field_rules['date_of_birth']);
         $this->assertTrue($config->triage_module_enabled);
         $this->assertTrue($config->registration_module_enabled);
@@ -492,8 +492,8 @@ class ClinicModuleConfigPerson1Test extends TestCase
         $this->assertTrue($resolved->registration_module_enabled);
         $this->assertTrue($resolved->treatment_module_enabled);
 
-        // 3. Normalizes 6 rules to 49 rules, mapping legacy aliases
-        $this->assertCount(49, $resolved->field_rules);
+        // 3. Normalizes 6 rules to 53 rules, mapping legacy aliases
+        $this->assertCount(53, $resolved->field_rules);
         $this->assertEquals('required', $resolved->field_rules['date_of_birth']);
         $this->assertEquals('required', $resolved->field_rules['wound_location']); // Mapped from bite_location
         $this->assertEquals('optional', $resolved->field_rules['site_washed']);    // Mapped from wound_washing

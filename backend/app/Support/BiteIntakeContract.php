@@ -157,6 +157,46 @@ final class BiteIntakeContract
     }
 
     /**
+     * Split a single string, comma-separated string, or list of strings into
+     * a deduplicated list of trimmed non-empty option keys.
+     *
+     * @return list<string>
+     */
+    public static function parseMultiValue(mixed $value): array
+    {
+        if ($value === null) {
+            return [];
+        }
+
+        $rawItems = is_array($value) ? $value : [$value];
+        $result = [];
+
+        foreach ($rawItems as $item) {
+            if ($item === null || ! is_scalar($item)) {
+                continue;
+            }
+            foreach (explode(',', (string) $item) as $part) {
+                $trimmed = trim($part);
+                if ($trimmed !== '' && ! in_array($trimmed, $result, true)) {
+                    $result[] = $trimmed;
+                }
+            }
+        }
+
+        return $result;
+    }
+
+    /**
+     * Validate a single key or comma-separated list of keys against allowed option keys.
+     *
+     * @param list<string> $allowedKeys
+     */
+    public static function multiValueRule(array $allowedKeys): \App\Rules\MultiOptionRule
+    {
+        return new \App\Rules\MultiOptionRule($allowedKeys);
+    }
+
+    /**
      * Convert the versioned patient-facing contract and supported legacy
      * payloads to the existing persistence column names.
      */
@@ -198,29 +238,52 @@ final class BiteIntakeContract
             }
         }
         $bodyDetail = $normalized['wound_location'] ?? null;
-        if (($normalized['body_part_exposed'] ?? null) === 'other_parts') {
-            $normalized['body_part_exposed'] = match ($bodyDetail) {
-                'face', 'head', 'neck' => 'head_neck',
-                'upper_arm', 'forearm', 'hand' => 'upper_extremities',
-                'trunk' => 'trunk_torso',
-                'thigh', 'leg', 'foot' => 'lower_extremities',
-                'multiple' => 'multiple_sites',
-                default => 'other_parts',
-            };
+        if (array_key_exists('body_part_exposed', $normalized)) {
+            $bodyParts = [];
+            foreach (self::parseMultiValue($normalized['body_part_exposed']) as $part) {
+                if ($part === 'other_parts') {
+                    $part = match ($bodyDetail) {
+                        'face', 'head', 'neck' => 'head_neck',
+                        'upper_arm', 'forearm', 'hand' => 'upper_extremities',
+                        'trunk' => 'trunk_torso',
+                        'thigh', 'leg', 'foot' => 'lower_extremities',
+                        'multiple' => 'multiple_sites',
+                        default => 'other_parts',
+                    };
+                }
+                if (! in_array($part, $bodyParts, true)) {
+                    $bodyParts[] = $part;
+                }
+            }
+            $normalized['body_part_exposed'] = $bodyParts !== [] ? implode(',', $bodyParts) : null;
         }
         if (array_key_exists('wound_washed', $input) || array_key_exists('site_washed', $input)) {
             $normalized['site_washed'] = $alias(['wound_washed', 'site_washed']);
         }
 
         $mode = $alias(['reported_mode_of_exposure', 'exposure_type', 'exposure_mode', 'mode_of_exposure']);
-        if ($mode !== null || array_key_exists('exposure_type', $input)) {
-            $normalized['exposure_type'] = match ($mode) {
-                'bite' => 'transdermal_bite',
-                'scratch' => 'scratch_abrasion',
-                'lick' => 'nibbling_uncovered_skin',
-                'other' => 'nibbling_broken_skin',
-                default => $mode,
-            };
+        if (
+            $mode !== null
+            || array_key_exists('exposure_type', $input)
+            || array_key_exists('reported_mode_of_exposure', $input)
+            || array_key_exists('exposure_mode', $input)
+            || array_key_exists('mode_of_exposure', $input)
+        ) {
+            $modes = [];
+            foreach (self::parseMultiValue($mode) as $item) {
+                $mapped = match ($item) {
+                    'bite' => 'transdermal_bite',
+                    'scratch' => 'scratch_abrasion',
+                    'lick', 'nibbling_uncovered' => 'nibbling_uncovered_skin',
+                    'other', 'nibbling_wounded' => 'nibbling_broken_skin',
+                    'handling_ingestion' => 'handling_ingestion_raw_meat',
+                    default => $item,
+                };
+                if (! in_array($mapped, $modes, true)) {
+                    $modes[] = $mapped;
+                }
+            }
+            $normalized['exposure_type'] = $modes !== [] ? implode(',', $modes) : null;
         }
 
         $speciesInput = $alias(['animal_species', 'animal_type']);
@@ -294,7 +357,7 @@ final class BiteIntakeContract
             $prefix.'referral_weight' => ['nullable', 'numeric', 'min:0.5', 'max:300'],
             $prefix.'referral_provider_name' => ['nullable', 'string', 'max:255'],
             $prefix.'referral_document_photo' => ['nullable', 'string', new \App\Rules\ReferralPhoto],
-            $prefix.'exposure_type' => ['required', $in(self::EXPOSURE_MODES)],
+            $prefix.'exposure_type' => ['required', 'string', self::multiValueRule(array_keys(self::EXPOSURE_MODES))],
             $prefix.'animal_type' => ['required', $in(self::ANIMAL_SPECIES)],
             $prefix.'animal_type_others' => ['nullable', 'required_if:'.$prefix.'animal_type,other', 'string', 'max:255'],
             $prefix.'animal_status' => ['required', $in(self::ANIMAL_OWNERSHIP)],
@@ -307,7 +370,8 @@ final class BiteIntakeContract
             // when its detailed site cannot be mapped deterministically.
             $prefix.'body_part_exposed' => [
                 'nullable',
-                'in:'.implode(',', [...array_keys(self::BODY_PART_GROUPS), 'other_parts']),
+                'string',
+                self::multiValueRule([...array_keys(self::BODY_PART_GROUPS), 'other_parts']),
             ],
             $prefix.'laterality' => ['nullable', $in(self::LATERALITY)],
             $prefix.'patient_description' => ['nullable', 'string', 'max:2000'],

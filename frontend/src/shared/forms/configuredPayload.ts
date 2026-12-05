@@ -427,8 +427,13 @@ export function filterConfiguredPatientCreatePayload(
     delete payload.animal_status;
     delete payload.animal_captured;
     delete payload.animal_available;
+    delete payload.animal_condition;
+    delete payload.animal_condition_reported;
     delete payload.wound_location;
     delete payload.patient_description;
+    delete payload.past_bite_history;
+    delete payload.past_bite_dates;
+    delete payload.prior_pep_status;
   } else {
     if (!isEffectiveFieldVisible(config, 'bite_date')) delete payload.bite_date;
     if (!isEffectiveFieldVisible(config, 'bite_place')) delete payload.bite_place;
@@ -442,12 +447,19 @@ export function filterConfiguredPatientCreatePayload(
       delete payload.animal_type_others;
     }
     if (!isEffectiveFieldVisible(config, 'animal_status')) delete payload.animal_status;
-    if (!isEffectiveFieldVisible(config, 'animal_captured')) {
-      delete payload.animal_captured;
-      delete payload.animal_available;
+    if (!isEffectiveFieldVisible(config, 'animal_captured')) delete payload.animal_captured;
+    if (!isEffectiveFieldVisible(config, 'animal_available')) delete payload.animal_available;
+    if (!isEffectiveFieldVisible(config, 'animal_condition_reported')) {
+      delete payload.animal_condition;
+      delete payload.animal_condition_reported;
     }
     if (!isEffectiveFieldVisible(config, 'wound_location')) delete payload.wound_location;
     if (!isEffectiveFieldVisible(config, 'patient_description')) delete payload.patient_description;
+    if (!isEffectiveFieldVisible(config, 'past_bite_history')) {
+      delete payload.past_bite_history;
+      delete payload.past_bite_dates;
+    }
+    if (!isEffectiveFieldVisible(config, 'prior_pep_status')) delete payload.prior_pep_status;
   }
 
   return payload;

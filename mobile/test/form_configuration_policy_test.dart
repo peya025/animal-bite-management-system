@@ -321,4 +321,92 @@ void main() {
       isNull,
     );
   });
+
+  test('animal observation/condition and previous history rules control visibility, steps, and payload', () {
+    // Both history fields hidden -> Step 4 (history) is skipped and values omitted from payload.
+    final hiddenAll = ConfiguredFieldPolicy(
+      buildConfig(
+        intakeRules: {
+          'animal_available': 'hidden',
+          'animal_condition_reported': 'hidden',
+          'past_bite_history': 'hidden',
+          'prior_pep_status': 'hidden',
+        },
+      ),
+    );
+    expect(hiddenAll.isIntakeFieldVisible('animal_available'), isFalse);
+    expect(hiddenAll.isIntakeFieldVisible('animal_condition_reported'), isFalse);
+    expect(hiddenAll.isHistoryStepVisible, isFalse);
+    expect(
+      hiddenAll.activeIntakeSteps(),
+      equals([
+        IntakeStepId.patient,
+        IntakeStepId.incident,
+        IntakeStepId.animal,
+        IntakeStepId.review,
+      ]),
+    );
+
+    final draft = BiteIntakeDraft(
+      schemaVersion: '1.0',
+      dateOfExposure: DateTime(2026, 11, 17),
+      siteWashed: true,
+      reportedModeOfExposure: 'transdermal_bite',
+      animalSpecies: 'dog',
+      animalOwnership: 'owned',
+      animalAvailableForObservation: true,
+      animalConditionReported: 'apparently_healthy',
+      bodyPartGroup: 'upper_extremities',
+      pastBiteHistory: 'yes',
+      pastBiteDates: 'June 2024',
+      priorPepStatus: 'completed',
+      priorPepDate: DateTime(2024, 6, 20),
+      priorPepFacility: 'Tagoloan RHU',
+    );
+    final strippedPayload = ConfiguredPayloadBuilder.buildIntakePayload(
+      policy: hiddenAll,
+      draft: draft,
+    )!;
+    expect(strippedPayload.containsKey('animal_available_for_observation'), isFalse);
+    expect(strippedPayload.containsKey('animal_condition_reported'), isFalse);
+    expect(strippedPayload.containsKey('past_bite_history'), isFalse);
+    expect(strippedPayload.containsKey('past_bite_dates'), isFalse);
+    expect(strippedPayload.containsKey('prior_pep_status'), isFalse);
+    expect(strippedPayload.containsKey('prior_pep_date'), isFalse);
+    expect(strippedPayload.containsKey('prior_pep_facility'), isFalse);
+
+    // Conditional prior_pep_status requiredness when past_bite_history is visible vs hidden.
+    final conditionalReq = ConfiguredFieldPolicy(
+      buildConfig(
+        intakeRules: {
+          'past_bite_history': 'required',
+          'prior_pep_status': 'required',
+        },
+      ),
+    );
+    expect(conditionalReq.isHistoryStepVisible, isTrue);
+    expect(
+      conditionalReq.isIntakeFieldRequired('prior_pep_status', pastBiteHistory: 'no'),
+      isFalse,
+    );
+    expect(
+      conditionalReq.isIntakeFieldRequired('prior_pep_status', pastBiteHistory: 'yes'),
+      isTrue,
+    );
+
+    final hiddenParentReqChild = ConfiguredFieldPolicy(
+      buildConfig(
+        intakeRules: {
+          'past_bite_history': 'hidden',
+          'prior_pep_status': 'required',
+        },
+      ),
+    );
+    expect(hiddenParentReqChild.isHistoryStepVisible, isTrue);
+    expect(hiddenParentReqChild.isPriorPepVisible(pastBiteHistory: null), isTrue);
+    expect(
+      hiddenParentReqChild.isIntakeFieldRequired('prior_pep_status', pastBiteHistory: null),
+      isTrue,
+    );
+  });
 }

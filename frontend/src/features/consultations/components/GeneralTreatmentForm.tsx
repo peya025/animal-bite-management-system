@@ -172,15 +172,19 @@ export default function GeneralTreatmentForm(props: GeneralTreatmentFormProps) {
       .filter(Boolean)
       .join(' ');
 
-    const modeKey = intake.reported_mode_of_exposure || intake.exposure_type || '';
-    const modeLabel =
-      EXPOSURE_MODE_OPTIONS.find((o) => o.value === modeKey)?.label ||
-      (modeKey ? String(modeKey).replaceAll('_', ' ') : '');
+    const modeRaw = intake.reported_mode_of_exposure || intake.exposure_type || '';
+    const modeLabel = (Array.isArray(modeRaw) ? modeRaw : String(modeRaw).split(','))
+      .map((item) => String(item).trim())
+      .filter(Boolean)
+      .map((k) => EXPOSURE_MODE_OPTIONS.find((o) => o.value === k)?.label || k.replaceAll('_', ' '))
+      .join(', ');
 
-    const bodyKey = intake.body_part_group || intake.body_part_exposed || '';
-    const bodyLabel =
-      BODY_PART_GROUP_OPTIONS.find((o) => o.value === bodyKey)?.label ||
-      (bodyKey ? String(bodyKey).replaceAll('_', ' ') : '');
+    const bodyRaw = intake.body_part_group || intake.body_part_exposed || '';
+    const bodyLabel = (Array.isArray(bodyRaw) ? bodyRaw : String(bodyRaw).split(','))
+      .map((item) => String(item).trim())
+      .filter(Boolean)
+      .map((k) => BODY_PART_GROUP_OPTIONS.find((o) => o.value === k)?.label || k.replaceAll('_', ' '))
+      .join(', ');
     const bodyDetail = intake.body_part_detail || intake.wound_location || '';
     const sitePart = [bodyLabel, bodyDetail].filter(Boolean).join(' - ');
 

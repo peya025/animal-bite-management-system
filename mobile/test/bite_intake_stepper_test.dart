@@ -425,4 +425,61 @@ void main() {
       expect(find.byTooltip('Remove photo'), findsNothing);
     },
   );
+
+  testWidgets(
+    'Step 2 uses checkboxes for multiple exposure modes and body-part groups and omits Side of body',
+    (tester) async {
+      tester.view.physicalSize = const Size(500, 1200);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+
+      await tester.pumpWidget(buildIntakeView());
+      await tester.pump(const Duration(milliseconds: 300));
+
+      // Step 1 -> Step 2
+      await tapVisible(tester, find.text('Next: Incident details'));
+
+      // Uses CheckboxListTile instead of RadioListTile, and omits Side of body
+      expect(find.byType(RadioListTile<String>), findsNothing);
+      expect(find.byType(CheckboxListTile), findsWidgets);
+      expect(find.text('Side of body'), findsNothing);
+      expect(find.text('Select side'), findsNothing);
+
+      // Select municipality + site washed
+      await tapVisible(tester, find.text('Select municipality'));
+      await tapVisible(tester, find.text('Tagoloan').last);
+      await tapVisible(
+        tester,
+        find.descendant(
+          of: find.byKey(const ValueKey('site-washed-validation')),
+          matching: find.text('Yes'),
+        ),
+      );
+
+      // Select MULTIPLE exposure modes and MULTIPLE body-part groups
+      await tapVisible(tester, find.text('Scratch or abrasion'));
+      await tapVisible(tester, find.text('Transdermal bite'));
+      await tapVisible(tester, find.text('Head and neck'));
+      await tapVisible(tester, find.text('Upper extremities (arm or hand)'));
+
+      // Advance to Step 3 -> Step 4 -> Step 5 Review
+      await tapVisible(tester, find.text('Next: Animal details'));
+      await tapVisible(tester, find.text('Select ownership'));
+      await tapVisible(tester, find.text('Owned').last);
+      await tapVisible(tester, find.text('Next: Previous history'));
+      await tapVisible(tester, find.text('Next: Review and book'));
+
+      expect(find.text('Step 5 of 5 — Review and book'), findsOneWidget);
+      expect(
+        find.text('Scratch or abrasion, Transdermal bite'),
+        findsOneWidget,
+      );
+      expect(
+        find.text('Head and neck, Upper extremities (arm or hand)'),
+        findsOneWidget,
+      );
+      expect(find.text('Side of body'), findsNothing);
+    },
+  );
 }

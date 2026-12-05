@@ -86,9 +86,8 @@ class BiteIntakeController extends ChangeNotifier {
 
   bool? siteWashed;
   String? washMethod;
-  String? exposureType;
-  String? bodyPartGroup;
-  String? laterality;
+  List<String> exposureTypes = [];
+  List<String> bodyPartGroups = [];
 
   String? animalType;
   String? animalStatus;
@@ -234,6 +233,12 @@ class BiteIntakeController extends ChangeNotifier {
             ? configuredBodyPart
             : null,
       );
+      exposureTypes = exposureTypes
+          .where((k) => contract.exposureModes.containsKey(k))
+          .toList();
+      bodyPartGroups = bodyPartGroups
+          .where((k) => contract.bodyPartGroups.containsKey(k))
+          .toList();
     }
   }
 
@@ -361,6 +366,24 @@ class BiteIntakeController extends ChangeNotifier {
     _notify();
   }
 
+  void toggleExposureType(String key) {
+    if (exposureTypes.contains(key)) {
+      exposureTypes = List<String>.from(exposureTypes)..remove(key);
+    } else {
+      exposureTypes = [...exposureTypes, key];
+    }
+    _notify();
+  }
+
+  void toggleBodyPartGroup(String key) {
+    if (bodyPartGroups.contains(key)) {
+      bodyPartGroups = List<String>.from(bodyPartGroups)..remove(key);
+    } else {
+      bodyPartGroups = [...bodyPartGroups, key];
+    }
+    _notify();
+  }
+
   void goToStep(IntakeStepId stepId) {
     final steps = activeSteps;
     if (!steps.contains(stepId)) return;
@@ -446,10 +469,10 @@ class BiteIntakeController extends ChangeNotifier {
         siteWashed == null;
     final invalidExposure =
         activePolicy.isIntakeFieldRequired('exposure_type') &&
-        (exposureType == null || exposureType!.isEmpty);
+        exposureTypes.isEmpty;
     final invalidWound =
         activePolicy.isIntakeFieldRequired('wound_location') &&
-        (bodyPartGroup == null || bodyPartGroup!.isEmpty) &&
+        bodyPartGroups.isEmpty &&
         bodyPartDetail.text.trim().isEmpty;
     final invalidDescription =
         activePolicy.isIntakeFieldRequired('patient_description') &&
@@ -495,9 +518,33 @@ class BiteIntakeController extends ChangeNotifier {
     final invalidAnimalCaptured =
         activePolicy.isIntakeFieldRequired('animal_captured') &&
         animalCaptured == null;
+    final invalidAnimalAvailable =
+        activePolicy.isIntakeFieldRequired('animal_available') &&
+        animalAvailable == null;
+    final invalidAnimalCondition =
+        activePolicy.isIntakeFieldRequired('animal_condition_reported') &&
+        (animalConditionReported == null || animalConditionReported!.isEmpty);
 
-    if (invalidAnimalType || invalidAnimalStatus || invalidAnimalCaptured) {
+    if (invalidAnimalType ||
+        invalidAnimalStatus ||
+        invalidAnimalCaptured ||
+        invalidAnimalAvailable ||
+        invalidAnimalCondition) {
       return IntakeStepId.animal;
+    }
+
+    final invalidPastBiteHistory =
+        activePolicy.isIntakeFieldRequired('past_bite_history') &&
+        (pastBiteHistory == null || pastBiteHistory!.isEmpty);
+    final invalidPriorPepStatus =
+        activePolicy.isIntakeFieldRequired(
+          'prior_pep_status',
+          pastBiteHistory: pastBiteHistory,
+        ) &&
+        (priorPepStatus == null || priorPepStatus!.isEmpty);
+
+    if (invalidPastBiteHistory || invalidPriorPepStatus) {
+      return IntakeStepId.history;
     }
 
     return null;
@@ -513,7 +560,9 @@ class BiteIntakeController extends ChangeNotifier {
       siteWashed: siteWashed,
       washMethod: siteWashed == true ? washMethod : null,
       washDurationMinutes: siteWashed == true ? parsedDuration : null,
-      reportedModeOfExposure: exposureType,
+      reportedModeOfExposure: exposureTypes.isEmpty
+          ? null
+          : exposureTypes.join(','),
       animalSpecies: animalType,
       animalSpeciesOther: animalType == 'other'
           ? optionalText(animalSpeciesOtherController)
@@ -522,9 +571,8 @@ class BiteIntakeController extends ChangeNotifier {
       animalCaptured: animalCaptured,
       animalAvailableForObservation: animalAvailable,
       animalConditionReported: animalConditionReported,
-      bodyPartGroup: bodyPartGroup,
+      bodyPartGroup: bodyPartGroups.isEmpty ? null : bodyPartGroups.join(','),
       bodyPartDetail: optionalText(bodyPartDetail),
-      laterality: laterality,
       incidentNarrative: optionalText(description),
       careReceived: null,
       referralSource: isReferred ? optionalText(referralFacility) : null,
@@ -543,13 +591,21 @@ class BiteIntakeController extends ChangeNotifier {
       pastBiteDates: pastBiteHistory == 'yes'
           ? optionalText(pastBiteDates)
           : null,
-      priorPepStatus: pastBiteHistory == 'yes' ? priorPepStatus : null,
+      priorPepStatus:
+          (policy?.isPriorPepVisible(pastBiteHistory: pastBiteHistory) ??
+              (pastBiteHistory == 'yes'))
+          ? priorPepStatus
+          : null,
       priorPepDate:
-          priorPepStatus == 'completed' || priorPepStatus == 'incomplete'
+          ((policy?.isPriorPepVisible(pastBiteHistory: pastBiteHistory) ??
+                  (pastBiteHistory == 'yes')) &&
+              (priorPepStatus == 'completed' || priorPepStatus == 'incomplete'))
           ? priorVaccinationDate
           : null,
       priorPepFacility:
-          priorPepStatus == 'completed' || priorPepStatus == 'incomplete'
+          ((policy?.isPriorPepVisible(pastBiteHistory: pastBiteHistory) ??
+                  (pastBiteHistory == 'yes')) &&
+              (priorPepStatus == 'completed' || priorPepStatus == 'incomplete'))
           ? optionalText(priorVaccinationFacility)
           : null,
     );

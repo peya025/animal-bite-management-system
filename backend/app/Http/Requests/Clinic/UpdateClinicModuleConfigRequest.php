@@ -104,7 +104,11 @@ class UpdateClinicModuleConfigRequest extends FormRequest
             'clinical_options.attending_providers.*.is_custom' => 'sometimes|boolean',
         ];
 
-        $optionalNewKeys = ['date_of_birth', 'rig_fee', 'anti_rabies_fee', 'additional_fees', 'blood_pressure', 'temperature', 'weight', 'height'];
+        $optionalNewKeys = [
+            'date_of_birth', 'rig_fee', 'anti_rabies_fee', 'additional_fees',
+            'blood_pressure', 'temperature', 'weight', 'height',
+            'animal_available', 'animal_condition_reported', 'past_bite_history', 'prior_pep_status',
+        ];
 
         foreach (array_keys($service->getDefaultFieldRules()) as $fieldKey) {
             if (in_array($fieldKey, $optionalNewKeys, true)) {

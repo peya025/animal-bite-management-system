@@ -395,6 +395,10 @@ const hasAnyProphylaxisOrder = (orders: any): boolean => {
 
 export default function VaccinationRecordForm({ open, entry, onClose, onSave, readOnly = false, inline = false }: VaccinationRecordFormProps) {
   const { isFieldVisible, isFieldRequired, isSectionEnabled, clinicalOptions } = useClinicModuleConfig();
+  const isAnimalTypeRequired = true; // Locked required for Bite Map & Bite Cases analytics
+  const isAnimalStatusRequired = isFieldRequired('animal_status');
+  const isAnimalAvailableRequired = isFieldRequired('animal_captured');
+  const isAnimalConditionRequired = isFieldRequired('animal_observation_status');
 
   const CANONICAL_TO_FORM3_EXPOSURE_KEY: Record<string, string> = {
     nibbling_uncovered_skin: 'nibbling_uncovered',
@@ -1253,8 +1257,20 @@ export default function VaccinationRecordForm({ open, entry, onClose, onSave, re
       if (!Object.values(formData.body_part_affected).some(Boolean) && !formData.body_part_affected_text.trim()) {
         newFieldErrors.body_part_affected = 'Please select an option.';
       }
+      if (isAnimalTypeRequired && !formData.animal_type) {
+        newFieldErrors.animal_type = 'Animal species is required.';
+      }
       if (formData.animal_type === 'other' && !formData.animal_type_other.trim()) {
         newFieldErrors.animal_type_other = 'This field is required.';
+      }
+      if (isAnimalStatusRequired && !formData.animal_status) {
+        newFieldErrors.animal_status = 'Animal ownership is required.';
+      }
+      if (isAnimalAvailableRequired && !formData.animal_available) {
+        newFieldErrors.animal_available = 'Please indicate if the animal is available for observation.';
+      }
+      if (isAnimalConditionRequired && !formData.animal_condition) {
+        newFieldErrors.animal_condition = 'Animal condition is required.';
       }
     }
 
@@ -1915,6 +1931,7 @@ export default function VaccinationRecordForm({ open, entry, onClose, onSave, re
             <div id="field-animal_type">
               <SegmentedControl
                 label="Species"
+                required={isAnimalTypeRequired}
                 options={[
                   { value: 'dog', label: 'Dog' },
                   { value: 'cat', label: 'Cat' },
@@ -1941,7 +1958,7 @@ export default function VaccinationRecordForm({ open, entry, onClose, onSave, re
               {formData.animal_type === 'other' && (
                 <div id="field-animal_type_other" style={{ marginTop: 8 }}>
                   <label style={{ display: 'block', fontSize: 12, fontWeight: 600, color: fieldErrors.animal_type_other ? '#dc2626' : 'var(--text-secondary, #475569)', marginBottom: 4 }}>
-                    Specify other animal
+                    Specify other animal <span style={{ color: '#dc2626' }}>*</span>
                   </label>
                   <input
                     type="text"
@@ -2007,6 +2024,7 @@ export default function VaccinationRecordForm({ open, entry, onClose, onSave, re
             <div id="field-animal_status">
               <SegmentedControl
                 label="Ownership"
+                required={isAnimalStatusRequired}
                 options={[
                   { value: 'owned', label: 'Owned' },
                   { value: 'stray', label: 'Stray' },
@@ -2029,6 +2047,7 @@ export default function VaccinationRecordForm({ open, entry, onClose, onSave, re
             <div id="field-animal_available">
               <SegmentedControl
                 label="Available for 14-day observation"
+                required={isAnimalAvailableRequired}
                 options={[
                   { value: 'yes', label: 'Yes' },
                   { value: 'no', label: 'No' },
@@ -2051,6 +2070,7 @@ export default function VaccinationRecordForm({ open, entry, onClose, onSave, re
             <div id="field-animal_condition">
               <SegmentedControl
                 label="Condition"
+                required={isAnimalConditionRequired}
                 options={[
                   { value: 'healthy', label: 'Healthy' },
                   { value: 'sick', label: 'Sick' },

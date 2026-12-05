@@ -82,6 +82,7 @@ export default function AddPatientModal({
   const expLoc = useAddressLocation();
   const expLocTouchedRef = useRef(false);
   const showExposurePlace = isSectionEnabled('bite_intake_section_enabled') && isFieldVisible('bite_place');
+  const isExposurePlaceRequired = showExposurePlace && isFieldRequired('bite_place');
   const dialogRef = useRef<HTMLDivElement>(null);
   const formRef = useRef<HTMLFormElement>(null);
   const summaryRef = useRef<HTMLParagraphElement>(null);
@@ -101,11 +102,18 @@ export default function AddPatientModal({
     }
   }, [fieldErrors]);
 
-  // Reset override checkbox if primary identity fields change
+  // Reset override checkbox if any primary identity field changes
   useEffect(() => {
     setConfirmedDifferentPerson(false);
     setHighlightDuplicateConfirmation(false);
-  }, [enrolment.first_name, enrolment.last_name, enrolment.date_of_birth]);
+  }, [
+    enrolment.first_name,
+    enrolment.last_name,
+    enrolment.middle_name,
+    enrolment.suffix,
+    enrolment.date_of_birth,
+    enrolment.sex,
+  ]);
 
   // Debounced live duplicate & homonym check (Fail-Open: never blocks form input on network error)
   useEffect(() => {
@@ -541,11 +549,15 @@ export default function AddPatientModal({
       newFieldErrors.nature_of_visit = 'Please select Nature of Visit';
     }
 
-    // Place of Exposure partial-entry validation (optional overall, but if started both Municipality and Barangay are required)
+    // Place of Exposure validation (respects Module Configuration required/optional rule, plus partial-entry guard)
     if (showExposurePlace) {
       const expMun = (expLoc.useManual ? expLoc.manualMun : expLoc.munName).trim();
       const expBrgy = (expLoc.useManual ? expLoc.manualBrgy : expLoc.brgyName).trim();
-      if ((expMun && !expBrgy) || (!expMun && expBrgy)) {
+      if (isExposurePlaceRequired && !expMun && !expBrgy) {
+        newFieldErrors.bite_place = expLoc.useManual
+          ? 'Place of exposure is required. Please enter Municipality and Barangay.'
+          : 'Place of exposure is required. Please select Municipality and Barangay.';
+      } else if ((expMun && !expBrgy) || (!expMun && expBrgy)) {
         newFieldErrors.bite_place = expLoc.useManual
           ? 'Please enter both Municipality and Barangay for Place of Exposure.'
           : 'Please select both Municipality and Barangay for Place of Exposure.';
@@ -637,9 +649,17 @@ export default function AddPatientModal({
     if (hasExactDuplicate && !confirmedDifferentPerson) {
       setHighlightDuplicateConfirmation(true);
       setError(
-        'Possible duplicate patient detected with the same name and birth date. Please click "Use Existing Record" in Section I, or check the confirmation box if you verified this is a different person.'
+        'Exact duplicate patient detected with the same name and birth date. Please click "Use existing record" in Section I, or check the confirmation box if you verified this is a different person.'
       );
-      requestAnimationFrame(() => summaryRef.current?.focus());
+      requestAnimationFrame(() => {
+        const confirmBox = dialogRef.current?.querySelector<HTMLElement>('#duplicate-confirmation-box');
+        if (confirmBox) {
+          confirmBox.scrollIntoView({ behavior: 'smooth', block: 'center' });
+          confirmBox.querySelector<HTMLInputElement>('input[type="checkbox"]')?.focus();
+        } else {
+          summaryRef.current?.focus();
+        }
+      });
       return;
     }
 
@@ -708,7 +728,15 @@ export default function AddPatientModal({
         setHasExactDuplicate(true);
         setHighlightDuplicateConfirmation(true);
         setError(message);
-        requestAnimationFrame(() => summaryRef.current?.focus());
+        requestAnimationFrame(() => {
+          const confirmBox = dialogRef.current?.querySelector<HTMLElement>('#duplicate-confirmation-box');
+          if (confirmBox) {
+            confirmBox.scrollIntoView({ behavior: 'smooth', block: 'center' });
+            confirmBox.querySelector<HTMLInputElement>('input[type="checkbox"]')?.focus();
+          } else {
+            summaryRef.current?.focus();
+          }
+        });
         return;
       }
 
@@ -798,6 +826,7 @@ export default function AddPatientModal({
             duplicateMatches={duplicateMatches}
             hasExactDuplicate={hasExactDuplicate}
             checkingDuplicates={checkingDuplicates}
+            dobEntered={Boolean(enrolment.date_of_birth && isValidFourDigitYearDate(enrolment.date_of_birth))}
             confirmedDifferentPerson={confirmedDifferentPerson}
             onConfirmDifferentPersonChange={(checked) => {
               setConfirmedDifferentPerson(checked);
@@ -829,7 +858,7 @@ export default function AddPatientModal({
                 });
               }}
               disabled={saving}
-              required={false}
+              required={isExposurePlaceRequired}
             />
           )}
           <RegistrationVitalsSection

@@ -42,6 +42,7 @@ interface PatientInfoSectionProps {
   duplicateMatches?: DuplicatePatientMatch[];
   hasExactDuplicate?: boolean;
   checkingDuplicates?: boolean;
+  dobEntered?: boolean;
   confirmedDifferentPerson?: boolean;
   onConfirmDifferentPersonChange?: (checked: boolean) => void;
   onSelectExistingPatient?: (patientId: number) => void;
@@ -57,6 +58,7 @@ export function PatientInfoSection({
   duplicateMatches = [],
   hasExactDuplicate = false,
   checkingDuplicates = false,
+  dobEntered = false,
   confirmedDifferentPerson = false,
   onConfirmDifferentPersonChange = () => {},
   onSelectExistingPatient,
@@ -213,6 +215,7 @@ export function PatientInfoSection({
           matches={duplicateMatches}
           hasExactMatch={hasExactDuplicate}
           checking={checkingDuplicates}
+          dobEntered={dobEntered}
           confirmedDifferentPerson={confirmedDifferentPerson}
           onConfirmDifferentPersonChange={onConfirmDifferentPersonChange}
           onSelectExistingPatient={onSelectExistingPatient}

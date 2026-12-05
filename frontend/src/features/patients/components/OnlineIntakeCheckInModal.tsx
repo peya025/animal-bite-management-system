@@ -14,111 +14,16 @@ import {
 } from '../../../shared/utils/temperature';
 import {
   MISAMIS_ORIENTAL_MUNICIPALITIES,
-  FALLBACK_BARANGAYS,
   suggestReferralFacility,
 } from '../hooks/useAddressLocation';
+import {
+  EXTENDED_FALLBACK_BARANGAYS,
+  findMatchingBarangayOption,
+  formatSuggestedReferralFacility,
+  resolveReferralLocation,
+} from '../utils/referralLocation';
 
 const PSGC = 'https://psgc.gitlab.io/api';
-
-const EXTENDED_FALLBACK_BARANGAYS: Record<string, PsgcItem[]> = {
-  ...FALLBACK_BARANGAYS,
-  '104324000': [ // Tagoloan
-    { code: '104324001', name: 'Baluarte' },
-    { code: '104324002', name: 'Casinglot' },
-    { code: '104324003', name: 'Gracia' },
-    { code: '104324004', name: 'Mohon' },
-    { code: '104324005', name: 'Natumolan' },
-    { code: '104324006', name: 'Poblacion' },
-    { code: '104324007', name: 'Rosario' },
-    { code: '104324008', name: 'Santa Ana' },
-    { code: '104324009', name: 'Santa Cruz' },
-    { code: '104324010', name: 'Sugbongcogon' },
-    { code: '104324011', name: 'San Francisco' },
-    { code: '104324012', name: 'San Isidro' },
-    { code: '104324013', name: 'Tugatog' },
-    { code: '104324014', name: 'Lower Becerril' },
-    { code: '104324015', name: 'Upper Becerril' },
-  ],
-  '104311000': [ // Jasaan
-    { code: '104311001', name: 'Aplaya' },
-    { code: '104311002', name: 'Bobontugan' },
-    { code: '104311003', name: 'Corrales' },
-    { code: '104311004', name: 'Dana-o' },
-    { code: '104311005', name: 'Jampason' },
-    { code: '104311006', name: 'Kimaya' },
-    { code: '104311007', name: 'Lower Jasaan' },
-    { code: '104311008', name: 'Luz Banzon' },
-    { code: '104311009', name: 'Natubo' },
-    { code: '104311010', name: 'Poblacion' },
-    { code: '104311011', name: 'San Antonio' },
-    { code: '104311012', name: 'San Isidro' },
-    { code: '104311013', name: 'San Nicolas' },
-    { code: '104311014', name: 'Solana' },
-    { code: '104311015', name: 'Upper Jasaan' },
-  ],
-  '104302000': [ // Balingasag
-    { code: '104302001', name: 'Baliwagan' },
-    { code: '104302002', name: 'Binitinan' },
-    { code: '104302003', name: 'Blanco' },
-    { code: '104302004', name: 'Calawag' },
-    { code: '104302005', name: 'Camuayan' },
-    { code: '104302006', name: 'Cogon' },
-    { code: '104302007', name: 'Dansuli' },
-    { code: '104302008', name: 'Dumarait' },
-    { code: '104302009', name: 'Hermano' },
-    { code: '104302010', name: 'Kauswagan' },
-    { code: '104302011', name: 'Linabu' },
-    { code: '104302012', name: 'Linggangao' },
-    { code: '104302013', name: 'Mambayaan' },
-    { code: '104302014', name: 'Mandangoa' },
-    { code: '104302015', name: 'Napaliran' },
-    { code: '104302016', name: 'Poblacion' },
-    { code: '104302017', name: 'San Francisco' },
-    { code: '104302018', name: 'San Isidro' },
-    { code: '104302019', name: 'San Juan' },
-    { code: '104302020', name: 'Talusan' },
-    { code: '104302021', name: 'Waterfall' },
-  ],
-  '104321000': [ // Opol
-    { code: '104321001', name: 'Barra' },
-    { code: '104321002', name: 'Bonbon' },
-    { code: '104321003', name: 'Cauyonan' },
-    { code: '104321004', name: 'Igpit' },
-    { code: '104321005', name: 'Limonda' },
-    { code: '104321006', name: 'Lower Patag' },
-    { code: '104321007', name: 'Luyong Bonbon' },
-    { code: '104321008', name: 'Malanang' },
-    { code: '104321009', name: 'Nangcaon' },
-    { code: '104321010', name: 'Patag' },
-    { code: '104321011', name: 'Poblacion' },
-    { code: '104321012', name: 'Taboc' },
-    { code: '104321013', name: 'Upper Patag' },
-  ],
-  '104305000': [ // CDO
-    { code: '104305001', name: 'Agusan' },
-    { code: '104305002', name: 'Balulang' },
-    { code: '104305003', name: 'Bayabas' },
-    { code: '104305004', name: 'Bonbon' },
-    { code: '104305005', name: 'Bugo' },
-    { code: '104305006', name: 'Bulua' },
-    { code: '104305007', name: 'Camaman-an' },
-    { code: '104305008', name: 'Carmen' },
-    { code: '104305009', name: 'Consolacion' },
-    { code: '104305010', name: 'Cugman' },
-    { code: '104305011', name: 'Gusa' },
-    { code: '104305012', name: 'Iponan' },
-    { code: '104305013', name: 'Kauswagan' },
-    { code: '104305014', name: 'Lapasan' },
-    { code: '104305015', name: 'Macabalan' },
-    { code: '104305016', name: 'Macasandig' },
-    { code: '104305017', name: 'Nazareth' },
-    { code: '104305018', name: 'Patag' },
-    { code: '104305019', name: 'Poblacion' },
-    { code: '104305020', name: 'Puerto' },
-    { code: '104305021', name: 'Puntod' },
-    { code: '104305022', name: 'Tablon' },
-  ],
-};
 
 interface OnlineIntakeCheckInModalProps {
   open: boolean;
@@ -296,9 +201,15 @@ export default function OnlineIntakeCheckInModal({
   useEffect(() => {
     if (!municipalityCode || municipalityCode === 'other') {
       setBarangays([]);
+      setLoadingBrgy(false);
       return;
     }
+
+    const fallback = EXTENDED_FALLBACK_BARANGAYS[municipalityCode] || [];
+    setBarangays(fallback);
     setLoadingBrgy(true);
+
+    let cancelled = false;
     const controller = new AbortController();
     const timer = setTimeout(() => controller.abort(), 3000);
 
@@ -308,20 +219,35 @@ export default function OnlineIntakeCheckInModal({
         return r.json();
       })
       .then((d: PsgcItem[]) => {
+        if (cancelled) return;
         if (Array.isArray(d) && d.length > 0) {
-          setBarangays(d.sort((a, b) => a.name.localeCompare(b.name)));
+          const sorted = d.sort((a, b) => a.name.localeCompare(b.name));
+          setBarangays(sorted);
+          setBarangayName((prev) => {
+            if (!prev) return prev;
+            const matched = findMatchingBarangayOption(sorted, prev);
+            return matched ? matched.name : prev;
+          });
         } else {
           throw new Error('Empty response');
         }
       })
       .catch(() => {
-        const fallback = EXTENDED_FALLBACK_BARANGAYS[municipalityCode] || [];
+        if (cancelled) return;
         setBarangays(fallback);
       })
       .finally(() => {
         clearTimeout(timer);
-        setLoadingBrgy(false);
+        if (!cancelled) {
+          setLoadingBrgy(false);
+        }
       });
+
+    return () => {
+      cancelled = true;
+      clearTimeout(timer);
+      controller.abort();
+    };
   }, [municipalityCode]);
 
   const handleMunicipalityChange = (e: React.ChangeEvent<HTMLSelectElement>) => {
@@ -330,7 +256,7 @@ export default function OnlineIntakeCheckInModal({
     setBarangayName('');
     if (code === 'other') {
       setReferredBy('Other Facility (Specify)');
-    } else if (!code) {
+    } else if (!code || referredBy.trim().toLowerCase() === 'other facility (specify)') {
       setReferredBy('');
     }
   };
@@ -339,7 +265,9 @@ export default function OnlineIntakeCheckInModal({
     const name = e.target.value;
     setBarangayName(name);
     if (!name) return;
-    setReferredBy(suggestReferralFacility(name));
+    setReferredBy(
+      formatSuggestedReferralFacility(name, municipalityCode, suggestReferralFacility(name))
+    );
   };
 
   const handleSystolicChange = (val: string) => {
@@ -384,11 +312,22 @@ export default function OnlineIntakeCheckInModal({
         intake?.referral_document_photo
       );
 
+      const resolvedReferralLocation = resolveReferralLocation(referralFacility, {
+        explicitMunicipality: intake?.referral_municipality || intake?.referral_municipality_code,
+        explicitBarangay: intake?.referral_barangay,
+        hintTexts: [intake?.bite_place, patient?.address],
+      });
+
       setHasReferralPaper(hasOnlineReferral);
       setModeOfTransaction(hasOnlineReferral ? 'referral' : 'online');
       setReferredBy(referralFacility);
-      setMunicipalityCode('');
-      setBarangayName('');
+      setMunicipalityCode(resolvedReferralLocation.municipalityCode);
+      setBarangayName(resolvedReferralLocation.barangayName);
+      setBarangays(
+        resolvedReferralLocation.municipalityCode && resolvedReferralLocation.municipalityCode !== 'other'
+          ? EXTENDED_FALLBACK_BARANGAYS[resolvedReferralLocation.municipalityCode] || []
+          : []
+      );
 
       const rawBP = intake?.referral_blood_pressure || '';
       if (rawBP && rawBP.includes('/')) {
@@ -424,7 +363,9 @@ export default function OnlineIntakeCheckInModal({
           first_name: patient.first_name,
           last_name: patient.last_name,
           middle_name: patient.middle_name || undefined,
+          suffix: (patient as any).suffix || undefined,
           date_of_birth: patient.date_of_birth || undefined,
+          gender: patient.gender === 'male' || patient.gender === 'female' ? patient.gender : undefined,
           exclude_patient_id: patientId,
         })
           .then((res) => {
@@ -444,6 +385,11 @@ export default function OnlineIntakeCheckInModal({
   }, [open, patient, intake, user]);
 
   if (!open || !patient) return null;
+
+  const barangaySelectOptions: PsgcItem[] =
+    barangayName && !barangays.some((b) => b.name === barangayName)
+      ? [{ code: 'prefilled-barangay', name: barangayName }, ...barangays]
+      : barangays;
 
   const intakeId = Number(intake?.intake_id ?? intake?.id);
   const patientDisplayName = formatPatientName(patient);
@@ -1063,13 +1009,15 @@ export default function OnlineIntakeCheckInModal({
                     style={{ width: '100%', boxSizing: 'border-box' }}
                   >
                     <option value="">
-                      {loadingBrgy
-                        ? 'Loading…'
+                      {municipalityCode === 'other'
+                        ? 'Outside Misamis Oriental'
                         : !municipalityCode
                         ? '— Select Municipality First —'
+                        : loadingBrgy && barangaySelectOptions.length === 0
+                        ? 'Loading…'
                         : '— Select Barangay —'}
                     </option>
-                    {barangays.map((b) => (
+                    {barangaySelectOptions.map((b) => (
                       <option key={b.code} value={b.name}>
                         {b.name}
                       </option>

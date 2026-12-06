@@ -11,6 +11,19 @@ import type { PrintableFormRecord, PrintableTreatmentRecord } from '../component
 export const isRecordGiven = (r?: PrintableTreatmentRecord) =>
   Boolean(r && !r.voided_at && r.status !== 'cancelled' && r.outcome !== 'not_administered' && (r.status === 'completed' || Boolean(r.treatment_date)));
 
+const findBestRecord = (
+  records: PrintableTreatmentRecord[],
+  predicate: (r: PrintableTreatmentRecord) => boolean,
+): PrintableTreatmentRecord | undefined => {
+  const matches = records.filter((r) => !r.voided_at && predicate(r));
+  if (matches.length === 0) return undefined;
+  return (
+    matches.find((r) => isRecordGiven(r)) ||
+    matches.find((r) => r.status !== 'cancelled' && r.outcome !== 'not_administered') ||
+    matches[0]
+  );
+};
+
 export const getStaffName = (rec?: PrintableTreatmentRecord) => {
   if (!rec) return '';
   const staff = rec.administered_by || (rec as any)?.administeredBy;
@@ -132,51 +145,67 @@ export function deriveTreatmentCard(record?: PrintableFormRecord | null) {
   const orderedTtProduct = String(pOrders.tetanus_vaccine && pOrders.tetanus_vaccine !== 'none' ? pOrders.tetanus_vaccine : '').trim().toLowerCase();
   const orderedAtsProduct = String(pOrders.tetanus_passive && pOrders.tetanus_passive !== 'none' ? pOrders.tetanus_passive : '').trim().toLowerCase();
 
-  // Dose lookups
-  const d0Rec = records.find((r) => !r.voided_at && (r.dose_number === 0 || r.period === 'Day 0'));
-  const d3Rec = records.find((r) => !r.voided_at && (r.dose_number === 3 || r.period === 'Day 3'));
-  const d7Rec = records.find((r) => !r.voided_at && (r.dose_number === 7 || r.period === 'Day 7'));
-  const d28Rec = records.find((r) => !r.voided_at && (r.dose_number === 28 || r.period === 'Day 28' || r.dose_number === 14 || r.period === 'Day 14' || r.dose_number === 30 || r.period === 'Day 30'));
-  const b1Rec = records.find((r) => !r.voided_at && (r.dose_number === 90 || r.dose_number === 100 || r.period === 'Booster 1' || (r.route && (r as any).appointment_type === 'booster')));
-  const b2Rec = records.find((r) => !r.voided_at && (r.dose_number === 365 || r.dose_number === 101 || r.period === 'Booster 2'));
+  // Dose lookups (preferring actually given/completed records over cancelled/scheduled ones)
+  const d0Rec = findBestRecord(records, (r) => r.dose_number === 0 || r.period === 'Day 0');
+  const d3Rec = findBestRecord(records, (r) => r.dose_number === 3 || r.period === 'Day 3');
+  const d7Rec = findBestRecord(records, (r) => r.dose_number === 7 || r.period === 'Day 7');
+  const d28Rec = findBestRecord(records, (r) => r.dose_number === 28 || r.period === 'Day 28' || r.dose_number === 14 || r.period === 'Day 14' || r.dose_number === 30 || r.period === 'Day 30');
+  const b1Rec = findBestRecord(records, (r) => r.dose_number === 90 || r.dose_number === 100 || r.period === 'Booster 1' || Boolean(r.route && (r as any).appointment_type === 'booster'));
+  const b2Rec = findBestRecord(records, (r) => r.dose_number === 365 || r.dose_number === 101 || r.period === 'Booster 2');
 
-  // Comprehensive RIG lookup: matches dose_number, period, route, brand, or prescribed order
-  const rigRec = records.find((r) => {
-    if (r.voided_at) return false;
-    if (r.dose_number === 200 || r.dose_number === 201 || r.period === 'ERIG') return true;
+  const isRigMatch = (r: PrintableTreatmentRecord) => {
+    if (r.dose_number === 200 || r.dose_number === 201 || r.period === 'ERIG' || r.period === 'HRIG') return true;
     if (r.route === 'wound_infiltration') return true;
     const med = (r.medication_given || r.vaccine_brand || '').trim().toLowerCase();
     if (['erig', 'hrig', 'rig'].includes(med)) return true;
     if (/erig|hrig|rig|rabies.*globulin|immuno|equirab|kamrab|berirab/i.test(med)) return true;
     if (orderedRigProduct && med === orderedRigProduct) return true;
     return false;
-  });
+  };
 
-  // Comprehensive TT lookup
-  const ttRec = records.find((r) => {
-    if (r.voided_at) return false;
+  const isTtMatch = (r: PrintableTreatmentRecord) => {
     if (r.dose_number === 300 || r.period === 'TT') return true;
     const med = (r.medication_given || r.vaccine_brand || '').trim().toLowerCase();
     if (['tt', 'td', 'tdap', 'dtap'].includes(med)) return true;
     if (/tetan|toxoid|tetav/i.test(med) && !/anti[- ]?tetanus|serum|\bats\b/i.test(med)) return true;
     if (orderedTtProduct && med === orderedTtProduct) return true;
     return false;
-  });
+  };
 
-  // Comprehensive ATS lookup
-  const atsRec = records.find((r) => {
-    if (r.voided_at) return false;
-    if (r.dose_number === 400 || r.dose_number === 401 || r.period === 'ATS') return true;
+  const isAtsMatch = (r: PrintableTreatmentRecord) => {
+    if (r.dose_number === 400 || r.dose_number === 401 || r.period === 'ATS' || r.period === 'TIG') return true;
     const med = (r.medication_given || r.vaccine_brand || '').trim().toLowerCase();
     if (['ats', 'tig'].includes(med)) return true;
-    if (/anti[- ]?tetanus|tetanus serum|\bats\b/i.test(med)) return true;
+    if (/anti[- ]?tetanus|tetanus serum|\bats\b|\btig\b/i.test(med)) return true;
     if (orderedAtsProduct && med === orderedAtsProduct) return true;
     return false;
-  });
+  };
+
+  // Comprehensive RIG, TT, ATS lookups
+  const rigRec = findBestRecord(records, isRigMatch);
+  const ttRec = findBestRecord(records, isTtMatch);
+  const atsRec = findBestRecord(records, isAtsMatch);
 
   const rigGiven = isRecordGiven(rigRec);
   const ttGiven = isRecordGiven(ttRec);
   const atsGiven = isRecordGiven(atsRec);
+
+  const rigProductText = String(rigRec?.medication_given || rigRec?.vaccine_brand || orderedRigProduct || '').toUpperCase();
+  const rigLabel = rigRec?.dose_number === 201 || rigProductText.includes('HRIG') ? 'HRIG' : 'ERIG';
+
+  const atsProductText = String(atsRec?.medication_given || atsRec?.vaccine_brand || orderedAtsProduct || '').toUpperCase();
+  const atsLabel = atsRec?.dose_number === 401 || /\bTIG\b/.test(atsProductText) ? 'TIG' : 'ATS';
+
+  const primarySlots = new Set([d0Rec, d3Rec, d7Rec, d28Rec, b1Rec, b2Rec, rigRec, ttRec, atsRec].filter(Boolean));
+  const isProphylaxisRecord = (r: PrintableTreatmentRecord) =>
+    Boolean(r.medication_given) || [200, 201, 300, 400, 401].includes(Number(r.dose_number ?? -1)) || isRigMatch(r) || isTtMatch(r) || isAtsMatch(r);
+
+  const extraProphylaxisGiven = records.filter(
+    (r) => !primarySlots.has(r) && isRecordGiven(r) && isProphylaxisRecord(r),
+  );
+  const extraVaccineDosesGiven = records.filter(
+    (r) => !primarySlots.has(r) && isRecordGiven(r) && !isProphylaxisRecord(r) && r.dose_number !== null && r.dose_number !== undefined,
+  );
 
   const allGiven = [d0Rec, d3Rec, d7Rec, d28Rec, b1Rec, b2Rec, rigRec, ttRec, atsRec].filter((r): r is PrintableTreatmentRecord => isRecordGiven(r));
   const treatmentStartDate = allGiven.length > 0 && allGiven[0]?.treatment_date
@@ -225,7 +254,9 @@ export function deriveTreatmentCard(record?: PrintableFormRecord | null) {
     patientName, age, dob, address, formattedSex, formattedCat, exposureDate, placeOfExposure,
     chosenModes, chosenParts, animalLabel, hasPastBite, pastBiteDates, pepCompleted,
     d0Rec, d3Rec, d7Rec, d28Rec, b1Rec, b2Rec, rigRec, ttRec, atsRec,
-    rigGiven, ttGiven, atsGiven, treatmentStartDate, apt3, apt7, apt28, rigCalculatedMl,
+    rigGiven, ttGiven, atsGiven, rigLabel, atsLabel,
+    extraProphylaxisGiven, extraVaccineDosesGiven,
+    treatmentStartDate, apt3, apt7, apt28, rigCalculatedMl,
     hasD28, hasB1, hasB2, hasRig, hasTt, hasAts, icd10Code,
   };
 }

@@ -189,21 +189,9 @@ class MobileAppointmentCharacterizationTest extends TestCase
         ]);
     }
 
-    public function test_store_booster_requires_completed_primary_series(): void
+    public function test_store_booster_is_rejected_and_requires_consultation_with_doctor_assessment(): void
     {
         Sanctum::actingAs($this->patientAccount);
-
-        // Primary series incomplete
-        $response = $this->postJson('/api/mobile/appointments', [
-            'patient_id'       => $this->patient->patient_id,
-            'appointment_type' => 'booster',
-            'scheduled_date'   => Carbon::today()->addDays(1)->toDateString(),
-        ]);
-
-        $response->assertStatus(422)
-            ->assertJson([
-                'has_completed_primary' => false,
-            ]);
 
         // Complete primary 3-dose series
         foreach ([0, 3, 7] as $dose) {
@@ -216,25 +204,19 @@ class MobileAppointmentCharacterizationTest extends TestCase
             ]);
         }
 
-        // Booster booking now succeeds and generates both Day 0 and Day 3 booster appointments
-        $successResponse = $this->postJson('/api/mobile/appointments', [
+        // Direct self-service booster booking is blocked — re-exposure must go through consultation + intake
+        $response = $this->postJson('/api/mobile/appointments', [
             'patient_id'       => $this->patient->patient_id,
             'appointment_type' => 'booster',
             'scheduled_date'   => Carbon::today()->addDays(1)->toDateString(),
         ]);
 
-        $successResponse->assertStatus(201);
+        $response->assertStatus(422)
+            ->assertJsonPath('code', 'booster_requires_doctor_assessment');
 
-        $this->assertDatabaseHas('appointments', [
+        $this->assertDatabaseMissing('appointments', [
             'patient_id'       => $this->patient->patient_id,
             'appointment_type' => 'booster',
-            'dose_number'      => 90,
-        ]);
-
-        $this->assertDatabaseHas('appointments', [
-            'patient_id'       => $this->patient->patient_id,
-            'appointment_type' => 'booster',
-            'dose_number'      => 365,
         ]);
     }
 
@@ -398,51 +380,39 @@ class MobileAppointmentCharacterizationTest extends TestCase
         $res2->assertStatus(201);
     }
 
-    public function test_cannot_book_duplicate_booster_series(): void
+    public function test_cannot_book_consultation_when_primary_treatment_course_is_ongoing(): void
     {
         Sanctum::actingAs($this->patientAccount);
 
-        // Primary PEP series completion
+        // Started primary series (Day 0 completed, Day 3 & Day 7 still remaining)
         $bite = BiteIncident::create([
             'clinic_id'     => $this->clinic->id,
             'patient_id'    => $this->patient->patient_id,
-            'bite_date'     => Carbon::today()->subDays(60)->toDateString(),
+            'bite_date'     => Carbon::today()->subDays(2)->toDateString(),
             'exposure_type' => 'transdermal_bite',
-            'status'        => 'completed',
+            'status'        => 'active',
             'created_by'    => $this->staffUser->id,
         ]);
 
-        foreach ([0, 3, 7] as $dose) {
-            TreatmentRecord::create([
-                'clinic_id'         => $this->clinic->id,
-                'patient_id'        => $this->patient->patient_id,
-                'bite_id'           => $bite->bite_id,
-                'dose_number'       => $dose,
-                'treatment_date'    => Carbon::today()->subDays(60 - $dose)->toDateString(),
-                'consultation_date' => Carbon::today()->subDays(60 - $dose)->toDateString(),
-                'status'            => 'completed',
-            ]);
-        }
-
-        $date1 = Carbon::today()->addDays(2)->toDateString();
-        $date2 = Carbon::today()->addDays(7)->toDateString();
-
-        // 1. Book first booster series
-        $res1 = $this->postJson('/api/mobile/appointments', [
-            'patient_id'       => $this->patient->patient_id,
-            'appointment_type' => 'booster',
-            'scheduled_date'   => $date1,
+        TreatmentRecord::create([
+            'clinic_id'         => $this->clinic->id,
+            'patient_id'        => $this->patient->patient_id,
+            'bite_id'           => $bite->bite_id,
+            'dose_number'       => 0,
+            'treatment_date'    => Carbon::today()->subDays(2)->toDateString(),
+            'consultation_date' => Carbon::today()->subDays(2)->toDateString(),
+            'status'            => 'completed',
         ]);
-        $res1->assertStatus(201);
 
-        // 2. Second booster rejected
-        $res2 = $this->postJson('/api/mobile/appointments', [
+        $res = $this->postJson('/api/mobile/appointments', [
             'patient_id'       => $this->patient->patient_id,
-            'appointment_type' => 'booster',
-            'scheduled_date'   => $date2,
+            'appointment_type' => 'consultation',
+            'scheduled_date'   => Carbon::today()->addDays(1)->toDateString(),
+            'intake'           => $this->validIntakePayload(),
         ]);
-        $res2->assertStatus(422)
-            ->assertJsonPath('existing_appointment.scheduled_date', $date1);
+
+        $res->assertStatus(422)
+            ->assertJsonPath('code', 'ongoing_treatment_course');
     }
 
     public function test_cannot_book_appointment_on_same_date_as_existing_appointment(): void

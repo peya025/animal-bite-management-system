@@ -615,7 +615,7 @@ class MobilePatientWorkflowTest extends TestCase
             'appointment_type' => 'booster',
             'scheduled_date'   => now()->addDay()->toDateString(),
         ])->assertUnprocessable()
-            ->assertJsonPath('has_completed_primary', false);
+            ->assertJsonPath('code', 'booster_requires_doctor_assessment');
 
         \App\Models\TreatmentRecord::create([
             'clinic_id'      => $clinic->id,
@@ -627,15 +627,15 @@ class MobilePatientWorkflowTest extends TestCase
 
         $this->assertTrue($patient->fresh()->has_completed_primary);
 
+        // Even after primary completion, legacy self-booked booster is blocked in favor of Doctor-assessed consultation
         $this->postJson('/api/mobile/appointments', [
             'patient_id'       => $patient->patient_id,
             'appointment_type' => 'booster',
             'scheduled_date'   => now()->addDay()->toDateString(),
-        ])->assertCreated()
-            ->assertJsonPath('appointment_type', 'booster');
+        ])->assertUnprocessable()
+            ->assertJsonPath('code', 'booster_requires_doctor_assessment');
 
-        $this->assertDatabaseHas('appointments', ['patient_id' => $patient->patient_id, 'appointment_type' => 'booster', 'dose_number' => 90]);
-        $this->assertDatabaseHas('appointments', ['patient_id' => $patient->patient_id, 'appointment_type' => 'booster', 'dose_number' => 365]);
+        $this->assertDatabaseMissing('appointments', ['patient_id' => $patient->patient_id, 'appointment_type' => 'booster']);
     }
 
     public function test_vaccination_card_hides_boosters_until_booster_is_active(): void
@@ -678,11 +678,16 @@ class MobilePatientWorkflowTest extends TestCase
             $this->assertStringNotContainsStringIgnoringCase('booster', $dose['period']);
         }
 
-        $this->postJson('/api/mobile/appointments', [
+        \App\Models\Appointment::create([
+            'clinic_id'        => $clinic->id,
             'patient_id'       => $patient->patient_id,
             'appointment_type' => 'booster',
+            'dose_number'      => 90,
             'scheduled_date'   => now()->addDay()->toDateString(),
-        ])->assertCreated();
+            'appointment_date' => now()->addDay()->toDateString(),
+            'status'           => 'scheduled',
+            'notes'            => '[BOOSTER RE-EXPOSURE: Day 0]',
+        ]);
 
         $responseAfter = $this->getJson("/api/mobile/patients/{$patient->patient_id}/vaccination-card")
             ->assertOk()

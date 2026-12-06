@@ -372,7 +372,7 @@ class _HomeSearchDelegate extends SearchDelegate<String?> {
       icon: Icons.edit_calendar_rounded,
     ),
     _HomeSearchItem(
-      label: 'Booster guidance & re-exposure protocol',
+      label: 'Re-exposure guidance & protocol',
       route: AppRoutes.boosterGuidance,
       icon: Icons.shield_outlined,
     ),

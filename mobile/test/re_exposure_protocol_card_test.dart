@@ -33,7 +33,7 @@ void main() {
       // Verify title & subtitle
       expect(find.text('Re-exposure protocol'), findsOneWidget);
       expect(
-        find.text('Bitten again? DOH booster guidance applies'),
+        find.text('Bitten again? DOH re-exposure guidance applies'),
         findsOneWidget,
       );
 
@@ -114,7 +114,10 @@ void main() {
       // Card should be rendered
       expect(find.byType(ReExposureProtocolCard), findsOneWidget);
       expect(find.text('Re-exposure protocol'), findsOneWidget);
-      expect(find.text('Bitten again? DOH booster guidance applies'), findsOneWidget);
+      expect(
+        find.text('Bitten again? DOH re-exposure guidance applies'),
+        findsOneWidget,
+      );
 
       // Verify position: card appears after ScheduleSection in vertical scroll order
       final schedulePos = tester.getTopLeft(find.byType(ScheduleSection));

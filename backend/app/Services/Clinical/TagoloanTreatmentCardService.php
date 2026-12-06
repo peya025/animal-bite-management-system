@@ -215,6 +215,11 @@ class TagoloanTreatmentCardService
                 'episode_number' => $latestBite->episode_number,
                 'episode_type' => $latestBite->episode_type,
                 'status' => $latestBite->status,
+                'transferred_to_facility' => $latestBite->transferred_to_facility,
+                'transfer_reason' => $latestBite->transfer_reason,
+                'transferred_at' => $latestBite->transferred_at
+                    ? Carbon::parse($latestBite->transferred_at)->format('Y-m-d')
+                    : null,
                 'plan_type' => $latestBite->treatmentPlan?->plan_type,
                 'plan_status' => $latestBite->treatmentPlan?->status,
             ];

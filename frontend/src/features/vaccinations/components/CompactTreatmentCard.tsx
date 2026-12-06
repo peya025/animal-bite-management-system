@@ -69,11 +69,11 @@ export default function CompactTreatmentCard({ record, signatures = {} }: Compac
     ? []
     : [
         { key: 'd0', period: 'Day 0', rec: c.d0Rec, route: doseRoute(c.d0Rec) },
-        { key: 'd3', period: 'Day 3', rec: c.d3Rec, route: doseRoute(c.d3Rec), scheduledDate: c.apt3?.appointment_date },
-        { key: 'd7', period: 'Day 7', rec: c.d7Rec, route: doseRoute(c.d7Rec), scheduledDate: c.apt7?.appointment_date },
+        { key: 'd3', period: 'Day 3', rec: c.d3Rec, route: doseRoute(c.d3Rec), scheduledDate: c.isTransferred ? undefined : c.apt3?.appointment_date },
+        { key: 'd7', period: 'Day 7', rec: c.d7Rec, route: doseRoute(c.d7Rec), scheduledDate: c.isTransferred ? undefined : c.apt7?.appointment_date },
       ];
   if (c.hasB1) rows.push({ key: 'b1', period: 'Booster 1', rec: c.b1Rec, route: doseRoute(c.b1Rec) });
-  if (c.hasB2) rows.push({ key: 'b2', period: 'Booster 2', rec: c.b2Rec, route: doseRoute(c.b2Rec), scheduledDate: c.isBoosterPlan ? c.apt3?.appointment_date : undefined });
+  if (c.hasB2) rows.push({ key: 'b2', period: 'Booster 2', rec: c.b2Rec, route: doseRoute(c.b2Rec), scheduledDate: c.isBoosterPlan && !c.isTransferred ? c.apt3?.appointment_date : undefined });
   if (c.hasRig) {
     rows.push({
       key: 'rig',
@@ -211,6 +211,25 @@ export default function CompactTreatmentCard({ record, signatures = {} }: Compac
           })}
         </tbody>
       </table>
+
+      {c.isTransferred && (
+        <div
+          style={{
+            marginTop: '4px',
+            padding: '2.5px 6px',
+            border: '0.75pt solid #94a3b8',
+            borderLeft: '2pt solid #0f172a',
+            backgroundColor: '#f8fafc',
+            fontSize: '7.2pt',
+            color: '#0f172a',
+          }}
+        >
+          <strong>Transferred / Referred</strong>
+          {c.transferredToFacility ? ` to ${c.transferredToFacility}` : ''}
+          {c.transferredDate && c.transferredDate !== '—' ? ` (${c.transferredDate})` : ''}
+          {c.transferReason ? ` · ${c.transferReason}` : ''}
+        </div>
+      )}
     </div>
   );
 }

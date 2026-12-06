@@ -81,6 +81,10 @@ export interface PrintableFormRecord {
     plan_type?: string;
     site_washed?: boolean | null;
     icd_code?: string;
+    status?: string;
+    transferred_to_facility?: string | null;
+    transfer_reason?: string | null;
+    transferred_at?: string | null;
   };
   cardDate?: string;
   registryNo?: string;
@@ -197,6 +201,7 @@ export default function PrintableForm({ record, mode = 'filled' }: PrintableForm
     extraProphylaxisGiven, extraVaccineDosesGiven,
     treatmentStartDate, apt3, apt7, rigCalculatedMl,
     isBoosterPlan, hasB1, hasB2, hasRig, hasTt, hasAts, icd10Code,
+    isTransferred, transferredToFacility, transferReason, transferredDate,
   } = deriveTreatmentCard(record);
 
   const renderSignature = (rec?: PrintableTreatmentRecord) => {
@@ -385,7 +390,7 @@ export default function PrintableForm({ record, mode = 'filled' }: PrintableForm
           <FieldItem label="PhilHealth Accreditation No." value={philhealthAccredNo} />
 
           {hasVal(philhealthSummary) && (
-            <FieldItem label="PhilHealth" value={philhealthSummary} span={!hasVal(hospitalNoVal) && !hasVal(referredByVal) ? 1 : 1} />
+            <FieldItem label="PhilHealth" value={philhealthSummary} />
           )}
           {hasVal(hospitalNoVal) && <FieldItem label="Hospital No." value={hospitalNoVal} />}
           {hasVal(referredByVal) && <FieldItem label="Referred by" value={referredByVal} />}
@@ -548,13 +553,13 @@ export default function PrintableForm({ record, mode = 'filled' }: PrintableForm
             {showPrimaryRows && (
               <>
                 {renderTableRow('Day 0', d0Rec)}
-                {renderTableRow('Day 3', d3Rec, isBoosterPlan ? undefined : apt3?.appointment_date)}
-                {renderTableRow('Day 7', d7Rec, apt7?.appointment_date)}
+                {renderTableRow('Day 3', d3Rec, isBoosterPlan || isTransferred ? undefined : apt3?.appointment_date)}
+                {renderTableRow('Day 7', d7Rec, isTransferred ? undefined : apt7?.appointment_date)}
               </>
             )}
 
             {showBooster1 && renderTableRow('Booster 1', b1Rec)}
-            {showBooster2 && renderTableRow('Booster 2', b2Rec, isBoosterPlan ? apt3?.appointment_date : undefined)}
+            {showBooster2 && renderTableRow('Booster 2', b2Rec, isBoosterPlan && !isTransferred ? apt3?.appointment_date : undefined)}
 
             {!isBlank &&
               extraVaccineDosesGiven.map((rec, idx) =>
@@ -669,6 +674,42 @@ export default function PrintableForm({ record, mode = 'filled' }: PrintableForm
           </tbody>
         </table>
       </div>
+
+      {!isBlank && isTransferred && (
+        <div
+          className="abtc-print-section"
+          style={{
+            marginTop: '12px',
+            padding: '8px 12px',
+            border: '1px solid #94a3b8',
+            borderLeft: '3px solid #0f172a',
+            backgroundColor: '#f8fafc',
+            fontSize: '8.5pt',
+            color: '#0f172a',
+          }}
+        >
+          <div style={{ fontWeight: 700, textTransform: 'uppercase', letterSpacing: '0.04em', fontSize: '7.8pt', marginBottom: '3px' }}>
+            Episode Status: Transferred / Referred Out
+          </div>
+          <div style={{ display: 'flex', flexWrap: 'wrap', gap: '4px 18px' }}>
+            {hasVal(transferredToFacility) && (
+              <span>
+                <span style={{ color: '#64748b' }}>Transferred to:</span> <strong>{transferredToFacility}</strong>
+              </span>
+            )}
+            {hasVal(transferredDate) && (
+              <span>
+                <span style={{ color: '#64748b' }}>Date:</span> <strong>{transferredDate}</strong>
+              </span>
+            )}
+            {hasVal(transferReason) && (
+              <span>
+                <span style={{ color: '#64748b' }}>Reason:</span> <strong>{transferReason}</strong>
+              </span>
+            )}
+          </div>
+        </div>
+      )}
     </div>
   );
 }

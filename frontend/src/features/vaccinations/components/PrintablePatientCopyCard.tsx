@@ -185,12 +185,12 @@ export default function PrintablePatientCopyCard({
     {
       label: priorD3 && !derived.d3Rec ? 'Day 3 (Prior)' : 'Day 3',
       rec: d3DisplayRec,
-      sched: derived.isBoosterPlan ? undefined : derived.apt3?.appointment_date,
+      sched: derived.isBoosterPlan || derived.isTransferred ? undefined : derived.apt3?.appointment_date,
     },
     {
       label: priorD7 && !derived.d7Rec ? 'Day 7 (Prior)' : 'Day 7',
       rec: d7DisplayRec,
-      sched: derived.apt7?.appointment_date,
+      sched: derived.isTransferred ? undefined : derived.apt7?.appointment_date,
     },
     ...(derived.hasB1 || derived.b1Rec ? [{ label: 'Booster 1', rec: derived.b1Rec }] : []),
     ...(derived.hasB2 || derived.b2Rec
@@ -198,7 +198,7 @@ export default function PrintablePatientCopyCard({
           {
             label: 'Booster 2',
             rec: derived.b2Rec,
-            sched: derived.isBoosterPlan ? derived.apt3?.appointment_date : undefined,
+            sched: derived.isBoosterPlan && !derived.isTransferred ? derived.apt3?.appointment_date : undefined,
           },
         ]
       : []),
@@ -287,8 +287,24 @@ export default function PrintablePatientCopyCard({
   // Outcome of vaccination (3 doses for primary PEP: Day 0, Day 3, Day 7)
   const givenCount = derived.isBoosterPlan ? currentEpisodeGivenDoses.length : givenDoses.length;
   const requiredDoses = derived.hasB2 ? 2 : derived.hasB1 ? 1 : 3;
-  const outcomeLabel =
-    !isBlank && givenCount > 0 ? (givenCount >= requiredDoses ? 'Complete' : 'Incomplete') : '';
+  const outcomeLabel = !isBlank
+    ? derived.isTransferred
+      ? 'Transferred / Referred'
+      : givenCount > 0
+      ? givenCount >= requiredDoses
+        ? 'Complete'
+        : 'Incomplete'
+      : ''
+    : '';
+  const transferSummary = !isBlank && derived.isTransferred
+    ? [
+        derived.transferredToFacility,
+        derived.transferredDate && derived.transferredDate !== '—' ? `(${derived.transferredDate})` : '',
+        derived.transferReason ? `· ${derived.transferReason}` : '',
+      ]
+        .filter(Boolean)
+        .join(' ')
+    : '';
 
   // Optional fields hidden in filled mode when nothing was entered
   const ttStatusVal = !isBlank
@@ -641,6 +657,9 @@ export default function PrintablePatientCopyCard({
           )}
           {generalRemarks && (
             <FieldItem label="Remarks" value={generalRemarks} span={compact ? 6 : 2} compact={compact} />
+          )}
+          {transferSummary && (
+            <FieldItem label="Transferred to" value={transferSummary} span={compact ? 6 : 2} compact={compact} />
           )}
         </div>
       ) : (

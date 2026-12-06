@@ -88,7 +88,7 @@ class TagoloanTreatmentCardController extends Controller
             'print_mode' => 'nullable|in:filled,blank',
             'output' => 'required|in:print,pdf,batch_print',
             'patient_id' => 'nullable|integer',
-            'patient_ids' => 'nullable|array',
+            'patient_ids' => 'nullable|array|max:200',
             'patient_ids.*' => 'integer',
             'bite_id' => 'nullable|integer',
             'paper' => 'nullable|string|max:20',

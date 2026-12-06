@@ -321,6 +321,34 @@ export function deriveTreatmentCard(record?: PrintableFormRecord | null) {
 
   const icd10Code = record?.icd10Code || 'Z20.3';
 
+  // Transfer / Outgoing Referral status
+  const clinicNameLower = String(clinic?.name || '').trim().toLowerCase();
+  const isExternalFacility = (val?: string | null) => {
+    const s = String(val || '').trim();
+    const low = s.toLowerCase();
+    return Boolean(
+      s &&
+        !low.includes('tagoloan rural health unit') &&
+        (!clinicNameLower || low !== clinicNameLower),
+    );
+  };
+  const transferredToFacility =
+    (isExternalFacility(bite?.transferred_to_facility) ? String(bite?.transferred_to_facility).trim() : '') ||
+    (isExternalFacility(latestConsultation?.referred_to) ? String(latestConsultation?.referred_to).trim() : '') ||
+    '';
+  const transferReason = String(
+    bite?.transfer_reason || latestConsultation?.reason_for_referral || '',
+  ).trim();
+  const isTransferred = Boolean(
+    bite?.status === 'transferred_out' ||
+      transferredToFacility ||
+      latestConsultation?.outcome === 'Transferred/Referred' ||
+      latestConsultation?.administration_status === 'Transferred/Referred',
+  );
+  const transferredDate = isTransferred
+    ? formatDate(bite?.transferred_at || latestConsultation?.consultation_date)
+    : '';
+
   return {
     clinicTitle, clinicSubtitle, dohAccredNo, philhealthAccredNo, philhealthPin,
     dateVal, registryNoVal, hospitalNoVal, referredByVal, formattedPhStatus,
@@ -331,6 +359,7 @@ export function deriveTreatmentCard(record?: PrintableFormRecord | null) {
     extraProphylaxisGiven, extraVaccineDosesGiven,
     treatmentStartDate, apt3, apt7, apt28, rigCalculatedMl,
     isBoosterPlan, hasD28, hasB1, hasB2, hasRig, hasTt, hasAts, icd10Code,
+    isTransferred, transferredToFacility, transferReason, transferredDate,
   };
 }
 

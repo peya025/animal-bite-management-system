@@ -7,10 +7,14 @@ use App\Models\BiteIncident;
 use App\Models\Clinic;
 use App\Models\Patient;
 use App\Models\Queue;
+use App\Models\Station;
 use App\Models\TreatmentPlan;
 use App\Models\TreatmentRecord;
 use App\Models\User;
 use App\Models\VaccineInventory;
+use App\Services\Messaging\AppointmentEmailEvents;
+use App\Services\QueueService;
+use App\Services\VaccinationScheduleService;
 use Carbon\Carbon;
 use Illuminate\Database\Seeder;
 
@@ -38,7 +42,8 @@ use Illuminate\Database\Seeder;
  *
  *   Group 5 (2 patients) : PAT-RX-001 .. PAT-RX-002 (Re-Exposure Scenarios)
  *     - PAT-RX-001: Completed Primary PEP -> Ready for new Re-Exposure check-in at Registration
- *     - PAT-RX-002: Re-Exposure 2-Dose Booster Day 0 completed TODAY -> Day 3 scheduled ahead
+ *     - PAT-RX-002: Re-Exposure Single-Dose Booster (Booster 1 / Day 0) approved & waiting in Treatment Queue TODAY
+ *       (administering Day 0 completes the episode immediately, allowing another re-exposure live without re-seeding)
  *
  * Usage:
  *   php artisan db:seed --class=DemoVaccinationFlowSeeder
@@ -88,6 +93,14 @@ class DemoVaccinationFlowSeeder extends Seeder
             ->whereDate('queue_date', $demoDate->toDateString())
             ->max('queue_number')) + 1;
 
+        $intakeStationId = Station::where('clinic_id', $clinic->id)
+            ->where('is_active', true)
+            ->where(function ($q) {
+                $q->where('name', 'like', '%Intake%')
+                  ->orWhere('name', 'like', '%Station 1%');
+            })
+            ->value('id');
+
         // ─────────────────────────────────────────────────────────────────────
         // GROUP 1: 5 Patients — Vaccinated TODAY (2026-12-07) for Dose 1 (Day 0)
         // ─────────────────────────────────────────────────────────────────────
@@ -136,10 +149,11 @@ class DemoVaccinationFlowSeeder extends Seeder
             $this->upsertConsultation($clinic->id, $patient->patient_id, $bite->bite_id, $docId, $demoDate, $spec['severity']);
 
             // Dose 1 (Day 0) completed today
+            $checkedInAt = $demoDate->copy()->setTime($spec['hour'], $spec['minute']);
             $this->upsertCompletedDose(
                 $clinic->id, $patient->patient_id, $bite->bite_id, 0,
                 $demoDate, $nurseId, $vaccineBrand, $batchNo, $inventoryId,
-                $spec['hour'], $spec['minute'] + 15
+                $checkedInAt->copy()->addMinutes(15)
             );
 
             // Completed queue ticket today
@@ -156,8 +170,8 @@ class DemoVaccinationFlowSeeder extends Seeder
                     'queue_category' => 'regular',
                     'priority'       => 'normal',
                     'status'         => 'completed',
-                    'checked_in_at'  => $demoDate->copy()->setTime($spec['hour'], $spec['minute']),
-                    'completed_at'   => $demoDate->copy()->setTime($spec['hour'], $spec['minute'] + 20),
+                    'checked_in_at'  => $checkedInAt,
+                    'completed_at'   => $checkedInAt->copy()->addMinutes(20),
                     'checked_in_by'  => $regId,
                     'handled_by'     => $nurseId,
                     'check_in_notes' => 'Demo seed: Dose 1 (Day 0) completed today.',
@@ -169,10 +183,7 @@ class DemoVaccinationFlowSeeder extends Seeder
             $day7Date = $demoDate->copy()->addDays(7);
 
             $this->upsertFollowUpAppointment($clinic->id, $patient->patient_id, $bite->bite_id, 3, $day3Date, 'scheduled', $nurseId, 'Auto-scheduled: Day 3 dose');
-            $this->upsertScheduledDoseRecord($clinic->id, $patient->patient_id, $bite->bite_id, 3, $day3Date, $nurseId, 'Scheduled Day 3 (Dose 2)');
-
             $this->upsertFollowUpAppointment($clinic->id, $patient->patient_id, $bite->bite_id, 7, $day7Date, 'scheduled', $nurseId, 'Auto-scheduled: Day 7 dose');
-            $this->upsertScheduledDoseRecord($clinic->id, $patient->patient_id, $bite->bite_id, 7, $day7Date, $nurseId, 'Scheduled Day 7 (Dose 3)');
         }
 
         // ─────────────────────────────────────────────────────────────────────
@@ -229,7 +240,7 @@ class DemoVaccinationFlowSeeder extends Seeder
             $this->upsertCompletedDose(
                 $clinic->id, $patient->patient_id, $bite->bite_id, 0,
                 $day0ForGroup2, $nurseId, $vaccineBrand, $batchNo, $inventoryId,
-                9, 30
+                $day0ForGroup2->copy()->setTime(9, 30)
             );
 
             // Dose 2 (Day 3) due TODAY (2026-12-07) — ready for Check-In & Vaccination
@@ -238,19 +249,11 @@ class DemoVaccinationFlowSeeder extends Seeder
                 $demoDate, 'scheduled', $nurseId, 'Auto-scheduled: Day 3 dose',
                 $spec['hour'], $spec['minute']
             );
-            $this->upsertScheduledDoseRecord(
-                $clinic->id, $patient->patient_id, $bite->bite_id, 3,
-                $demoDate, $nurseId, 'Due today: Day 3 (Dose 2)'
-            );
 
             // Dose 3 (Day 7) scheduled in 4 days
             $this->upsertFollowUpAppointment(
                 $clinic->id, $patient->patient_id, $bite->bite_id, 7,
                 $day7ForGroup2, 'scheduled', $nurseId, 'Auto-scheduled: Day 7 dose'
-            );
-            $this->upsertScheduledDoseRecord(
-                $clinic->id, $patient->patient_id, $bite->bite_id, 7,
-                $day7ForGroup2, $nurseId, 'Scheduled Day 7 (Dose 3)'
             );
         }
 
@@ -294,7 +297,7 @@ class DemoVaccinationFlowSeeder extends Seeder
             $this->upsertCompletedDose(
                 $clinic->id, $patient->patient_id, $bite->bite_id, 0,
                 $day0ForGroup3, $nurseId, $vaccineBrand, $batchNo, $inventoryId,
-                9, 30
+                $day0ForGroup3->copy()->setTime(9, 30)
             );
 
             // Dose 2 (Day 3) completed 4 days ago + completed appointment
@@ -305,7 +308,7 @@ class DemoVaccinationFlowSeeder extends Seeder
             $this->upsertCompletedDose(
                 $clinic->id, $patient->patient_id, $bite->bite_id, 3,
                 $day3ForGroup3, $nurseId, $vaccineBrand, $batchNo, $inventoryId,
-                10, 0
+                $day3ForGroup3->copy()->setTime(10, 0)
             );
 
             // Dose 3 (Day 7) due TODAY (2026-12-07) — ready for Check-In & Final Dose
@@ -313,10 +316,6 @@ class DemoVaccinationFlowSeeder extends Seeder
                 $clinic->id, $patient->patient_id, $bite->bite_id, 7,
                 $demoDate, 'scheduled', $nurseId, 'Auto-scheduled: Day 7 dose',
                 $spec['hour'], $spec['minute']
-            );
-            $this->upsertScheduledDoseRecord(
-                $clinic->id, $patient->patient_id, $bite->bite_id, 7,
-                $demoDate, $nurseId, 'Due today: Day 7 (Dose 3 - Final)'
             );
         }
 
@@ -338,11 +337,9 @@ class DemoVaccinationFlowSeeder extends Seeder
         $od1Bite = $this->upsertPrimaryEpisode($clinic->id, $od1->patient_id, $od1Spec, $od1Day0, $regId, $docId);
         $this->upsertFullPepPlan($clinic->id, $od1->patient_id, $od1Bite->bite_id, $docId, $od1Day0);
         $this->upsertConsultation($clinic->id, $od1->patient_id, $od1Bite->bite_id, $docId, $od1Day0, $od1Spec['severity']);
-        $this->upsertCompletedDose($clinic->id, $od1->patient_id, $od1Bite->bite_id, 0, $od1Day0, $nurseId, $vaccineBrand, $batchNo, $inventoryId, 10, 30);
+        $this->upsertCompletedDose($clinic->id, $od1->patient_id, $od1Bite->bite_id, 0, $od1Day0, $nurseId, $vaccineBrand, $batchNo, $inventoryId, $od1Day0->copy()->setTime(10, 30));
         $this->upsertFollowUpAppointment($clinic->id, $od1->patient_id, $od1Bite->bite_id, 3, $od1Day3, 'scheduled', $nurseId, 'Auto-scheduled: Day 3 dose');
-        $this->upsertScheduledDoseRecord($clinic->id, $od1->patient_id, $od1Bite->bite_id, 3, $od1Day3, $nurseId, 'Overdue: Day 3 (Dose 2)');
         $this->upsertFollowUpAppointment($clinic->id, $od1->patient_id, $od1Bite->bite_id, 7, $od1Day7, 'scheduled', $nurseId, 'Auto-scheduled: Day 7 dose');
-        $this->upsertScheduledDoseRecord($clinic->id, $od1->patient_id, $od1Bite->bite_id, 7, $od1Day7, $nurseId, 'Scheduled Day 7 (Dose 3)');
 
         // Overdue 2: Done Day 0 (2026-11-26) & Day 3 (2026-11-29) -> Day 7 was due 2026-12-03 (4 days overdue)
         $od2Day0 = $demoDate->copy()->subDays(11); // 2026-11-26
@@ -358,11 +355,10 @@ class DemoVaccinationFlowSeeder extends Seeder
         $od2Bite = $this->upsertPrimaryEpisode($clinic->id, $od2->patient_id, $od2Spec, $od2Day0, $regId, $docId);
         $this->upsertFullPepPlan($clinic->id, $od2->patient_id, $od2Bite->bite_id, $docId, $od2Day0);
         $this->upsertConsultation($clinic->id, $od2->patient_id, $od2Bite->bite_id, $docId, $od2Day0, $od2Spec['severity']);
-        $this->upsertCompletedDose($clinic->id, $od2->patient_id, $od2Bite->bite_id, 0, $od2Day0, $nurseId, $vaccineBrand, $batchNo, $inventoryId, 11, 30);
+        $this->upsertCompletedDose($clinic->id, $od2->patient_id, $od2Bite->bite_id, 0, $od2Day0, $nurseId, $vaccineBrand, $batchNo, $inventoryId, $od2Day0->copy()->setTime(11, 30));
         $this->upsertFollowUpAppointment($clinic->id, $od2->patient_id, $od2Bite->bite_id, 3, $od2Day3, 'completed', $nurseId, 'Auto-scheduled: Day 3 dose');
-        $this->upsertCompletedDose($clinic->id, $od2->patient_id, $od2Bite->bite_id, 3, $od2Day3, $nurseId, $vaccineBrand, $batchNo, $inventoryId, 10, 15);
+        $this->upsertCompletedDose($clinic->id, $od2->patient_id, $od2Bite->bite_id, 3, $od2Day3, $nurseId, $vaccineBrand, $batchNo, $inventoryId, $od2Day3->copy()->setTime(10, 15));
         $this->upsertFollowUpAppointment($clinic->id, $od2->patient_id, $od2Bite->bite_id, 7, $od2Day7, 'scheduled', $nurseId, 'Auto-scheduled: Day 7 dose');
-        $this->upsertScheduledDoseRecord($clinic->id, $od2->patient_id, $od2Bite->bite_id, 7, $od2Day7, $nurseId, 'Overdue: Day 7 (Dose 3)');
 
         // ─────────────────────────────────────────────────────────────────────
         // GROUP 5: 2 Patients — Re-Exposure Scenarios (as of 2026-12-07)
@@ -379,7 +375,7 @@ class DemoVaccinationFlowSeeder extends Seeder
         $rx1 = $this->upsertPatient($clinic->id, $rx1Spec, $regId, $rx1Start->copy()->setTime(9, 0));
         $this->seedCompletedPrimarySeries($clinic->id, $rx1->patient_id, $rx1Spec, $rx1Start, $regId, $docId, $nurseId, $vaccineBrand, $batchNo, $inventoryId);
 
-        // Re-Exposure 2: Completed Primary PEP 60 days ago + Episode 2 Booster Day 0 done TODAY
+        // Re-Exposure 2: Completed Primary PEP 60 days ago + Episode 2 Single-Dose Booster (Day 0) due & waiting TODAY
         $rx2Spec = [
             'number' => 'PAT-RX-002', 'first_name' => 'Clarissa', 'last_name' => 'Dizon',
             'gender' => 'female', 'age' => 27, 'dob' => '1999-09-12', 'phone' => '09175500002',
@@ -390,10 +386,28 @@ class DemoVaccinationFlowSeeder extends Seeder
         $rx2 = $this->upsertPatient($clinic->id, $rx2Spec, $regId, $rx2Start->copy()->setTime(9, 0));
         $this->seedCompletedPrimarySeries($clinic->id, $rx2->patient_id, $rx2Spec, $rx2Start, $regId, $docId, $nurseId, $vaccineBrand, $batchNo, $inventoryId);
 
-        $rx2Episode2 = $this->upsertReExposureEpisode($clinic->id, $rx2->patient_id, $rx2Spec, $demoDate, $regId, $docId, 'Re-exposure episode; 2-dose booster Day 0 administered today.');
-        $this->upsertTwoDoseBoosterPlan($clinic->id, $rx2->patient_id, $rx2Episode2->bite_id, $docId, $demoDate);
+        $rx2Episode2 = $this->upsertReExposureEpisode($clinic->id, $rx2->patient_id, $rx2Spec, $demoDate, $regId, $docId, 'Re-exposure episode assessed by Doctor; approved for single-dose booster (Day 0) due today.');
+        $this->upsertSingleBoosterPlan($clinic->id, $rx2->patient_id, $rx2Episode2->bite_id, $docId, $demoDate);
         $this->upsertConsultation($clinic->id, $rx2->patient_id, $rx2Episode2->bite_id, $docId, $demoDate, $rx2Spec['severity']);
-        $this->upsertCompletedDose($clinic->id, $rx2->patient_id, $rx2Episode2->bite_id, 0, $demoDate, $nurseId, $vaccineBrand, $batchNo, $inventoryId, 10, 20, 'booster');
+
+        $rx2Appt0 = AppointmentEmailEvents::withoutCreatedObserver(fn () => Appointment::firstOrCreate(
+            [
+                'clinic_id'   => $clinic->id,
+                'patient_id'  => $rx2->patient_id,
+                'bite_id'     => $rx2Episode2->bite_id,
+                'dose_number' => 0,
+            ],
+            [
+                'appointment_type' => 'booster',
+                'appointment_date' => $demoDate->toDateString(),
+                'ideal_date'       => $demoDate->toDateString(),
+                'scheduled_date'   => $demoDate->copy()->setTime(10, 0),
+                'status'           => 'confirmed',
+                'booking_channel'  => 'walk_in',
+                'notes'            => 'Re-exposure Single-Dose Booster (Day 0) approved by Doctor',
+                'created_by'       => $docId,
+            ]
+        ));
 
         Queue::firstOrCreate(
             [
@@ -403,30 +417,30 @@ class DemoVaccinationFlowSeeder extends Seeder
             ],
             [
                 'bite_id'        => $rx2Episode2->bite_id,
+                'appointment_id' => $rx2Appt0->appointment_id,
+                'station_id'     => $intakeStationId,
                 'queue_number'   => $nextQueueNumber++,
                 'visit_type'     => 'vaccination',
                 'queue_category' => 'regular',
                 'priority'       => 'normal',
-                'status'         => 'completed',
+                'status'         => 'waiting',
                 'checked_in_at'  => $demoDate->copy()->setTime(10, 0),
-                'completed_at'   => $demoDate->copy()->setTime(10, 25),
                 'checked_in_by'  => $regId,
-                'handled_by'     => $nurseId,
-                'check_in_notes' => 'Demo seed: Re-exposure Booster Day 0 completed today.',
+                'handled_by'     => $docId,
+                'check_in_notes' => 'Doctor approved single-dose booster (Day 0). Ready for Nurse administration today.',
             ]
         );
 
-        $rx2Day3 = $demoDate->copy()->addDays(3); // 2026-12-10
-        $this->upsertFollowUpAppointment($clinic->id, $rx2->patient_id, $rx2Episode2->bite_id, 3, $rx2Day3, 'scheduled', $nurseId, 'Auto-scheduled: Day 3 dose');
-        $this->upsertScheduledDoseRecord($clinic->id, $rx2->patient_id, $rx2Episode2->bite_id, 3, $rx2Day3, $nurseId, 'Scheduled Re-Exposure Booster Day 3', 'booster');
+        app(VaccinationScheduleService::class)->clearCaches($clinic->id);
+        app(QueueService::class)->flushCache($clinic->id, $demoDate->toDateString());
 
         $dateStr = $demoDate->toDateString();
-        $this->command->info("✅ Seeded 17 Demo Vaccination Flow patients for {$dateStr} (Clinic: {$clinic->name}):");
-        $this->command->info('   • Group 1 (5): PAT-D1-001 .. PAT-D1-005 — Vaccinated TODAY for Dose 1 (Day 0); Day 3 & Day 7 scheduled ahead');
-        $this->command->info("   • Group 2 (5): PAT-D2-001 .. PAT-D2-005 — Done Dose 1; READY for Dose 2 (Day 3) check-in on {$dateStr}");
-        $this->command->info("   • Group 3 (3): PAT-D3-001 .. PAT-D3-003 — Done Dose 1 & 2; READY for Dose 3 (Day 7) check-in on {$dateStr}");
-        $this->command->info("   • Group 4 (2): PAT-OD-001 (Day 3 overdue), PAT-OD-002 (Day 7 overdue) — Overdue as of {$dateStr}");
-        $this->command->info('   • Group 5 (2): PAT-RX-001 (new re-exposure check-in), PAT-RX-002 (booster Day 0 done today)');
+        $this->command?->info("✅ Seeded 17 Demo Vaccination Flow patients for {$dateStr} (Clinic: {$clinic->name}):");
+        $this->command?->info('   • Group 1 (5): PAT-D1-001 .. PAT-D1-005 — Vaccinated TODAY for Dose 1 (Day 0); Day 3 & Day 7 scheduled ahead');
+        $this->command?->info("   • Group 2 (5): PAT-D2-001 .. PAT-D2-005 — Done Dose 1; READY for Dose 2 (Day 3) check-in on {$dateStr}");
+        $this->command?->info("   • Group 3 (3): PAT-D3-001 .. PAT-D3-003 — Done Dose 1 & 2; READY for Dose 3 (Day 7) check-in on {$dateStr}");
+        $this->command?->info("   • Group 4 (2): PAT-OD-001 (Day 3 overdue), PAT-OD-002 (Day 7 overdue) — Overdue as of {$dateStr}");
+        $this->command?->info("   • Group 5 (2): PAT-RX-001 (new re-exposure check-in), PAT-RX-002 (single-dose booster Day 0 ready in Treatment Queue {$dateStr})");
     }
 
     private function upsertPatient(int $clinicId, array $spec, int $regId, Carbon $registeredAt): Patient
@@ -472,17 +486,18 @@ class DemoVaccinationFlowSeeder extends Seeder
                 'episode_number' => 1,
             ],
             [
-                'episode_type'             => 'primary',
-                'is_previously_vaccinated' => false,
-                'status'                   => 'active',
-                'bite_date'                => $biteDate->toDateString(),
-                'bite_date_is_provisional' => false,
-                'bite_place'               => $spec['address'],
-                'site_washed'              => true,
-                'exposure_type'            => $spec['exposure'],
-                'severity'                 => $spec['severity'],
-                'animal_type'              => $spec['animal'],
-                'animal_status'            => 'healthy',
+                'episode_type'              => 'primary',
+                'is_previously_vaccinated'  => false,
+                'status'                    => 'active',
+                'bite_date'                 => $biteDate->toDateString(),
+                'bite_date_is_provisional'  => false,
+                'bite_place'                => $spec['address'],
+                'site_washed'               => true,
+                'exposure_type'             => $spec['exposure'],
+                'severity'                  => $spec['severity'],
+                'animal_type'               => $spec['animal'],
+                'animal_status'             => 'owned',
+                'animal_observation_status' => 'healthy',
                 'body_part_exposed'        => $spec['body_part'],
                 'wound_description'        => $spec['severity'] === 'severe'
                     ? 'Transdermal bite wound with bleeding'
@@ -565,12 +580,9 @@ class DemoVaccinationFlowSeeder extends Seeder
         string $vaccineBrand,
         string $batchNo,
         ?int $inventoryId,
-        int $hour,
-        int $minute,
+        Carbon $administeredAt,
         string $protocolType = 'standard'
     ): TreatmentRecord {
-        $safeMinute = min(59, $minute);
-
         return TreatmentRecord::firstOrCreate(
             [
                 'clinic_id'   => $clinicId,
@@ -592,38 +604,8 @@ class DemoVaccinationFlowSeeder extends Seeder
                 'batch_no'             => $batchNo,
                 'status'               => 'completed',
                 'administered_by'      => $nurseId,
-                'administered_at'      => $doseDate->copy()->setTime($hour, $safeMinute),
-                'remarks'              => $protocolType === 'booster'
-                    ? "Re-exposure Booster Day {$doseNumber} administered."
-                    : "Primary PEP Day {$doseNumber} administered.",
-            ]
-        );
-    }
-
-    private function upsertScheduledDoseRecord(
-        int $clinicId,
-        int $patientId,
-        int $biteId,
-        int $doseNumber,
-        Carbon $scheduledDate,
-        int $scheduledById,
-        string $remarks,
-        string $protocolType = 'standard'
-    ): TreatmentRecord {
-        return TreatmentRecord::firstOrCreate(
-            [
-                'clinic_id'   => $clinicId,
-                'patient_id'  => $patientId,
-                'bite_id'     => $biteId,
-                'dose_number' => $doseNumber,
-            ],
-            [
-                'protocol_type'  => $protocolType,
-                'scheduled_date' => $scheduledDate->toDateString(),
-                'treatment_date' => null,
-                'status'         => 'scheduled',
-                'scheduled_by'   => $scheduledById,
-                'remarks'        => $remarks,
+                'administered_at'      => $administeredAt,
+                'remarks'              => "Primary PEP Day {$doseNumber} administered.",
             ]
         );
     }
@@ -656,8 +638,9 @@ class DemoVaccinationFlowSeeder extends Seeder
                 'site_washed'              => true,
                 'exposure_type'            => 'bite',
                 'severity'                 => 'moderate',
-                'animal_type'              => 'dog',
-                'animal_status'            => 'healthy',
+                'animal_type'               => 'dog',
+                'animal_status'             => 'owned',
+                'animal_observation_status' => 'healthy',
                 'body_part_exposed'        => 'Left Leg',
                 'wound_description'        => 'Completed primary PEP 3-dose series',
                 'confirmed_by'             => $docId,
@@ -686,7 +669,7 @@ class DemoVaccinationFlowSeeder extends Seeder
 
         foreach ([0, 3, 7] as $day) {
             $doseDate = $startDate->copy()->addDays($day);
-            $this->upsertCompletedDose($clinicId, $patientId, $episode1->bite_id, $day, $doseDate, $nurseId, $vaccineBrand, $batchNo, $inventoryId, 9, 30);
+            $this->upsertCompletedDose($clinicId, $patientId, $episode1->bite_id, $day, $doseDate, $nurseId, $vaccineBrand, $batchNo, $inventoryId, $doseDate->copy()->setTime(9, 30));
             if ($day > 0) {
                 $this->upsertFollowUpAppointment($clinicId, $patientId, $episode1->bite_id, $day, $doseDate, 'completed', $nurseId, "Auto-scheduled: Day {$day} dose");
             }
@@ -711,18 +694,19 @@ class DemoVaccinationFlowSeeder extends Seeder
                 'episode_number' => 2,
             ],
             [
-                'episode_type'             => 're_exposure',
-                'is_previously_vaccinated' => true,
-                'verification_source'      => 'clinic_records',
-                'status'                   => 'active',
-                'bite_date'                => $biteDate->toDateString(),
-                'bite_date_is_provisional' => false,
-                'bite_place'               => $spec['address'],
-                'site_washed'              => true,
-                'exposure_type'            => $spec['exposure'],
-                'severity'                 => $spec['severity'],
-                'animal_type'              => $spec['animal'],
-                'animal_status'            => 'healthy',
+                'episode_type'              => 're_exposure',
+                'is_previously_vaccinated'  => true,
+                'verification_source'       => 'system_record',
+                'status'                    => 'active',
+                'bite_date'                 => $biteDate->toDateString(),
+                'bite_date_is_provisional'  => false,
+                'bite_place'                => $spec['address'],
+                'site_washed'               => true,
+                'exposure_type'             => $spec['exposure'],
+                'severity'                  => $spec['severity'],
+                'animal_type'               => $spec['animal'],
+                'animal_status'             => 'owned',
+                'animal_observation_status' => 'healthy',
                 'body_part_exposed'        => $spec['body_part'],
                 'wound_description'        => $spec['severity'] === 'severe'
                     ? 'New transdermal bite wound (re-exposure)'
@@ -735,7 +719,7 @@ class DemoVaccinationFlowSeeder extends Seeder
         );
     }
 
-    private function upsertTwoDoseBoosterPlan(
+    private function upsertSingleBoosterPlan(
         int $clinicId,
         int $patientId,
         int $biteId,
@@ -749,10 +733,10 @@ class DemoVaccinationFlowSeeder extends Seeder
             ],
             [
                 'patient_id'            => $patientId,
-                'plan_type'             => 'two_dose_booster',
+                'plan_type'             => 'single_booster',
                 'status'                => 'approved',
-                'ordered_dose_days'     => [0, 3],
-                'doctor_decision_notes' => 'Previously completed primary PEP. Approved for 2-dose booster (Day 0 & Day 3); no RIG required.',
+                'ordered_dose_days'     => [0],
+                'doctor_decision_notes' => 'Previously completed primary PEP. Approved for single-dose booster (Day 0 only); no follow-up or RIG required.',
                 'decided_by'            => $docId,
                 'decided_at'            => $decidedDate->copy()->setTime(9, 10),
             ]
@@ -771,7 +755,7 @@ class DemoVaccinationFlowSeeder extends Seeder
         int $hour = 9,
         int $minute = 0
     ): Appointment {
-        return Appointment::firstOrCreate(
+        return AppointmentEmailEvents::withoutCreatedObserver(fn () => Appointment::firstOrCreate(
             [
                 'clinic_id'   => $clinicId,
                 'patient_id'  => $patientId,
@@ -784,10 +768,10 @@ class DemoVaccinationFlowSeeder extends Seeder
                 'ideal_date'       => $date->toDateString(),
                 'scheduled_date'   => $date->copy()->setTime($hour, $minute),
                 'status'           => $status,
-                'booking_channel'  => 'staff_followup',
+                'booking_channel'  => 'walk_in',
                 'notes'            => $notes,
                 'created_by'       => $createdById,
             ]
-        );
+        ));
     }
 }

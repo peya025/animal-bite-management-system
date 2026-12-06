@@ -368,7 +368,7 @@ function TabBar({ active, onSelect, userRole }: {
 }
 
 // ─── Patient Consultation History Tab ───────────────────────────────────────
-export function PatientConsultationHistoryTab({ patientId }: { patientId?: number }) {
+export function PatientConsultationHistoryTab({ patientId, patient }: { patientId?: number; patient?: any }) {
   const [loading, setLoading] = useState(false);
   const [reprintTreatment, setReprintTreatment] = useState<any | null>(null);
   const [treatments, setTreatments] = useState<any[]>([]);
@@ -510,14 +510,14 @@ export function PatientConsultationHistoryTab({ patientId }: { patientId?: numbe
               </Typography>
             </Box>
 
-            {(t.referred_to || t.outcome === 'Transferred/Referred') && (
+            {((t.referred_to && !String(t.referred_to).toLowerCase().includes('tagoloan rural health unit')) || String(t.outcome || '').toLowerCase().includes('transferred')) && (
               <Box sx={{ mt: 1.5, p: 1.25, bgcolor: '#eff6ff', borderRadius: 1.5, border: '1px solid #bfdbfe', display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: 1 }}>
                 <Box>
                   <Typography sx={{ fontSize: 11, fontWeight: 700, color: '#1e40af', textTransform: 'uppercase' }}>
                     Transferred / Referred Out
                   </Typography>
                   <Typography sx={{ fontSize: 12.5, fontWeight: 600, color: '#1d4ed8' }}>
-                    🏥 {t.referred_to || 'External Hospital / ABTC'}
+                    {t.referred_to || 'External Hospital / ABTC'}
                   </Typography>
                   {t.reason_for_referral && (
                     <Typography sx={{ fontSize: 11.5, color: '#2563eb' }}>
@@ -533,7 +533,7 @@ export function PatientConsultationHistoryTab({ patientId }: { patientId?: numbe
                   onClick={() => setReprintTreatment(t)}
                   sx={{ textTransform: 'none', fontWeight: 700 }}
                 >
-                  Reprint Slip
+                  View / Print Slip
                 </Button>
               </Box>
             )}
@@ -564,7 +564,7 @@ export function PatientConsultationHistoryTab({ patientId }: { patientId?: numbe
         <DohTransferSlipModal
           open={Boolean(reprintTreatment)}
           onClose={() => setReprintTreatment(null)}
-          patient={{ patient_id: patientId }}
+          patient={patient || { patient_id: patientId }}
           incident={{
             case_number: reprintTreatment.registry_no || reprintTreatment.case_number,
             exposure_category: reprintTreatment.exposure_category,
@@ -572,11 +572,12 @@ export function PatientConsultationHistoryTab({ patientId }: { patientId?: numbe
             transferred_to_facility: reprintTreatment.referred_to,
             transfer_reason: reprintTreatment.reason_for_referral,
           }}
-          treatmentRecords={[reprintTreatment]}
+          treatmentRecords={[]}
           transferredToFacility={reprintTreatment.referred_to}
           transferReason={reprintTreatment.reason_for_referral}
           transferDate={reprintTreatment.consultation_date}
           diagnosis={reprintTreatment.diagnosis}
+          attendingProvider={reprintTreatment.provider_name || reprintTreatment.attending_provider}
         />
       )}
       </Stack>
@@ -955,6 +956,7 @@ export default function QueuePatientDetailModal({
           <Box sx={{ p: 2.5 }}>
             <EpisodeHistoryFolderTree
               patientId={entry.patient?.patient_id}
+              patient={entry.patient}
               currentBiteId={(entry as any).bite_id || (entry as any).incident?.bite_id || entry.biteIncident?.bite_id}
               onOpenEpisode={(episode, form, meta) => {
                 setHistoricalEpisode(episode);

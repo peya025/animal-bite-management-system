@@ -57,11 +57,14 @@ class PatientInvitationEmailTest extends TestCase
         $this->assertSame(201, $this->send($patient)->getStatusCode());
         $invitation = PatientInvitation::firstOrFail();
         $this->assertNull($invitation->phone);
+        $this->assertTrue($invitation->expires_at->between(now()->addDays(3)->subMinute(), now()->addDays(3)->addMinute()));
         $token = $invitation->token;
         $this->travel(61)->seconds();
         $response = app(PatientInvitationController::class)->resend($invitation->id);
         $this->assertSame(200, $response->getStatusCode());
-        $this->assertNotSame($token, $invitation->fresh()->token);
+        $refreshed = $invitation->fresh();
+        $this->assertNotSame($token, $refreshed->token);
+        $this->assertTrue($refreshed->expires_at->between(now()->addDays(3)->subMinute(), now()->addDays(3)->addMinute()));
     }
 
     public function test_missing_email_is_rejected(): void

@@ -114,6 +114,8 @@ export default function GeneralTreatmentForm(props: GeneralTreatmentFormProps) {
     isAnimalConditionRequired,
   } = useGeneralTreatmentForm(props);
 
+  const [selectedPrevReferral, setSelectedPrevReferral] = useState<any | null>(null);
+
   const selectedIncident = entry?.incident || entry?.bite_incident || entry?.biteIncident;
 
   useLayoutEffect(() => {
@@ -286,7 +288,49 @@ export default function GeneralTreatmentForm(props: GeneralTreatmentFormProps) {
               </span>
             </div>
 
-            {previousConsultations.map((prev: any, idx: number) => (
+            {previousConsultations.map((prev: any, idx: number) => {
+              const outcomeStr = String(prev.outcome || '').toLowerCase();
+              const medStr = String(prev.medication_treatment || '').toLowerCase();
+              const rawReferredTo = String(prev.referred_to || '').trim();
+              const isExternalReferredTo = Boolean(
+                rawReferredTo &&
+                  !rawReferredTo.toLowerCase().includes('tagoloan rural health unit')
+              );
+              const isPrevReferred = Boolean(
+                isExternalReferredTo ||
+                  outcomeStr.includes('transferred') ||
+                  outcomeStr.includes('referred') ||
+                  medStr.includes('transferred/referred')
+              );
+
+              const referredFacility =
+                (isExternalReferredTo ? rawReferredTo : '') ||
+                (medStr.includes('transferred/referred to ')
+                  ? String(prev.medication_treatment).replace(/^transferred\/referred to\s*/i, '').trim()
+                  : '');
+              const referralReason = String(prev.reason_for_referral || '').trim();
+
+              // Cleanly deduplicate remarks so repeated "Transferred/Referred to ..." strings don't stack
+              const rawRemark = String(
+                prev.reassessment_notes || prev.prophylaxis_orders?.notes || prev.actions_taken || ''
+              ).trim();
+              const cleanedRemark = (() => {
+                if (!rawRemark) return '';
+                if (!isPrevReferred) return rawRemark;
+                const lowerRemark = rawRemark.toLowerCase();
+                const lowerFac = referredFacility.toLowerCase();
+                const lowerReason = referralReason.toLowerCase();
+                // If the remark is just a repetition of the referral facility/reason, omit it
+                if (
+                  (lowerFac && lowerRemark.includes(lowerFac) && (lowerRemark.startsWith('transferred/referred') || lowerRemark.startsWith('referred to'))) ||
+                  (lowerReason && lowerRemark === lowerReason)
+                ) {
+                  return '';
+                }
+                return rawRemark;
+              })();
+
+              return (
               <div
                 key={prev.treatment_id || idx}
                 style={{
@@ -321,11 +365,11 @@ export default function GeneralTreatmentForm(props: GeneralTreatmentFormProps) {
 
                 <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))', gap: '8px 14px', borderTop: '1px dashed #e2e8f0', paddingTop: 8 }}>
                   <div>
-                    <span style={{ color: '#64748b', fontSize: 11 }}>Previous Diagnosis & Assessment:</span>
+                    <span style={{ color: '#64748b', fontSize: 11 }}>Previous Diagnosis &amp; Assessment:</span>
                     <div style={{ fontWeight: 500 }}>{prev.diagnosis || prev.chief_complaints || '—'}</div>
                   </div>
                   <div>
-                    <span style={{ color: '#64748b', fontSize: 11 }}>Previous Prescribed Treatment:</span>
+                    <span style={{ color: '#64748b', fontSize: 11 }}>Previous Treatment / Outcome:</span>
                     <div style={{ fontWeight: 600, color: '#1e293b' }}>
                       {[
                         prev.prescribed_vaccine_type ? `PEP: ${prev.prescribed_vaccine_type}` : (prev.exposure_category === 'I' ? 'PEP: Not Indicated' : null),
@@ -342,33 +386,85 @@ export default function GeneralTreatmentForm(props: GeneralTreatmentFormProps) {
                         fontWeight: 600,
                         color: hasAdministeredVaccine
                           ? '#15803d'
-                          : prev.outcome === 'Transferred/Referred'
+                          : isPrevReferred
                             ? '#1d4ed8'
                             : '#b45309',
                       }}
                     >
                       {hasAdministeredVaccine
                         ? 'Administered'
-                        : prev.outcome === 'Transferred/Referred'
+                        : isPrevReferred
                           ? 'Transferred / Referred Out (Form 3 Skipped)'
                           : (pendingTreatmentSummary?.not_administered_reasons && Object.keys(pendingTreatmentSummary.not_administered_reasons).length > 0
                               ? `Not Administered (${Object.values(pendingTreatmentSummary.not_administered_reasons).join('; ')})`
                               : 'Pending / Not Administered (No doses given on previous visit)')}
                     </div>
                   </div>
-                  {(prev.prophylaxis_orders?.notes || prev.reassessment_notes || prev.actions_taken || prev.referred_to) && (
-                    <div>
-                      <span style={{ color: '#64748b', fontSize: 11 }}>Previous Doctor Remarks / Referral:</span>
-                      <div style={{ fontWeight: 500 }}>
-                        {prev.referred_to ? `Referred to ${prev.referred_to}` : ''}
-                        {prev.reason_for_referral ? ` (${prev.reason_for_referral})` : ''}
-                        {(prev.reassessment_notes || prev.prophylaxis_orders?.notes || prev.actions_taken) ? ` · ${prev.reassessment_notes || prev.prophylaxis_orders?.notes || prev.actions_taken}` : ''}
-                      </div>
+
+                  {(isPrevReferred || cleanedRemark) && (
+                    <div style={{ gridColumn: '1 / -1', borderTop: '1px dashed #e2e8f0', paddingTop: 8, marginTop: 2 }}>
+                      {isPrevReferred && (
+                        <div
+                          style={{
+                            display: 'flex',
+                            alignItems: 'flex-start',
+                            justifyContent: 'space-between',
+                            gap: 12,
+                            flexWrap: 'wrap',
+                            backgroundColor: '#eff6ff',
+                            border: '1px solid #bfdbfe',
+                            borderRadius: 6,
+                            padding: '8px 12px',
+                            marginBottom: cleanedRemark ? 8 : 0,
+                          }}
+                        >
+                          <div style={{ flex: 1, minWidth: 200 }}>
+                            <div style={{ fontSize: 11, fontWeight: 700, color: '#1e40af', textTransform: 'uppercase', letterSpacing: '0.3px' }}>
+                              Referral / Transfer Details
+                            </div>
+                            <div style={{ fontWeight: 700, color: '#1e3a8a', marginTop: 2 }}>
+                              {referredFacility || 'External Hospital / ABTC'}
+                            </div>
+                            {referralReason && (
+                              <div style={{ fontSize: 12, color: '#1d4ed8', marginTop: 2, lineHeight: 1.45 }}>
+                                <strong>Reason:</strong> {referralReason}
+                              </div>
+                            )}
+                          </div>
+                          <button
+                            type="button"
+                            onClick={() => setSelectedPrevReferral(prev)}
+                            style={{
+                              padding: '6px 12px',
+                              borderRadius: 6,
+                              border: '1px solid #2563eb',
+                              backgroundColor: '#ffffff',
+                              color: '#1d4ed8',
+                              fontSize: 12,
+                              fontWeight: 600,
+                              cursor: 'pointer',
+                              whiteSpace: 'nowrap',
+                            }}
+                          >
+                            View / Print Referral Slip
+                          </button>
+                        </div>
+                      )}
+
+                      {cleanedRemark && (
+                        <div>
+                          <span style={{ color: '#64748b', fontSize: 11 }}>Previous Doctor Remarks:</span>
+                          <div style={{ fontWeight: 500, color: '#0f172a', marginTop: 2, lineHeight: 1.45 }}>
+                            {cleanedRemark}
+                          </div>
+                        </div>
+                      )}
                     </div>
                   )}
                 </div>
               </div>
-            ))}
+              );
+            })}
           </div>
         )}
 
@@ -673,17 +769,44 @@ export default function GeneralTreatmentForm(props: GeneralTreatmentFormProps) {
     </ConsultationErrors.Provider>
   );
 
+  const activeSlipSource = selectedPrevReferral;
   const transferModalComponent = (
     <DohTransferSlipModal
-      open={transferSlipOpen}
-      onClose={() => setTransferSlipOpen(false)}
+      open={transferSlipOpen || Boolean(activeSlipSource)}
+      onClose={() => {
+        setTransferSlipOpen(false);
+        setSelectedPrevReferral(null);
+      }}
       patient={entry?.patient}
-      incident={selectedIncident || entry?.incident || entry?.biteIncident}
-      treatmentRecords={previousConsultations}
-      transferredToFacility={formData.transferred_to_facility}
-      transferReason={formData.transfer_reason}
-      transferDate={formData.transfer_date}
-      diagnosis={formData.diagnosis}
+      incident={
+        activeSlipSource
+          ? {
+              ...(selectedIncident || entry?.incident || entry?.biteIncident || {}),
+              case_number:
+                activeSlipSource.registry_no ||
+                activeSlipSource.case_number ||
+                (selectedIncident || entry?.incident || entry?.biteIncident)?.case_number,
+              exposure_category:
+                activeSlipSource.exposure_category ||
+                (selectedIncident || entry?.incident || entry?.biteIncident)?.exposure_category,
+            }
+          : (selectedIncident || entry?.incident || entry?.biteIncident)
+      }
+      treatmentRecords={[]}
+      transferredToFacility={
+        activeSlipSource
+          ? (activeSlipSource.referred_to ||
+              String(activeSlipSource.medication_treatment || '').replace(/^transferred\/referred to\s*/i, '').trim())
+          : formData.transferred_to_facility
+      }
+      transferReason={activeSlipSource ? activeSlipSource.reason_for_referral : formData.transfer_reason}
+      transferDate={activeSlipSource ? activeSlipSource.consultation_date : formData.transfer_date}
+      diagnosis={activeSlipSource ? activeSlipSource.diagnosis : formData.diagnosis}
+      attendingProvider={
+        activeSlipSource
+          ? (activeSlipSource.provider_name || activeSlipSource.attending_provider)
+          : (formData.name_of_provider || formData.name_of_attending_provider)
+      }
     />
   );
 

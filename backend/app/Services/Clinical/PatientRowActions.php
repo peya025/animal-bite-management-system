@@ -60,19 +60,30 @@ class PatientRowActions
 
         $isOnline = in_array($patient->registration_source, ['mobile', 'online'], true);
 
-        if (!$hasActiveQueueToday && !$isTransferredOrNoTreatment) {
+        $appointments = $patient->relationLoaded('appointments')
+            ? $patient->appointments
+            : $patient->appointments()->get();
+
+        $biteIncidents = $patient->relationLoaded('biteIncidents')
+            ? $patient->biteIncidents
+            : $patient->biteIncidents()->get();
+
+        $latestIncident = $biteIncidents->first();
+        $hasNewConsultationBooking = $appointments->contains(function ($appt) use ($latestIncident) {
+            if ($appt->appointment_type !== 'consultation') {
+                return false;
+            }
+            if (!in_array($appt->status, ['pending', 'scheduled', 'confirmed', 'missed'], true)) {
+                return false;
+            }
+            return empty($appt->bite_id) || !$latestIncident || (int) $appt->bite_id !== (int) $latestIncident->bite_id;
+        });
+
+        if (!$hasActiveQueueToday && (!$isTransferredOrNoTreatment || $hasNewConsultationBooking)) {
             // Check pending bite intake due on or before today
             $biteIntakes = $patient->relationLoaded('biteIntakes')
                 ? $patient->biteIntakes
                 : $patient->biteIntakes()->latest()->get();
-
-            $appointments = $patient->relationLoaded('appointments')
-                ? $patient->appointments
-                : $patient->appointments()->get();
-
-            $biteIncidents = $patient->relationLoaded('biteIncidents')
-                ? $patient->biteIncidents
-                : $patient->biteIncidents()->get();
 
             $hasNonCancelledAppointments = $appointments->contains(function ($appt) {
                 return $appt->status !== 'cancelled';

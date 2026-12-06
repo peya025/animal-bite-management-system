@@ -807,19 +807,24 @@ class Patient extends Model
     }
 
     /**
-     * Helper: Get latest treatment record (any dose)
+     * Helper: Get latest administered treatment record (most recent dose across episodes)
      */
     public function latestTreatmentRecord()
     {
         return $this->hasOne(TreatmentRecord::class, 'patient_id', 'patient_id')
             ->whereNotNull('dose_number')
+            ->whereNull('voided_at')
             ->where(function ($q) {
                 $q->where('status', 'completed')
                   ->orWhereNotNull('treatment_date');
             })
-            ->orderBy('dose_number', 'desc')
-            ->orderBy('treatment_date', 'desc')
-            ->orderBy('treatment_id', 'desc');
+            ->where(function ($q) {
+                $q->whereNull('status')
+                  ->orWhereNotIn('status', ['scheduled', 'cancelled']);
+            })
+            ->orderByRaw('COALESCE(treatment_date, DATE(administered_at), DATE(created_at)) DESC')
+            ->orderByRaw('COALESCE(administered_at, created_at) DESC')
+            ->orderByDesc('treatment_id');
     }
 
     /**

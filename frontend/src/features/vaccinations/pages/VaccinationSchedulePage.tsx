@@ -86,6 +86,7 @@ interface PatientJourney {
   max_dose_done: number;
   bite_incident?: {
     bite_id: number;
+    status?: string;
     episode_number?: number;
     episode_type?: string;
     total_episodes?: number;
@@ -98,11 +99,13 @@ interface PatientJourney {
   doses: PepDose[];
   next_appointment?: {
     appointment_id: number;
-    dose_number: number;
+    appointment_type?: string;
+    status?: string;
+    dose_number: number | null;
     label: string;
     scheduled_date: string;
     scheduled_date_formatted: string;
-    time_slot: string;
+    time_slot?: string;
     is_today: boolean;
     is_missed: boolean;
     late_days: number;
@@ -1270,9 +1273,61 @@ export default function VaccinationSchedulePage() {
                         mx: 'auto',
                       }}
                     >
-                      {patient.doses
-                        .filter(dose => dose.dose_number !== 28) // hide Day 28
-                        .map((dose, idx, arr) => {
+                      {(() => {
+                        const visibleDoses = patient.doses.filter(dose => dose.dose_number !== 28); // hide Day 28
+                        if (visibleDoses.length === 0) {
+                          const isConsultNext = patient.next_appointment?.appointment_type === 'consultation';
+                          const isTransferred = patient.bite_incident?.status === 'transferred_out';
+                          const isNoVaccine = patient.bite_incident?.plan_type === 'no_vaccine';
+                          const badgeBg = isConsultNext
+                            ? (isDark ? 'rgba(16, 185, 129, 0.15)' : '#ecfdf5')
+                            : isTransferred
+                            ? (isDark ? 'rgba(59, 130, 246, 0.15)' : '#eff6ff')
+                            : (isDark ? 'rgba(148, 163, 184, 0.12)' : '#f1f5f9');
+                          const badgeBorder = isConsultNext ? '#a7f3d0' : isTransferred ? '#bfdbfe' : '#cbd5e1';
+                          const badgeColor = isConsultNext ? '#047857' : isTransferred ? '#1d4ed8' : '#475569';
+                          const title = isConsultNext
+                            ? 'Bite Consultation'
+                            : isTransferred
+                            ? 'Transferred / Referred'
+                            : isNoVaccine
+                            ? 'No Vaccine Required'
+                            : 'Awaiting Assessment';
+                          const subtitle = isConsultNext
+                            ? `${patient.next_appointment?.scheduled_date_formatted || 'Scheduled'}${patient.next_appointment?.status ? ` · ${patient.next_appointment.status.charAt(0).toUpperCase() + patient.next_appointment.status.slice(1)}` : ''}`
+                            : isTransferred
+                            ? 'Prior episode referred out'
+                            : isNoVaccine
+                            ? 'Category I · No PEP needed'
+                            : 'No scheduled doses yet';
+
+                          return (
+                            <Box
+                              sx={{
+                                px: 1.5,
+                                py: 0.75,
+                                borderRadius: '8px',
+                                bgcolor: badgeBg,
+                                border: `1px solid ${badgeBorder}`,
+                                display: 'flex',
+                                alignItems: 'center',
+                                gap: 0.75,
+                                whiteSpace: 'nowrap',
+                              }}
+                            >
+                              <Box>
+                                <Typography variant="caption" sx={{ fontWeight: 700, color: badgeColor, fontSize: '11px', display: 'block', lineHeight: 1.2 }}>
+                                  {title}
+                                </Typography>
+                                <Typography variant="caption" sx={{ display: 'block', fontSize: '10px', color: badgeColor, fontWeight: 600, opacity: 0.85 }}>
+                                  {subtitle}
+                                </Typography>
+                              </Box>
+                            </Box>
+                          );
+                        }
+
+                        return visibleDoses.map((dose, idx, arr) => {
                         const style = getDoseBadgeStyle(dose.status);
                         const IconComponent = style.icon;
                         const isFirstBooster = dose.is_booster && (idx === 0 || !arr[idx - 1]?.is_booster);
@@ -1361,7 +1416,8 @@ export default function VaccinationSchedulePage() {
                             </Tooltip>
                           </Box>
                         );
-                      })}
+                      });
+                      })()}
                     </Box>
 
                     {/* Right Column: Actions & Recall Trigger */}

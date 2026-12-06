@@ -1021,5 +1021,203 @@ class TriageDoctorAndReExposureTest extends TestCase
             'outcome' => null,
         ]);
     }
+
+    public function test_latest_treatment_record_returns_current_episode_day_0_instead_of_prior_episode_day_7(): void
+    {
+        $clinic = $this->createClinic();
+        $staff = $this->createStaff($clinic, 'registration');
+
+        $patient = Patient::create([
+            'clinic_id' => $clinic->id,
+            'patient_number' => 'P-2026-REEXP-TEST',
+            'first_name' => 'Maria',
+            'last_name' => 'ReExposure',
+            'birthdate' => '2001-01-01',
+            'gender' => 'Female',
+        ]);
+
+        // Episode 1: Completed full series (Day 0, Day 3, Day 7) in the past
+        $episode1 = BiteIncident::create([
+            'clinic_id' => $clinic->id,
+            'patient_id' => $patient->patient_id,
+            'episode_number' => 1,
+            'episode_type' => 'primary',
+            'bite_date' => '2026-06-01',
+            'status' => 'completed',
+            'created_by' => $staff->id,
+        ]);
+
+        TreatmentRecord::create([
+            'clinic_id' => $clinic->id,
+            'patient_id' => $patient->patient_id,
+            'bite_id' => $episode1->bite_id,
+            'dose_number' => 0,
+            'status' => 'completed',
+            'treatment_date' => '2026-06-01',
+            'administered_at' => '2026-06-01 09:00:00',
+        ]);
+        TreatmentRecord::create([
+            'clinic_id' => $clinic->id,
+            'patient_id' => $patient->patient_id,
+            'bite_id' => $episode1->bite_id,
+            'dose_number' => 3,
+            'status' => 'completed',
+            'treatment_date' => '2026-06-04',
+            'administered_at' => '2026-06-04 09:00:00',
+        ]);
+        TreatmentRecord::create([
+            'clinic_id' => $clinic->id,
+            'patient_id' => $patient->patient_id,
+            'bite_id' => $episode1->bite_id,
+            'dose_number' => 7,
+            'status' => 'completed',
+            'treatment_date' => '2026-06-08',
+            'administered_at' => '2026-06-08 09:00:00',
+        ]);
+
+        // Episode 2: New re-exposure with only Day 0 completed so far
+        $episode2 = BiteIncident::create([
+            'clinic_id' => $clinic->id,
+            'patient_id' => $patient->patient_id,
+            'episode_number' => 2,
+            'episode_type' => 're_exposure',
+            'bite_date' => '2026-12-05',
+            'status' => 'active',
+            'created_by' => $staff->id,
+        ]);
+
+        $ep2Day0 = TreatmentRecord::create([
+            'clinic_id' => $clinic->id,
+            'patient_id' => $patient->patient_id,
+            'bite_id' => $episode2->bite_id,
+            'dose_number' => 0,
+            'status' => 'completed',
+            'treatment_date' => '2026-12-05',
+            'administered_at' => '2026-12-06 14:00:00',
+        ]);
+
+        // Scheduled future Day 3 and a voided Day 3 must NOT override Day 0
+        TreatmentRecord::create([
+            'clinic_id' => $clinic->id,
+            'patient_id' => $patient->patient_id,
+            'bite_id' => $episode2->bite_id,
+            'dose_number' => 3,
+            'status' => 'scheduled',
+            'scheduled_date' => '2026-12-09',
+        ]);
+        TreatmentRecord::create([
+            'clinic_id' => $clinic->id,
+            'patient_id' => $patient->patient_id,
+            'bite_id' => $episode2->bite_id,
+            'dose_number' => 3,
+            'status' => 'completed',
+            'treatment_date' => '2026-12-06',
+            'administered_at' => '2026-12-06 15:00:00',
+            'voided_at' => '2026-12-06 15:05:00',
+        ]);
+
+        // Verify both eager-loaded (used by /api/patients) and lazy-loaded relations
+        $loaded = Patient::with('latestTreatmentRecord')->findOrFail($patient->patient_id);
+        $this->assertNotNull($loaded->latestTreatmentRecord);
+        $this->assertSame($ep2Day0->treatment_id, $loaded->latestTreatmentRecord->treatment_id);
+        $this->assertSame(0, (int) $loaded->latestTreatmentRecord->dose_number);
+        $this->assertSame($episode2->bite_id, $loaded->latestTreatmentRecord->bite_id);
+
+        // Once Episode 2 Day 3 is completed, latestTreatmentRecord advances to Day 3
+        $ep2Day3 = TreatmentRecord::create([
+            'clinic_id' => $clinic->id,
+            'patient_id' => $patient->patient_id,
+            'bite_id' => $episode2->bite_id,
+            'dose_number' => 3,
+            'status' => 'completed',
+            'treatment_date' => '2026-12-09',
+            'administered_at' => '2026-12-09 10:00:00',
+        ]);
+
+        $reloaded = Patient::with('latestTreatmentRecord')->findOrFail($patient->patient_id);
+        $this->assertSame($ep2Day3->treatment_id, $reloaded->latestTreatmentRecord->treatment_id);
+        $this->assertSame(3, (int) $reloaded->latestTreatmentRecord->dose_number);
+    }
+
+    public function test_transferred_patient_with_new_mobile_consultation_can_check_in_and_shows_schedule_in_matrix(): void
+    {
+        $clinic = $this->createClinic();
+        $staff = $this->createStaff($clinic, 'registration');
+
+        $patient = Patient::create([
+            'clinic_id' => $clinic->id,
+            'patient_number' => 'P-2026-TRANS-REBOOK',
+            'first_name' => 'Cyrill',
+            'last_name' => 'Orong',
+            'birthdate' => '2003-01-01',
+            'gender' => 'Male',
+            'registration_source' => 'mobile',
+        ]);
+
+        // Episode 1: Transferred/Referred out with no vaccine administered
+        $episode1 = BiteIncident::create([
+            'clinic_id' => $clinic->id,
+            'patient_id' => $patient->patient_id,
+            'episode_number' => 1,
+            'episode_type' => 'primary',
+            'bite_date' => Carbon::today()->toDateString(),
+            'severity' => 'severe',
+            'status' => 'transferred_out',
+            'transferred_to_facility' => 'NMMC',
+            'created_by' => $staff->id,
+        ]);
+
+        TreatmentRecord::create([
+            'clinic_id' => $clinic->id,
+            'patient_id' => $patient->patient_id,
+            'bite_id' => $episode1->bite_id,
+            'dose_number' => null,
+            'status' => 'completed',
+            'nature_of_visit' => 'new_consultation',
+            'diagnosis' => 'Category III Exposure',
+            'referred_to' => 'NMMC',
+            'outcome' => 'Transferred/Referred',
+            'consultation_date' => Carbon::today()->toDateString(),
+        ]);
+
+        // New mobile bite consultation booked & confirmed for today (due for check-in)
+        $newAppt = Appointment::create([
+            'clinic_id' => $clinic->id,
+            'patient_id' => $patient->patient_id,
+            'bite_id' => null,
+            'appointment_type' => 'consultation',
+            'dose_number' => null,
+            'scheduled_date' => Carbon::today()->toDateString(),
+            'appointment_date' => Carbon::today()->toDateString(),
+            'status' => 'confirmed',
+        ]);
+
+        // 1. PatientRowActions must NOT block Check-In due to Episode 1's transferred_out status
+        $loaded = Patient::with(['appointments', 'biteIncidents', 'biteIntakes', 'treatmentRecords', 'queues', 'accounts', 'invitations'])
+            ->findOrFail($patient->patient_id);
+        $actions = \App\Services\Clinical\PatientRowActions::resolve($loaded);
+        $this->assertSame('checkin', $actions['primary']);
+
+        // 2. VaccinationJourneyService matrix must surface the upcoming consultation schedule and awaiting_triage status
+        $matrixResult = app(\App\Services\VaccinationJourneyService::class)->buildMatrix(
+            $clinic->id,
+            null,
+            $patient->patient_id,
+            $newAppt->appointment_id,
+            'all',
+            'all',
+            1,
+            15
+        );
+
+        $row = collect($matrixResult['patients'])->firstWhere('patient_id', $patient->patient_id);
+        $this->assertNotNull($row);
+        $this->assertSame('awaiting_triage', $row['compliance_status']);
+        $this->assertSame('transferred_out', $row['bite_incident']['status']);
+        $this->assertNotNull($row['next_appointment']);
+        $this->assertSame('consultation', $row['next_appointment']['appointment_type']);
+        $this->assertSame('Bite Consultation', $row['next_appointment']['label']);
+        $this->assertSame('confirmed', $row['next_appointment']['status']);
+    }
 }
 

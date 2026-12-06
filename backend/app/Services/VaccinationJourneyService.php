@@ -116,9 +116,24 @@ class VaccinationJourneyService
                 $activeIncident->severity === 'minor' ||
                 $planType === 'no_vaccine'
             );
+            $isTransferredOut = $activeIncident && (
+                $activeIncident->status === 'transferred_out' ||
+                !empty($activeIncident->transferred_to_facility)
+            );
             $isBoosterPlan = in_array($planType, ['single_booster', 'two_dose_booster'], true);
 
-            if ($isActiveCat1) {
+            // Detect a new un-checked-in bite consultation booking (e.g. mobile booking for a next episode)
+            $upcomingConsultationAppt = $appointments->first(function ($a) use ($activeIncident) {
+                if ($a->appointment_type !== 'consultation') {
+                    return false;
+                }
+                if (!in_array($a->status, ['pending', 'scheduled', 'confirmed', 'missed'], true)) {
+                    return false;
+                }
+                return empty($a->bite_id) || !$activeIncident || (int) $a->bite_id !== (int) $activeIncident->bite_id;
+            });
+
+            if ($isActiveCat1 || $isTransferredOut) {
                 $orderedDays = [];
             } elseif ($activePlan && !empty($activePlan->ordered_dose_days)) {
                 $orderedDays = array_values(array_unique(array_map('intval', $activePlan->ordered_dose_days)));
@@ -262,9 +277,31 @@ class VaccinationJourneyService
                 }
             }
 
+            if (!$nextAppt && $upcomingConsultationAppt) {
+                $rawConsultDate = $upcomingConsultationAppt->scheduled_date ?? $upcomingConsultationAppt->appointment_date;
+                $consultDate = $rawConsultDate ? Carbon::parse($rawConsultDate) : null;
+                $isConsultPast = $consultDate && $consultDate->lt($today);
+                $isConsultToday = $consultDate && $consultDate->isSameDay($today);
+                $nextAppt = [
+                    'appointment_id'           => $upcomingConsultationAppt->appointment_id,
+                    'appointment_type'         => 'consultation',
+                    'status'                   => $upcomingConsultationAppt->status,
+                    'dose_number'              => null,
+                    'label'                    => 'Bite Consultation',
+                    'scheduled_date'           => $consultDate ? $consultDate->format('Y-m-d') : null,
+                    'scheduled_date_formatted' => $consultDate ? $consultDate->format('M j, Y') : 'TBD',
+                    'is_missed'                => $isConsultPast,
+                    'is_today'                 => $isConsultToday,
+                    'late_days'                => $isConsultPast ? (int) $consultDate->diffInDays($today) : 0,
+                    'reminder_sent_count'      => $upcomingConsultationAppt->reminder_sent_count ?? 0,
+                    'last_reminded_at'         => $upcomingConsultationAppt->last_reminded_at,
+                ];
+            }
+
             // Overall patient compliance status based on the active episode
             $isAwaitingTriage = (!$hasForm2 && !$hasAnyDose)
-                || ($activeIncident && $activeIncident->status === 'awaiting_assessment');
+                || ($activeIncident && $activeIncident->status === 'awaiting_assessment')
+                || (bool) $upcomingConsultationAppt;
             $isCompletedCat1 = $isActiveCat1 && $activeIncident && $activeIncident->status === 'completed';
             $isEpisodeCompleted = !$isAwaitingTriage && (
                 (!empty($orderedDays) && $completedOrderedCount >= count($orderedDays))
@@ -324,6 +361,7 @@ class VaccinationJourneyService
                 'max_dose_done'  => $maxDoseDone,
                 'bite_incident'  => $activeBite ? [
                     'bite_id'        => $activeBite->bite_id,
+                    'status'         => $activeBite->status,
                     'episode_number' => $activeEpisodeNumber,
                     'episode_type'   => $activeBite->episode_type ?? 'primary',
                     'total_episodes' => $totalEpisodes,

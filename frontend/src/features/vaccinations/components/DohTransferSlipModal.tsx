@@ -230,15 +230,24 @@ export function DohTransferSlipModal({
   <meta charset="utf-8" />
   <title>DOH Referral &amp; Transfer Slip — ${escapedTitleName}</title>
   <style>
-    @page { size: A4 portrait; margin: 12mm; }
+    @page { size: A4 portrait; margin: 14mm; }
     * { box-sizing: border-box; -webkit-print-color-adjust: exact !important; print-color-adjust: exact !important; }
     html, body {
       margin: 0;
       padding: 0;
       background: #ffffff;
-      color: #0f172a;
+      color: #000000;
       font-family: system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
     }
+    .doh-transfer-slip-sheet {
+      border: none !important;
+      box-shadow: none !important;
+      border-radius: 0 !important;
+      padding: 0 !important;
+      color: #000000 !important;
+      background: #ffffff !important;
+    }
+    .no-print { display: none !important; }
   </style>
 </head>
 <body>${slipHtml}</body>
@@ -280,7 +289,7 @@ export function DohTransferSlipModal({
         element: slipRef.current,
         filename: `DOH_Referral_Slip_${safeSlug}.pdf`,
         format: 'a4',
-        marginMm: 10,
+        marginMm: 14,
       });
     } catch (err) {
       console.error('Referral slip PDF download failed:', err);
@@ -295,482 +304,519 @@ export function DohTransferSlipModal({
       onClose={onClose}
       maxWidth="md"
       fullWidth
-      slotProps={{ paper: { sx: { borderRadius: 3, overflow: 'hidden' } } }}
+      slotProps={{
+        paper: {
+          sx: {
+            borderRadius: 3,
+            overflow: 'hidden',
+            '@media print': {
+              boxShadow: 'none',
+              border: 'none',
+              borderRadius: 0,
+              margin: 0,
+              maxWidth: '100%',
+            },
+          },
+        },
+      }}
     >
       {/* Modal Header (Screen Only) */}
       <DialogTitle
+        className="no-print"
         sx={{
           display: 'flex',
           alignItems: 'center',
           justifyContent: 'space-between',
-          bgcolor: 'var(--card-bg-solid, #f8fafc)',
-          borderBottom: '1px solid var(--border, #e2e8f0)',
+          bgcolor: '#f8fafc',
+          borderBottom: '1px solid #e5e7eb',
           py: 1.5,
           px: 3,
+          '@media print': { display: 'none' },
         }}
       >
         <Box sx={{ display: 'flex', alignItems: 'center', gap: 1.5 }}>
-          <HugeiconsIcon icon={Share01Icon} size={20} color="#059669" />
-          <Typography sx={{ fontWeight: 700, fontSize: 16, color: 'var(--text-h, #0f172a)' }}>
+          <HugeiconsIcon icon={Share01Icon} size={20} color="#111827" />
+          <Typography sx={{ fontWeight: 700, fontSize: 16, color: '#111827' }}>
             DOH Rabies PEP Referral &amp; Transfer Slip
           </Typography>
         </Box>
-        <IconButton onClick={onClose} size="small" sx={{ color: 'var(--text-secondary, #64748b)' }}>
+        <IconButton onClick={onClose} size="small" sx={{ color: '#555555' }}>
           <HugeiconsIcon icon={Cancel01Icon} size={18} />
         </IconButton>
       </DialogTitle>
 
       {/* Scrollable Preview Area */}
-      <DialogContent sx={{ p: { xs: 2, sm: 3.5 }, bgcolor: '#f1f5f9' }}>
-        {/* Printable A4 Slip — uses pure inline styles so isolated iframe print & PDF match 1:1 */}
-        <div
-          ref={slipRef}
-          style={{
-            backgroundColor: '#ffffff',
-            border: '2px solid #0f172a',
-            padding: '24px',
+      <DialogContent
+        sx={{
+          p: { xs: 2, sm: 3.5 },
+          bgcolor: '#f3f4f6',
+          '@media print': { p: 0, bgcolor: '#ffffff' },
+        }}
+      >
+        <Box
+          sx={{
+            bgcolor: '#ffffff',
+            border: '1px solid #d1d5db',
             borderRadius: '4px',
-            color: '#0f172a',
-            fontFamily: "system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif",
-            maxWidth: '100%',
-            margin: '0 auto',
+            boxShadow: '0 1px 3px rgba(0, 0, 0, 0.06)',
+            '@media print': {
+              border: 'none',
+              boxShadow: 'none',
+              borderRadius: 0,
+            },
           }}
         >
-          {/* Official Clinic Header */}
+          {/* Printable A4 Slip — monochrome black/white/gray, pure inline styles so print & PDF match 1:1 */}
           <div
-            className="abtc-print-section"
+            ref={slipRef}
+            className="doh-transfer-slip-sheet"
             style={{
-              display: 'flex',
-              alignItems: 'center',
-              justifyContent: 'space-between',
-              gap: '16px',
-              marginBottom: '12px',
+              backgroundColor: '#ffffff',
+              padding: '24px',
+              color: '#000000',
+              fontFamily: "system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif",
+              maxWidth: '100%',
+              margin: '0 auto',
             }}
           >
-            {leftLogo ? (
-              <img
-                key={leftLogo}
-                src={leftLogo}
-                alt="Clinic Seal"
-                style={{ width: 60, height: 60, objectFit: 'contain', flexShrink: 0 }}
-                onError={(e) => {
-                  e.currentTarget.style.visibility = 'hidden';
-                }}
-              />
-            ) : (
-              <div style={{ width: 60, height: 60, flexShrink: 0 }} />
-            )}
-
-            <div style={{ textAlign: 'center', flex: 1, padding: '0 8px' }}>
-              <div
-                style={{
-                  fontSize: '10.5px',
-                  fontWeight: 700,
-                  letterSpacing: '0.8px',
-                  textTransform: 'uppercase',
-                  color: '#475569',
-                }}
-              >
-                Republic of the Philippines &bull; Department of Health
-              </div>
-              <div
-                style={{
-                  fontSize: '14px',
-                  fontWeight: 800,
-                  textTransform: 'uppercase',
-                  color: '#059669',
-                  marginTop: '3px',
-                }}
-              >
-                {clinicName}
-              </div>
-              {(clinicLocation || contactPhone) && (
-                <div style={{ fontSize: '11px', color: '#64748b', marginTop: '2px' }}>
-                  {[clinicLocation, contactPhone ? `Contact: ${contactPhone}` : ''].filter(Boolean).join(' • ')}
-                </div>
+            {/* Official Clinic Header */}
+            <div
+              className="abtc-print-section"
+              style={{
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'space-between',
+                gap: '16px',
+                marginBottom: '12px',
+              }}
+            >
+              {leftLogo ? (
+                <img
+                  key={leftLogo}
+                  src={leftLogo}
+                  alt="Clinic Seal"
+                  style={{ width: 60, height: 60, objectFit: 'contain', flexShrink: 0, filter: 'grayscale(100%)' }}
+                  onError={(e) => {
+                    e.currentTarget.style.visibility = 'hidden';
+                  }}
+                />
+              ) : (
+                <div style={{ width: 60, height: 60, flexShrink: 0 }} />
               )}
-            </div>
 
-            {rightLogo ? (
-              <img
-                key={rightLogo}
-                src={rightLogo}
-                alt="DOH Seal"
-                style={{ width: 60, height: 60, objectFit: 'contain', flexShrink: 0 }}
-                onError={(e) => {
-                  e.currentTarget.style.visibility = 'hidden';
-                }}
-              />
-            ) : (
-              <div style={{ width: 60, height: 60, flexShrink: 0 }} />
-            )}
-          </div>
-
-          <div style={{ height: '2px', backgroundColor: '#059669', margin: '10px 0 14px' }} />
-
-          <div style={{ textAlign: 'center', marginBottom: '16px' }}>
-            <div
-              style={{
-                fontSize: '15px',
-                fontWeight: 900,
-                textTransform: 'uppercase',
-                letterSpacing: '0.5px',
-                color: '#0f172a',
-              }}
-            >
-              Patient Clinical Transfer &amp; Referral Slip
-            </div>
-            <div style={{ fontSize: '11px', color: '#64748b', fontStyle: 'italic', marginTop: '2px' }}>
-              (Post-Exposure Prophylaxis Regimen Continuity)
-            </div>
-          </div>
-
-          {/* Transfer Context Banner */}
-          <div
-            className="abtc-print-section"
-            style={{
-              display: 'flex',
-              justifyContent: 'space-between',
-              alignItems: 'flex-start',
-              gap: '16px',
-              padding: '12px 14px',
-              marginBottom: '18px',
-              backgroundColor: '#ecfdf5',
-              border: '1px solid #a7f3d0',
-              borderRadius: '6px',
-            }}
-          >
-            <div style={{ flex: 1, minWidth: 0 }}>
-              <div
-                style={{
-                  fontSize: '10.5px',
-                  fontWeight: 700,
-                  color: '#065f46',
-                  textTransform: 'uppercase',
-                  letterSpacing: '0.3px',
-                }}
-              >
-                Referred / Transferred To Facility
-              </div>
-              <div
-                style={{
-                  fontSize: '13.5px',
-                  fontWeight: 800,
-                  color: '#047857',
-                  marginTop: '3px',
-                  wordBreak: 'break-word',
-                }}
-              >
-                {effectiveFacility || 'Not specified'}
-              </div>
-            </div>
-            <div style={{ textAlign: 'right', maxWidth: '52%' }}>
-              <div style={{ fontSize: '11px', fontWeight: 600, color: '#065f46' }}>
-                Transfer Date: <strong>{transferDt}</strong>
-              </div>
-              <div
-                style={{
-                  fontSize: '11px',
-                  color: '#047857',
-                  marginTop: '3px',
-                  lineHeight: 1.4,
-                  wordBreak: 'break-word',
-                }}
-              >
-                <strong>Reason:</strong> {effectiveReason || 'Continuity of PEP Care'}
-              </div>
-            </div>
-          </div>
-
-          {/* Section I: Patient Demographics & Exposure Summary */}
-          <div
-            className="abtc-print-section"
-            style={{
-              marginBottom: '18px',
-              border: '1px solid #cbd5e1',
-              borderRadius: '4px',
-              overflow: 'hidden',
-            }}
-          >
-            <div
-              style={{
-                backgroundColor: '#f1f5f9',
-                padding: '6px 12px',
-                borderBottom: '1px solid #cbd5e1',
-                fontSize: '11px',
-                fontWeight: 800,
-                textTransform: 'uppercase',
-                color: '#334155',
-              }}
-            >
-              I. Patient Demographics &amp; Exposure Summary
-            </div>
-            <div
-              style={{
-                padding: '12px',
-                display: 'grid',
-                gridTemplateColumns: 'repeat(3, minmax(0, 1fr))',
-                gap: '12px',
-                fontSize: '12px',
-              }}
-            >
-              <div>
-                <div style={{ color: '#64748b', fontSize: '10.5px', marginBottom: '2px' }}>Patient Name</div>
-                <div style={{ fontWeight: 700, color: '#0f172a', wordBreak: 'break-word' }}>{patientName}</div>
-              </div>
-              <div>
-                <div style={{ color: '#64748b', fontSize: '10.5px', marginBottom: '2px' }}>Age / Gender</div>
-                <div style={{ fontWeight: 700, color: '#0f172a' }}>
-                  {ageDisplay} &bull; {genderDisplay}
-                </div>
-              </div>
-              <div>
-                <div style={{ color: '#64748b', fontSize: '10.5px', marginBottom: '2px' }}>Date of Birth</div>
-                <div style={{ fontWeight: 600, color: '#0f172a' }}>{dob}</div>
-              </div>
-              <div>
-                <div style={{ color: '#64748b', fontSize: '10.5px', marginBottom: '2px' }}>Address</div>
-                <div style={{ fontWeight: 500, color: '#0f172a', wordBreak: 'break-word' }}>{patientAddress}</div>
-              </div>
-              <div>
-                <div style={{ color: '#64748b', fontSize: '10.5px', marginBottom: '2px' }}>Master Case Number</div>
-                <div style={{ fontWeight: 700, color: '#059669', wordBreak: 'break-word' }}>{masterCaseNo}</div>
-              </div>
-              <div>
-                <div style={{ color: '#64748b', fontSize: '10.5px', marginBottom: '2px' }}>Exposure Category</div>
-                <div style={{ fontWeight: 800, color: '#dc2626' }}>{formatExposureCategory(safeIncident)}</div>
-              </div>
-
-              {effectiveDiagnosis && (
+              <div style={{ textAlign: 'center', flex: 1, padding: '0 8px' }}>
                 <div
                   style={{
-                    gridColumn: '1 / -1',
-                    borderTop: '1px dashed #cbd5e1',
-                    paddingTop: '8px',
-                    marginTop: '2px',
+                    fontSize: '10.5px',
+                    fontWeight: 700,
+                    letterSpacing: '0.8px',
+                    textTransform: 'uppercase',
+                    color: '#333333',
                   }}
                 >
-                  <div
-                    style={{
-                      color: '#64748b',
-                      fontSize: '10.5px',
-                      fontWeight: 700,
-                      textTransform: 'uppercase',
-                      marginBottom: '2px',
-                    }}
-                  >
-                    Doctor&apos;s Diagnosis / Clinical Assessment
-                  </div>
-                  <div
-                    style={{
-                      fontWeight: 600,
-                      color: '#0f172a',
-                      whiteSpace: 'pre-wrap',
-                      fontSize: '12px',
-                      lineHeight: 1.45,
-                    }}
-                  >
-                    {effectiveDiagnosis}
-                  </div>
+                  Republic of the Philippines &bull; Department of Health
                 </div>
+                <div
+                  style={{
+                    fontSize: '14px',
+                    fontWeight: 800,
+                    textTransform: 'uppercase',
+                    color: '#000000',
+                    marginTop: '3px',
+                  }}
+                >
+                  {clinicName}
+                </div>
+                {(clinicLocation || contactPhone) && (
+                  <div style={{ fontSize: '11px', color: '#444444', marginTop: '2px' }}>
+                    {[clinicLocation, contactPhone ? `Contact: ${contactPhone}` : ''].filter(Boolean).join(' • ')}
+                  </div>
+                )}
+              </div>
+
+              {rightLogo ? (
+                <img
+                  key={rightLogo}
+                  src={rightLogo}
+                  alt="DOH Seal"
+                  style={{ width: 60, height: 60, objectFit: 'contain', flexShrink: 0, filter: 'grayscale(100%)' }}
+                  onError={(e) => {
+                    e.currentTarget.style.visibility = 'hidden';
+                  }}
+                />
+              ) : (
+                <div style={{ width: 60, height: 60, flexShrink: 0 }} />
               )}
             </div>
-          </div>
 
-          {/* Section II: Administered Doses Table */}
-          <div
-            className="abtc-print-section"
-            style={{
-              marginBottom: '18px',
-              border: '1px solid #cbd5e1',
-              borderRadius: '4px',
-              overflow: 'hidden',
-            }}
-          >
-            <div
-              style={{
-                backgroundColor: '#f1f5f9',
-                padding: '6px 12px',
-                borderBottom: '1px solid #cbd5e1',
-                fontSize: '11px',
-                fontWeight: 800,
-                textTransform: 'uppercase',
-                color: '#334155',
-              }}
-            >
-              II. Rabies Vaccination Administered (Historical Record)
-            </div>
-            <table
-              style={{
-                width: '100%',
-                borderCollapse: 'collapse',
-                tableLayout: 'fixed',
-                fontSize: '11px',
-              }}
-            >
-              <thead>
-                <tr style={{ backgroundColor: '#f8fafc', borderBottom: '1px solid #cbd5e1' }}>
-                  <th style={{ width: '13%', padding: '7px 8px', textAlign: 'left', fontWeight: 700, color: '#334155' }}>
-                    Dose
-                  </th>
-                  <th style={{ width: '15%', padding: '7px 8px', textAlign: 'left', fontWeight: 700, color: '#334155' }}>
-                    Date Given
-                  </th>
-                  <th style={{ width: '21%', padding: '7px 8px', textAlign: 'left', fontWeight: 700, color: '#334155' }}>
-                    Vaccine Brand
-                  </th>
-                  <th style={{ width: '11%', padding: '7px 8px', textAlign: 'left', fontWeight: 700, color: '#334155' }}>
-                    Route
-                  </th>
-                  <th style={{ width: '16%', padding: '7px 8px', textAlign: 'left', fontWeight: 700, color: '#334155' }}>
-                    Batch / Lot #
-                  </th>
-                  <th style={{ width: '24%', padding: '7px 8px', textAlign: 'left', fontWeight: 700, color: '#334155' }}>
-                    Administered By / Facility
-                  </th>
-                </tr>
-              </thead>
-              <tbody>
-                {administeredDoses.length > 0 ? (
-                  administeredDoses.map((d, i) => {
-                    const rawDate = d.date_given || d.administered_at || d.treatment_date;
-                    const formattedDate = rawDate
-                      ? new Date(rawDate).toLocaleDateString('en-US', {
-                          year: 'numeric',
-                          month: 'short',
-                          day: 'numeric',
-                        })
-                      : '—';
-                    return (
-                      <tr key={i} style={{ borderBottom: '1px solid #f1f5f9' }}>
-                        <td style={{ padding: '7px 8px', fontWeight: 700, color: '#059669', wordBreak: 'break-word' }}>
-                          {formatDosePeriod(d)}
-                        </td>
-                        <td style={{ padding: '7px 8px', fontWeight: 600, wordBreak: 'break-word' }}>
-                          {formattedDate}
-                        </td>
-                        <td style={{ padding: '7px 8px', fontWeight: 600, wordBreak: 'break-word' }}>
-                          {d.vaccine_brand || d.vaccine_name || d.vaccine_generic || '—'}
-                        </td>
-                        <td style={{ padding: '7px 8px', wordBreak: 'break-word' }}>{d.route || '—'}</td>
-                        <td style={{ padding: '7px 8px', color: '#475569', wordBreak: 'break-word' }}>
-                          {d.batch_no || d.lot_number || '—'}
-                        </td>
-                        <td style={{ padding: '7px 8px', color: '#334155', wordBreak: 'break-word' }}>
-                          {d.is_external
-                            ? `Transferred-in (${d.external_facility_name || 'External Facility'})`
-                            : d.administered_by_name || d.facility_name || clinicName}
-                        </td>
-                      </tr>
-                    );
-                  })
-                ) : (
-                  <tr>
-                    <td
-                      colSpan={6}
-                      style={{ padding: '14px 10px', textAlign: 'center', color: '#64748b', fontStyle: 'italic' }}
-                    >
-                      No doses recorded yet (patient transferred prior to administration).
-                    </td>
-                  </tr>
-                )}
-              </tbody>
-            </table>
-          </div>
+            <div style={{ height: '1.5px', backgroundColor: '#000000', margin: '10px 0 14px' }} />
 
-          {/* Instructions for Receiving Facility */}
-          <div
-            className="abtc-print-section"
-            style={{
-              padding: '12px 14px',
-              backgroundColor: '#f8fafc',
-              border: '1px solid #e2e8f0',
-              borderRadius: '6px',
-              marginBottom: '22px',
-            }}
-          >
-            <div
-              style={{
-                fontSize: '10.5px',
-                fontWeight: 800,
-                color: '#334155',
-                textTransform: 'uppercase',
-                marginBottom: '4px',
-              }}
-            >
-              Instructions to Receiving Health Facility
-            </div>
-            <div style={{ fontSize: '11.5px', color: '#475569', lineHeight: 1.55 }}>
-              1. Please inspect the patient&apos;s bite wound and verify adherence to the prescribed rabies PEP timeline above.
-              <br />
-              2. Complete the remaining scheduled follow-up doses (e.g., Day 3, Day 7, Day 28) and RIG administration as clinically indicated using WHO/DOH pre-qualified biologics.
-              <br />
-              3. For queries or electronic record verification, contact {clinicName}
-              {contactPhone ? ` at ${contactPhone}` : ''}.
-            </div>
-          </div>
-
-          {/* Signature Block */}
-          <div
-            className="abtc-print-section"
-            style={{
-              display: 'flex',
-              justifyContent: 'space-between',
-              alignItems: 'flex-end',
-              gap: '24px',
-              paddingTop: '20px',
-              borderTop: '1px dashed #cbd5e1',
-            }}
-          >
-            <div style={{ textAlign: 'center', width: '44%' }}>
+            <div style={{ textAlign: 'center', marginBottom: '16px' }}>
               <div
                 style={{
-                  borderBottom: '1px solid #0f172a',
-                  paddingBottom: '4px',
-                  marginBottom: '5px',
-                  minHeight: '24px',
-                  fontSize: '12px',
-                  fontWeight: 700,
-                  color: '#0f172a',
+                  fontSize: '15px',
+                  fontWeight: 900,
+                  textTransform: 'uppercase',
+                  letterSpacing: '0.5px',
+                  color: '#000000',
                 }}
               >
-                {attendingProvider || ''}
+                Patient Clinical Transfer &amp; Referral Slip
               </div>
-              <div style={{ fontSize: '11px', fontWeight: 700, color: '#0f172a' }}>
-                Referring Physician / Attending Health Worker
+              <div style={{ fontSize: '11px', color: '#444444', fontStyle: 'italic', marginTop: '2px' }}>
+                (Post-Exposure Prophylaxis Regimen Continuity)
               </div>
-              <div style={{ fontSize: '10px', color: '#64748b' }}>License / Signature Over Printed Name</div>
             </div>
 
-            <div style={{ textAlign: 'center', width: '44%' }}>
+            {/* Transfer Context Banner */}
+            <div
+              className="abtc-print-section"
+              style={{
+                display: 'flex',
+                justifyContent: 'space-between',
+                alignItems: 'flex-start',
+                gap: '16px',
+                padding: '12px 14px',
+                marginBottom: '18px',
+                backgroundColor: '#f2f2f2',
+                border: '1px solid #cccccc',
+                borderRadius: '4px',
+              }}
+            >
+              <div style={{ flex: 1, minWidth: 0 }}>
+                <div
+                  style={{
+                    fontSize: '10.5px',
+                    fontWeight: 700,
+                    color: '#333333',
+                    textTransform: 'uppercase',
+                    letterSpacing: '0.3px',
+                  }}
+                >
+                  Referred / Transferred To Facility
+                </div>
+                <div
+                  style={{
+                    fontSize: '13.5px',
+                    fontWeight: 800,
+                    color: '#000000',
+                    marginTop: '3px',
+                    wordBreak: 'break-word',
+                  }}
+                >
+                  {effectiveFacility || 'Not specified'}
+                </div>
+              </div>
+              <div style={{ textAlign: 'right', maxWidth: '52%' }}>
+                <div style={{ fontSize: '11px', fontWeight: 600, color: '#222222' }}>
+                  Transfer Date: <strong style={{ color: '#000000' }}>{transferDt}</strong>
+                </div>
+                <div
+                  style={{
+                    fontSize: '11px',
+                    color: '#222222',
+                    marginTop: '3px',
+                    lineHeight: 1.4,
+                    wordBreak: 'break-word',
+                  }}
+                >
+                  <strong style={{ color: '#000000' }}>Reason:</strong> {effectiveReason || 'Continuity of PEP Care'}
+                </div>
+              </div>
+            </div>
+
+            {/* Section I: Patient Demographics & Exposure Summary */}
+            <div
+              className="abtc-print-section"
+              style={{
+                marginBottom: '18px',
+                border: '1px solid #cccccc',
+                borderRadius: '4px',
+                overflow: 'hidden',
+              }}
+            >
               <div
                 style={{
-                  borderBottom: '1px solid #0f172a',
-                  paddingBottom: '4px',
-                  marginBottom: '5px',
-                  minHeight: '24px',
+                  backgroundColor: '#f2f2f2',
+                  padding: '6px 12px',
+                  borderBottom: '1px solid #cccccc',
+                  fontSize: '11px',
+                  fontWeight: 800,
+                  textTransform: 'uppercase',
+                  color: '#000000',
                 }}
-              />
-              <div style={{ fontSize: '11px', fontWeight: 700, color: '#0f172a' }}>
-                Municipal Health Officer (MHO)
+              >
+                I. Patient Demographics &amp; Exposure Summary
               </div>
-              <div style={{ fontSize: '10px', color: '#64748b' }}>ABTC Supervising Physician</div>
+              <div
+                style={{
+                  padding: '12px',
+                  display: 'grid',
+                  gridTemplateColumns: 'repeat(3, minmax(0, 1fr))',
+                  gap: '12px',
+                  fontSize: '12px',
+                }}
+              >
+                <div>
+                  <div style={{ color: '#555555', fontSize: '10.5px', marginBottom: '2px' }}>Patient Name</div>
+                  <div style={{ fontWeight: 700, color: '#000000', wordBreak: 'break-word' }}>{patientName}</div>
+                </div>
+                <div>
+                  <div style={{ color: '#555555', fontSize: '10.5px', marginBottom: '2px' }}>Age / Gender</div>
+                  <div style={{ fontWeight: 700, color: '#000000' }}>
+                    {ageDisplay} &bull; {genderDisplay}
+                  </div>
+                </div>
+                <div>
+                  <div style={{ color: '#555555', fontSize: '10.5px', marginBottom: '2px' }}>Date of Birth</div>
+                  <div style={{ fontWeight: 600, color: '#000000' }}>{dob}</div>
+                </div>
+                <div>
+                  <div style={{ color: '#555555', fontSize: '10.5px', marginBottom: '2px' }}>Address</div>
+                  <div style={{ fontWeight: 500, color: '#000000', wordBreak: 'break-word' }}>{patientAddress}</div>
+                </div>
+                <div>
+                  <div style={{ color: '#555555', fontSize: '10.5px', marginBottom: '2px' }}>Master Case Number</div>
+                  <div style={{ fontWeight: 800, color: '#000000', wordBreak: 'break-word' }}>{masterCaseNo}</div>
+                </div>
+                <div>
+                  <div style={{ color: '#555555', fontSize: '10.5px', marginBottom: '2px' }}>Exposure Category</div>
+                  <div style={{ fontWeight: 800, color: '#000000' }}>{formatExposureCategory(safeIncident)}</div>
+                </div>
+
+                {effectiveDiagnosis && (
+                  <div
+                    style={{
+                      gridColumn: '1 / -1',
+                      borderTop: '1px dashed #cccccc',
+                      paddingTop: '8px',
+                      marginTop: '2px',
+                    }}
+                  >
+                    <div
+                      style={{
+                        color: '#555555',
+                        fontSize: '10.5px',
+                        fontWeight: 700,
+                        textTransform: 'uppercase',
+                        marginBottom: '2px',
+                      }}
+                    >
+                      Doctor&apos;s Diagnosis / Clinical Assessment
+                    </div>
+                    <div
+                      style={{
+                        fontWeight: 700,
+                        color: '#000000',
+                        whiteSpace: 'pre-wrap',
+                        fontSize: '12px',
+                        lineHeight: 1.45,
+                      }}
+                    >
+                      {effectiveDiagnosis}
+                    </div>
+                  </div>
+                )}
+              </div>
+            </div>
+
+            {/* Section II: Administered Doses Table */}
+            <div
+              className="abtc-print-section"
+              style={{
+                marginBottom: '18px',
+                border: '1px solid #cccccc',
+                borderRadius: '4px',
+                overflow: 'hidden',
+              }}
+            >
+              <div
+                style={{
+                  backgroundColor: '#f2f2f2',
+                  padding: '6px 12px',
+                  borderBottom: '1px solid #cccccc',
+                  fontSize: '11px',
+                  fontWeight: 800,
+                  textTransform: 'uppercase',
+                  color: '#000000',
+                }}
+              >
+                II. Rabies Vaccination Administered (Historical Record)
+              </div>
+              <table
+                style={{
+                  width: '100%',
+                  borderCollapse: 'collapse',
+                  tableLayout: 'fixed',
+                  fontSize: '11px',
+                }}
+              >
+                <thead>
+                  <tr style={{ backgroundColor: '#f9f9f9', borderBottom: '1px solid #cccccc' }}>
+                    <th style={{ width: '13%', padding: '7px 8px', textAlign: 'left', fontWeight: 700, color: '#222222' }}>
+                      Dose
+                    </th>
+                    <th style={{ width: '15%', padding: '7px 8px', textAlign: 'left', fontWeight: 700, color: '#222222' }}>
+                      Date Given
+                    </th>
+                    <th style={{ width: '21%', padding: '7px 8px', textAlign: 'left', fontWeight: 700, color: '#222222' }}>
+                      Vaccine Brand
+                    </th>
+                    <th style={{ width: '11%', padding: '7px 8px', textAlign: 'left', fontWeight: 700, color: '#222222' }}>
+                      Route
+                    </th>
+                    <th style={{ width: '16%', padding: '7px 8px', textAlign: 'left', fontWeight: 700, color: '#222222' }}>
+                      Batch / Lot #
+                    </th>
+                    <th style={{ width: '24%', padding: '7px 8px', textAlign: 'left', fontWeight: 700, color: '#222222' }}>
+                      Administered By / Facility
+                    </th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {administeredDoses.length > 0 ? (
+                    administeredDoses.map((d, i) => {
+                      const rawDate = d.date_given || d.administered_at || d.treatment_date;
+                      const formattedDate = rawDate
+                        ? new Date(rawDate).toLocaleDateString('en-US', {
+                            year: 'numeric',
+                            month: 'short',
+                            day: 'numeric',
+                          })
+                        : '—';
+                      return (
+                        <tr key={i} style={{ borderBottom: '1px solid #e5e5e5' }}>
+                          <td style={{ padding: '7px 8px', fontWeight: 700, color: '#000000', wordBreak: 'break-word' }}>
+                            {formatDosePeriod(d)}
+                          </td>
+                          <td style={{ padding: '7px 8px', fontWeight: 600, color: '#000000', wordBreak: 'break-word' }}>
+                            {formattedDate}
+                          </td>
+                          <td style={{ padding: '7px 8px', fontWeight: 600, color: '#000000', wordBreak: 'break-word' }}>
+                            {d.vaccine_brand || d.vaccine_name || d.vaccine_generic || '—'}
+                          </td>
+                          <td style={{ padding: '7px 8px', color: '#000000', wordBreak: 'break-word' }}>{d.route || '—'}</td>
+                          <td style={{ padding: '7px 8px', color: '#333333', wordBreak: 'break-word' }}>
+                            {d.batch_no || d.lot_number || '—'}
+                          </td>
+                          <td style={{ padding: '7px 8px', color: '#222222', wordBreak: 'break-word' }}>
+                            {d.is_external
+                              ? `Transferred-in (${d.external_facility_name || 'External Facility'})`
+                              : d.administered_by_name || d.facility_name || clinicName}
+                          </td>
+                        </tr>
+                      );
+                    })
+                  ) : (
+                    <tr>
+                      <td
+                        colSpan={6}
+                        style={{ padding: '14px 10px', textAlign: 'center', color: '#555555', fontStyle: 'italic' }}
+                      >
+                        No doses recorded yet (patient transferred prior to administration).
+                      </td>
+                    </tr>
+                  )}
+                </tbody>
+              </table>
+            </div>
+
+            {/* Instructions for Receiving Facility */}
+            <div
+              className="abtc-print-section"
+              style={{
+                padding: '12px 14px',
+                backgroundColor: '#f2f2f2',
+                border: '1px solid #cccccc',
+                borderRadius: '4px',
+                marginBottom: '22px',
+              }}
+            >
+              <div
+                style={{
+                  fontSize: '10.5px',
+                  fontWeight: 800,
+                  color: '#000000',
+                  textTransform: 'uppercase',
+                  marginBottom: '4px',
+                }}
+              >
+                Instructions to Receiving Health Facility
+              </div>
+              <div style={{ fontSize: '11.5px', color: '#222222', lineHeight: 1.55 }}>
+                1. Please inspect the patient&apos;s bite wound and verify adherence to the prescribed rabies PEP timeline above.
+                <br />
+                2. Complete the remaining scheduled follow-up doses (e.g., Day 3, Day 7, Day 28) and RIG administration as clinically indicated using WHO/DOH pre-qualified biologics.
+                <br />
+                3. For queries or electronic record verification, contact {clinicName}
+                {contactPhone ? ` at ${contactPhone}` : ''}.
+              </div>
+            </div>
+
+            {/* Signature Block */}
+            <div
+              className="abtc-print-section"
+              style={{
+                display: 'flex',
+                justifyContent: 'space-between',
+                alignItems: 'flex-end',
+                gap: '24px',
+                paddingTop: '20px',
+                borderTop: '1px dashed #cccccc',
+              }}
+            >
+              <div style={{ textAlign: 'center', width: '44%' }}>
+                <div
+                  style={{
+                    borderBottom: '1px solid #000000',
+                    paddingBottom: '4px',
+                    marginBottom: '5px',
+                    minHeight: '24px',
+                    fontSize: '12px',
+                    fontWeight: 700,
+                    color: '#000000',
+                  }}
+                >
+                  {attendingProvider || ''}
+                </div>
+                <div style={{ fontSize: '11px', fontWeight: 700, color: '#000000' }}>
+                  Referring Physician / Attending Health Worker
+                </div>
+                <div style={{ fontSize: '10px', color: '#555555' }}>License / Signature Over Printed Name</div>
+              </div>
+
+              <div style={{ textAlign: 'center', width: '44%' }}>
+                <div
+                  style={{
+                    borderBottom: '1px solid #000000',
+                    paddingBottom: '4px',
+                    marginBottom: '5px',
+                    minHeight: '24px',
+                  }}
+                />
+                <div style={{ fontSize: '11px', fontWeight: 700, color: '#000000' }}>
+                  Municipal Health Officer (MHO)
+                </div>
+                <div style={{ fontSize: '10px', color: '#555555' }}>ABTC Supervising Physician</div>
+              </div>
             </div>
           </div>
-        </div>
+        </Box>
       </DialogContent>
 
       {/* Modal Actions (Screen Only) */}
       <DialogActions
+        className="no-print"
         sx={{
           px: 3,
           py: 1.75,
-          bgcolor: 'var(--card-bg-solid, #f8fafc)',
-          borderTop: '1px solid var(--border, #e2e8f0)',
+          bgcolor: '#f8fafc',
+          borderTop: '1px solid #e5e7eb',
           justifyContent: 'space-between',
+          '@media print': { display: 'none' },
         }}
       >
-        <Button onClick={onClose} variant="outlined" sx={{ textTransform: 'none', fontWeight: 600, color: '#64748b', borderColor: '#cbd5e1' }}>
+        <Button onClick={onClose} variant="outlined" sx={{ textTransform: 'none', fontWeight: 600, color: '#374151', borderColor: '#d1d5db' }}>
           Close
         </Button>
         <Box sx={{ display: 'flex', alignItems: 'center', gap: 1.25 }}>
@@ -779,7 +825,7 @@ export function DohTransferSlipModal({
             disabled={downloadingPdf || printing}
             variant="outlined"
             startIcon={downloadingPdf ? <CircularProgress size={14} /> : <HugeiconsIcon icon={Download01Icon} size={16} />}
-            sx={{ textTransform: 'none', fontWeight: 600, borderColor: '#059669', color: '#059669' }}
+            sx={{ textTransform: 'none', fontWeight: 600, borderColor: '#111827', color: '#111827' }}
           >
             {downloadingPdf ? 'Generating PDF…' : 'Download PDF'}
           </Button>
@@ -787,9 +833,15 @@ export function DohTransferSlipModal({
             onClick={() => void handlePrint()}
             disabled={printing || downloadingPdf}
             variant="contained"
-            color="success"
             startIcon={printing ? <CircularProgress size={14} color="inherit" /> : <HugeiconsIcon icon={PrinterIcon} size={16} />}
-            sx={{ textTransform: 'none', fontWeight: 700, px: 3 }}
+            sx={{
+              textTransform: 'none',
+              fontWeight: 700,
+              px: 3,
+              bgcolor: '#111827',
+              color: '#ffffff',
+              '&:hover': { bgcolor: '#000000' },
+            }}
           >
             {printing ? 'Opening Printer…' : 'Print Official Slip'}
           </Button>

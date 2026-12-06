@@ -258,10 +258,10 @@ export default function GeneralTreatmentForm(props: GeneralTreatmentFormProps) {
           <div
             className="fm-section"
             style={{
-              backgroundColor: 'var(--bg-primary, #ffffff)',
-              border: '1px solid var(--border, #e5e7eb)',
-              borderRadius: 8,
-              marginBottom: 18,
+              backgroundColor: '#ffffff',
+              border: '1px solid #e5e7eb',
+              borderRadius: 6,
+              marginBottom: 16,
               overflow: 'hidden',
             }}
           >
@@ -270,23 +270,48 @@ export default function GeneralTreatmentForm(props: GeneralTreatmentFormProps) {
                 display: 'flex',
                 justifyContent: 'space-between',
                 alignItems: 'center',
-                padding: '10px 16px',
-                borderBottom: '1px solid var(--border, #f1f5f9)',
+                padding: '8px 14px',
+                borderBottom: '1px solid #e5e7eb',
                 gap: 8,
               }}
             >
-              <div style={{ fontWeight: 600, fontSize: 13, color: 'var(--text-h, #0f172a)', display: 'flex', alignItems: 'center', gap: 8 }}>
+              <div style={{ fontWeight: 600, fontSize: 13, color: '#111827', display: 'flex', alignItems: 'center', gap: 6 }}>
                 <span>{previousConsultations.length > 1 ? `Previous consultations (${previousConsultations.length})` : 'Previous consultation'}</span>
                 {isPendingTreatmentReassessment && (
-                  <span style={{ fontSize: 12, fontWeight: 400, color: 'var(--text-secondary, #64748b)' }}>
+                  <span style={{ fontSize: 12, fontWeight: 400, color: '#6b7280' }}>
                     &middot; Reassessment pending
                   </span>
                 )}
               </div>
-              <span style={{ fontSize: 12, color: 'var(--text-secondary, #64748b)' }}>Read-only</span>
+              <span style={{ fontSize: 12, color: '#6b7280' }}>Read-only</span>
             </div>
 
             {previousConsultations.map((prev: any, idx: number) => {
+              const normalizeText = (raw: string) =>
+                raw
+                  .toLowerCase()
+                  .replace(/transferred\s*\/\s*/gi, '')
+                  .replace(/\s+/g, ' ')
+                  .replace(/[.|·]+$/g, '')
+                  .trim();
+
+              const dedupeSegments = (inputs: string[]): string[] => {
+                const seen = new Set<string>();
+                const out: string[] = [];
+                for (const input of inputs) {
+                  const parts = input.split(/\s*[|·]\s*/);
+                  for (const part of parts) {
+                    const trimmed = part.trim();
+                    if (!trimmed) continue;
+                    const norm = normalizeText(trimmed);
+                    if (!norm || seen.has(norm)) continue;
+                    seen.add(norm);
+                    out.push(trimmed);
+                  }
+                }
+                return out;
+              };
+
               const outcomeStr = String(prev.outcome || '').toLowerCase();
               const medStr = String(prev.medication_treatment || '').toLowerCase();
               const rawReferredTo = String(prev.referred_to || '').trim();
@@ -308,22 +333,41 @@ export default function GeneralTreatmentForm(props: GeneralTreatmentFormProps) {
                   : '');
               const referralReason = String(prev.reason_for_referral || '').trim();
 
-              const rawRemark = String(
-                prev.reassessment_notes || prev.prophylaxis_orders?.notes || prev.actions_taken || ''
-              ).trim();
+              const referralSummary = dedupeSegments([
+                referredFacility ? (referredFacility.endsWith('.') ? referredFacility : `${referredFacility}.`) : '',
+                referralReason ? (referralReason.endsWith('.') ? referralReason : `${referralReason}.`) : '',
+              ]).join(' ');
+
+              const normFacility = normalizeText(referredFacility);
+              const normReason = normalizeText(referralReason);
+              const normReferralSummary = normalizeText(referralSummary);
+
               const cleanedRemark = (() => {
-                if (!rawRemark) return '';
-                if (!isPrevReferred) return rawRemark;
-                const lowerRemark = rawRemark.toLowerCase();
-                const lowerFac = referredFacility.toLowerCase();
-                const lowerReason = referralReason.toLowerCase();
-                if (
-                  (lowerFac && lowerRemark.includes(lowerFac) && (lowerRemark.startsWith('transferred/referred') || lowerRemark.startsWith('referred to'))) ||
-                  (lowerReason && lowerRemark === lowerReason)
-                ) {
-                  return '';
-                }
-                return rawRemark;
+                const candidates = [
+                  String(prev.reassessment_notes || '').trim(),
+                  String(prev.prophylaxis_orders?.notes || '').trim(),
+                  String(prev.actions_taken || '').trim(),
+                ].filter(Boolean);
+                if (candidates.length === 0) return '';
+
+                const uniqueParts = dedupeSegments(candidates);
+                const filtered = uniqueParts.filter((segment) => {
+                  const norm = normalizeText(segment);
+                  if (!norm) return false;
+                  if (isPrevReferred) {
+                    if (norm === normReferralSummary || norm === normFacility || norm === normReason) {
+                      return false;
+                    }
+                    if (normFacility && norm.includes(normFacility) && norm.startsWith('referred to')) {
+                      return false;
+                    }
+                    if (normReason && norm.includes(normReason) && normFacility && norm.includes(normFacility)) {
+                      return false;
+                    }
+                  }
+                  return true;
+                });
+                return filtered.join(' · ');
               })();
 
               // Format date & time cleanly (e.g., "Dec 6, 2026, 5:10 PM")
@@ -359,11 +403,6 @@ export default function GeneralTreatmentForm(props: GeneralTreatmentFormProps) {
                 prev.prescribed_rig ? `ERIG: ${prev.prescribed_rig}` : null,
               ].filter(Boolean).join(' · ');
 
-              const referralSummary = [
-                referredFacility ? (referredFacility.endsWith('.') ? referredFacility : `${referredFacility}.`) : '',
-                referralReason ? (referralReason.endsWith('.') ? referralReason : `${referralReason}.`) : '',
-              ].filter(Boolean).join(' ');
-
               const notAdminReasons =
                 pendingTreatmentSummary?.not_administered_reasons &&
                 Object.keys(pendingTreatmentSummary.not_administered_reasons).length > 0
@@ -374,43 +413,36 @@ export default function GeneralTreatmentForm(props: GeneralTreatmentFormProps) {
                 <div
                   key={prev.treatment_id || idx}
                   style={{
-                    padding: '12px 16px',
-                    borderTop: idx > 0 ? '1px solid var(--border, #f1f5f9)' : 'none',
+                    padding: '10px 14px',
+                    borderTop: idx > 0 ? '1px solid #e5e7eb' : 'none',
                     display: 'grid',
-                    gridTemplateColumns: '88px minmax(0, 1fr)',
-                    rowGap: 6,
-                    columnGap: 14,
+                    gridTemplateColumns: '84px minmax(0, 1fr)',
+                    rowGap: 5,
+                    columnGap: 12,
                     fontSize: 13,
-                    lineHeight: 1.5,
+                    lineHeight: 1.45,
                   }}
                 >
-                  <span style={{ color: 'var(--text-secondary, #64748b)' }}>Date</span>
-                  <span style={{ color: 'var(--text-h, #0f172a)', fontWeight: 500 }}>{dateSummaryLine}</span>
+                  <span style={{ color: '#6b7280' }}>Date</span>
+                  <span style={{ color: '#111827', fontWeight: 500 }}>{dateSummaryLine}</span>
 
-                  {vitalsParts.length > 0 && (
-                    <>
-                      <span style={{ color: 'var(--text-secondary, #64748b)' }}>Vitals</span>
-                      <span style={{ color: 'var(--text-h, #0f172a)' }}>{vitalsParts.join(' · ')}</span>
-                    </>
-                  )}
+                  <span style={{ color: '#6b7280' }}>Diagnosis</span>
+                  <span style={{ color: '#111827' }}>{prev.diagnosis || prev.chief_complaints || '—'}</span>
 
-                  <span style={{ color: 'var(--text-secondary, #64748b)' }}>Diagnosis</span>
-                  <span style={{ color: 'var(--text-h, #0f172a)' }}>{prev.diagnosis || prev.chief_complaints || '—'}</span>
-
-                  <span style={{ color: 'var(--text-secondary, #64748b)' }}>Outcome</span>
-                  <span style={{ color: 'var(--text-h, #0f172a)', display: 'flex', alignItems: 'baseline', flexWrap: 'wrap', gap: '4px 10px' }}>
+                  <span style={{ color: '#6b7280' }}>Outcome</span>
+                  <span style={{ color: '#111827', display: 'flex', alignItems: 'baseline', flexWrap: 'wrap', gap: '4px 10px' }}>
                     {hasAdministeredVaccine ? (
                       <>
                         <span>Administered</span>
                         {prescribedSummary && (
-                          <span style={{ color: 'var(--text-secondary, #64748b)', fontSize: 12.5 }}>({prescribedSummary})</span>
+                          <span style={{ color: '#6b7280', fontSize: 12 }}>({prescribedSummary})</span>
                         )}
                       </>
                     ) : isPrevReferred ? (
                       <>
                         <span>
                           Referred out{' '}
-                          <span style={{ color: 'var(--text-secondary, #64748b)' }}>(Form 3 skipped)</span>
+                          <span style={{ color: '#6b7280', fontSize: 12 }}>(Form 3 skipped)</span>
                         </span>
                         <button
                           type="button"
@@ -419,7 +451,7 @@ export default function GeneralTreatmentForm(props: GeneralTreatmentFormProps) {
                             border: 'none',
                             background: 'none',
                             padding: 0,
-                            color: 'var(--text-secondary, #64748b)',
+                            color: '#6b7280',
                             fontSize: 12,
                             fontWeight: 500,
                             cursor: 'pointer',
@@ -433,13 +465,13 @@ export default function GeneralTreatmentForm(props: GeneralTreatmentFormProps) {
                     ) : notAdminReasons ? (
                       <span>
                         Not administered{' '}
-                        <span style={{ color: 'var(--text-secondary, #64748b)' }}>({notAdminReasons})</span>
+                        <span style={{ color: '#6b7280', fontSize: 12 }}>({notAdminReasons})</span>
                       </span>
                     ) : (
                       <span>
                         Pending administration
                         {prescribedSummary ? (
-                          <span style={{ color: 'var(--text-secondary, #64748b)' }}> ({prescribedSummary})</span>
+                          <span style={{ color: '#6b7280', fontSize: 12 }}> ({prescribedSummary})</span>
                         ) : null}
                       </span>
                     )}
@@ -447,15 +479,22 @@ export default function GeneralTreatmentForm(props: GeneralTreatmentFormProps) {
 
                   {isPrevReferred && referralSummary && (
                     <>
-                      <span style={{ color: 'var(--text-secondary, #64748b)' }}>Referral</span>
-                      <span style={{ color: 'var(--text-h, #0f172a)' }}>{referralSummary}</span>
+                      <span style={{ color: '#6b7280' }}>Referral</span>
+                      <span style={{ color: '#111827' }}>{referralSummary}</span>
+                    </>
+                  )}
+
+                  {vitalsParts.length > 0 && (
+                    <>
+                      <span style={{ color: '#6b7280' }}>Vitals</span>
+                      <span style={{ color: '#111827' }}>{vitalsParts.join(' · ')}</span>
                     </>
                   )}
 
                   {cleanedRemark && (
                     <>
-                      <span style={{ color: 'var(--text-secondary, #64748b)' }}>Remarks</span>
-                      <span style={{ color: 'var(--text-h, #0f172a)' }}>{cleanedRemark}</span>
+                      <span style={{ color: '#6b7280' }}>Remarks</span>
+                      <span style={{ color: '#111827' }}>{cleanedRemark}</span>
                     </>
                   )}
                 </div>

@@ -666,9 +666,7 @@ class TreatmentRecordService
             'referred_by' => $validated['referred_by'] ?? null,
             'pertinent_history' => $validated['pertinent_history'] ?? null,
             'reason_for_referral' => $referralReasonInput ?: ($validated['reason_for_referral'] ?? null),
-            'actions_taken' => $isReferralOut
-                ? trim(($actionsTakenText ? $actionsTakenText . ' | ' : '') . "Transferred/Referred to {$referredToFacility}" . ($referralReasonInput ? " ({$referralReasonInput})" : ''))
-                : $actionsTakenText,
+            'actions_taken' => $actionsTakenText,
             'blood_pressure' => $validated['blood_pressure'] ?? null,
             'temperature' => $validated['temperature'] ?? null,
             'height' => $validated['height'] ?? null,

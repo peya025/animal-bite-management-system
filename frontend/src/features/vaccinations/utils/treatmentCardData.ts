@@ -294,11 +294,21 @@ export function deriveTreatmentCard(record?: PrintableFormRecord | null) {
     0
   );
 
+  const isHrigProduct = rigLabel === 'HRIG';
+  const rigIuPerMl = isHrigProduct ? 150 : 200;
+  const rigIuPerKg = isHrigProduct ? 20 : 40;
+  const prescribedRigIu = Number(latestConsultation?.prophylaxis_orders?.rig_dose_iu || 0);
+  const administeredRigIu = Number(rigRec?.dose_iu || 0);
+
   let rigCalculatedMl = '';
   if (rigRec?.dosage_ml) {
     rigCalculatedMl = String(rigRec.dosage_ml);
+  } else if (administeredRigIu > 0) {
+    rigCalculatedMl = (administeredRigIu / rigIuPerMl).toFixed(1);
+  } else if (prescribedRigIu > 0) {
+    rigCalculatedMl = (prescribedRigIu / rigIuPerMl).toFixed(1);
   } else if (patientWeight > 0) {
-    rigCalculatedMl = (patientWeight * 40 / 200).toFixed(1);
+    rigCalculatedMl = ((patientWeight * rigIuPerKg) / rigIuPerMl).toFixed(1);
   }
 
   // Treatment plan determinations for omitting unchosen rows in Filled mode (Day 28 removed from cards)

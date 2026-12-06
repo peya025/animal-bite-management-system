@@ -278,7 +278,7 @@ export default function GeneralTreatmentForm(props: GeneralTreatmentFormProps) {
               <div style={{ fontWeight: 600, fontSize: 13, color: 'var(--text-h, #0f172a)', display: 'flex', alignItems: 'center', gap: 8 }}>
                 <span>{previousConsultations.length > 1 ? `Previous consultations (${previousConsultations.length})` : 'Previous consultation'}</span>
                 {isPendingTreatmentReassessment && (
-                  <span style={{ fontSize: 11, fontWeight: 500, color: '#b45309' }}>
+                  <span style={{ fontSize: 12, fontWeight: 400, color: 'var(--text-secondary, #64748b)' }}>
                     &middot; Reassessment pending
                   </span>
                 )}
@@ -419,15 +419,15 @@ export default function GeneralTreatmentForm(props: GeneralTreatmentFormProps) {
                             border: 'none',
                             background: 'none',
                             padding: 0,
-                            color: '#059669',
+                            color: 'var(--text-secondary, #64748b)',
                             fontSize: 12,
-                            fontWeight: 600,
+                            fontWeight: 500,
                             cursor: 'pointer',
                             textDecoration: 'underline',
                             textUnderlineOffset: '2px',
                           }}
                         >
-                          View referral slip
+                          View slip
                         </button>
                       </>
                     ) : notAdminReasons ? (

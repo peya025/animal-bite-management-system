@@ -177,6 +177,31 @@
         .dose-transferred { background: #fef3c7; color: #92400e; }
         .dose-scheduled, .dose-pending { background: #eff6ff; color: #1d4ed8; }
         .dose-missed { background: #fee2e2; color: #b91c1c; }
+        .episode-block {
+            border: 1px solid #dce5e2;
+            border-radius: 12px;
+            padding: 14px;
+            margin-bottom: 16px;
+            background: #fcfdfd;
+        }
+        .episode-header {
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            gap: 8px;
+            flex-wrap: wrap;
+            padding-bottom: 10px;
+            margin-bottom: 12px;
+            border-bottom: 1px solid #e5e7eb;
+        }
+        .episode-title {
+            font-size: 13px;
+            font-weight: 800;
+            color: #065f46;
+        }
+        .episode-title.booster {
+            color: #0369a1;
+        }
         .privacy-note {
             background: #f9fafb;
             border: 1px solid #e5e7eb;
@@ -260,88 +285,151 @@
             </div>
 
             <div class="body">
-                @if($referral)
-                    <div class="referral-box">
-                        <div class="kicker">Official External Referral / Transfer</div>
-                        <div class="facility">{{ $referral['transferred_to_facility'] }}</div>
-                        <div class="sub">
-                            Transfer Date: <strong>{{ $referral['transfer_date'] }}</strong>
-                            · Ref: <strong>{{ $referral['referral_reference'] }}</strong><br>
-                            Referring Physician: <strong>{{ $referral['referring_doctor'] }}</strong>
-                        </div>
-                    </div>
-                @endif
+                @php
+                    $episodeList = !empty($episodes) ? $episodes : [[
+                        'episode_label' => 'Episode 1 · Primary PEP',
+                        'plan_type' => 'full_pep',
+                        'status' => $status,
+                        'card' => $card,
+                        'progress' => $progress,
+                        'doses' => $doses,
+                        'referral' => $referral,
+                    ]];
+                    $isMultiEpisode = count($episodeList) > 1;
+                @endphp
 
-                <h2 class="section-title">Patient &amp; Exposure Verification</h2>
+                <h2 class="section-title">Patient Verification</h2>
                 <div class="grid">
                     <div>
                         <div class="field-label">Patient (Masked)</div>
                         <div class="field-value">{{ $patient['masked_name'] }}</div>
                     </div>
                     <div>
-                        <div class="field-label">Patient / Case No.</div>
-                        <div class="field-value">{{ $patient['patient_number'] }} · {{ $card['registry_no'] }}</div>
+                        <div class="field-label">Patient No.</div>
+                        <div class="field-value">{{ $patient['patient_number'] }}</div>
                     </div>
                     <div>
                         <div class="field-label">Age / Gender</div>
                         <div class="field-value">{{ is_numeric($patient['age']) ? $patient['age'] . ' yrs' : '—' }} · {{ $patient['gender'] }}</div>
                     </div>
-                    <div>
-                        <div class="field-label">Exposure Category</div>
+                    @if(!$isMultiEpisode)
                         @php
-                            $expCatLabel = $card['exposure_category'] !== '—'
-                                ? 'Category ' . $card['exposure_category']
+                            $singleCard = $episodeList[0]['card'];
+                            $expCatLabel = ($singleCard['exposure_category'] ?? '—') !== '—'
+                                ? 'Category ' . $singleCard['exposure_category']
                                 : '—';
-                            $expDateLabel = ($card['date_of_exposure'] ?? '—') !== '—'
-                                ? ' (' . $card['date_of_exposure'] . ')'
+                            $expDateLabel = ($singleCard['date_of_exposure'] ?? '—') !== '—'
+                                ? ' (' . $singleCard['date_of_exposure'] . ')'
                                 : '';
                         @endphp
-                        <div class="field-value">{{ $expCatLabel }}{{ $expDateLabel }}</div>
-                    </div>
+                        <div>
+                            <div class="field-label">Case No. · Exposure</div>
+                            <div class="field-value">{{ $singleCard['registry_no'] ?? '—' }} · {{ $expCatLabel }}{{ $expDateLabel }}</div>
+                        </div>
+                    @else
+                        <div>
+                            <div class="field-label">Recorded Episodes</div>
+                            <div class="field-value">{{ count($episodeList) }} Episodes</div>
+                        </div>
+                    @endif
                 </div>
 
-                <h2 class="section-title">Rabies PEP Dose Record ({{ $progress['dose_label'] }})</h2>
-                <div class="table-wrap">
-                    <table>
-                        <thead>
-                        <tr>
-                            <th>Dose</th>
-                            <th>Date</th>
-                            <th>Vaccine / Lot</th>
-                            <th>Status</th>
-                        </tr>
-                        </thead>
-                        <tbody>
-                        @forelse($doses as $dose)
-                            @php
-                                $doseClass = match ($dose['status']) {
-                                    'COMPLETED' => 'dose-completed',
-                                    'TRANSFERRED' => 'dose-transferred',
-                                    'MISSED' => 'dose-missed',
-                                    default => 'dose-scheduled',
-                                };
-                            @endphp
-                            <tr>
-                                <td><strong>{{ $dose['period'] }}</strong> ({{ $dose['route'] }})</td>
-                                <td>{{ $dose['date'] }}</td>
-                                <td>
-                                    {{ $dose['vaccine_brand'] }}
-                                    @if(!empty($dose['batch_no']) && $dose['batch_no'] !== '—')
-                                        <div style="font-size:11px;color:#6b7280;">Lot: {{ $dose['batch_no'] }}</div>
-                                    @endif
-                                </td>
-                                <td><span class="dose-status {{ $doseClass }}">{{ $dose['status'] }}</span></td>
-                            </tr>
-                        @empty
-                            <tr>
-                                <td colspan="4" style="text-align:center;color:#6b7280;font-style:italic;">
-                                    No vaccination doses recorded yet.
-                                </td>
-                            </tr>
-                        @endforelse
-                        </tbody>
-                    </table>
-                </div>
+                @foreach($episodeList as $ep)
+                    @php
+                        $epStatus = strtoupper((string) ($ep['status'] ?? 'ACTIVE'));
+                        $epIsTransferred = $epStatus === 'TRANSFERRED';
+                        $epIsPending = $epStatus === 'PENDING';
+                        $epIsBooster = in_array($ep['plan_type'] ?? '', ['two_dose_booster', 'single_booster'], true);
+                        $epCard = $ep['card'] ?? [];
+                        $epProgress = $ep['progress'] ?? [];
+                        $epDoses = $ep['doses'] ?? [];
+                        $epReferral = $ep['referral'] ?? null;
+                        $epCatLabel = ($epCard['exposure_category'] ?? '—') !== '—'
+                            ? 'Category ' . $epCard['exposure_category']
+                            : '—';
+                        $epDateLabel = ($epCard['date_of_exposure'] ?? '—') !== '—'
+                            ? ' (' . $epCard['date_of_exposure'] . ')'
+                            : '';
+                    @endphp
+
+                    <div class="{{ $isMultiEpisode ? 'episode-block' : '' }}">
+                        @if($isMultiEpisode)
+                            <div class="episode-header">
+                                <span class="episode-title {{ $epIsBooster ? 'booster' : '' }}">
+                                    {{ $ep['episode_label'] ?? 'Episode' }}
+                                </span>
+                                <span class="status-pill {{ $epIsTransferred ? 'transferred' : ($epIsPending ? 'pending' : '') }}">
+                                    {{ $epStatus }}
+                                </span>
+                            </div>
+                            <div class="grid" style="margin-bottom:12px;">
+                                <div>
+                                    <div class="field-label">Case / Registry No.</div>
+                                    <div class="field-value">{{ $epCard['registry_no'] ?? '—' }}</div>
+                                </div>
+                                <div>
+                                    <div class="field-label">Exposure Category</div>
+                                    <div class="field-value">{{ $epCatLabel }}{{ $epDateLabel }}</div>
+                                </div>
+                            </div>
+                        @endif
+
+                        @if($epReferral)
+                            <div class="referral-box">
+                                <div class="kicker">Official External Referral / Transfer</div>
+                                <div class="facility">{{ $epReferral['transferred_to_facility'] }}</div>
+                                <div class="sub">
+                                    Transfer Date: <strong>{{ $epReferral['transfer_date'] }}</strong>
+                                    · Ref: <strong>{{ $epReferral['referral_reference'] }}</strong><br>
+                                    Referring Physician: <strong>{{ $epReferral['referring_doctor'] }}</strong>
+                                </div>
+                            </div>
+                        @endif
+
+                        <h2 class="section-title">Rabies PEP Dose Record ({{ $epProgress['dose_label'] ?? '—' }})</h2>
+                        <div class="table-wrap" style="{{ $isMultiEpisode ? 'margin-bottom:0;' : '' }}">
+                            <table>
+                                <thead>
+                                <tr>
+                                    <th>Dose</th>
+                                    <th>Date</th>
+                                    <th>Vaccine / Lot</th>
+                                    <th>Status</th>
+                                </tr>
+                                </thead>
+                                <tbody>
+                                @forelse($epDoses as $dose)
+                                    @php
+                                        $doseClass = match ($dose['status']) {
+                                            'COMPLETED' => 'dose-completed',
+                                            'TRANSFERRED' => 'dose-transferred',
+                                            'MISSED' => 'dose-missed',
+                                            default => 'dose-scheduled',
+                                        };
+                                    @endphp
+                                    <tr>
+                                        <td><strong>{{ $dose['period'] }}</strong> ({{ $dose['route'] }})</td>
+                                        <td>{{ $dose['date'] }}</td>
+                                        <td>
+                                            {{ $dose['vaccine_brand'] }}
+                                            @if(!empty($dose['batch_no']) && $dose['batch_no'] !== '—')
+                                                <div style="font-size:11px;color:#6b7280;">Lot: {{ $dose['batch_no'] }}</div>
+                                            @endif
+                                        </td>
+                                        <td><span class="dose-status {{ $doseClass }}">{{ $dose['status'] }}</span></td>
+                                    </tr>
+                                @empty
+                                    <tr>
+                                        <td colspan="4" style="text-align:center;color:#6b7280;font-style:italic;">
+                                            {{ ($ep['plan_type'] ?? '') === 'no_vaccine' ? 'No vaccine required for this episode.' : 'No vaccination doses recorded yet.' }}
+                                        </td>
+                                    </tr>
+                                @endforelse
+                                </tbody>
+                            </table>
+                        </div>
+                    </div>
+                @endforeach
 
                 <div class="privacy-note">
                     <strong>Privacy Notice (RA 10173):</strong> Personal contact details, address, PhilHealth number, and clinical assessment notes are intentionally hidden on this public verification page. For complete clinical endorsement, view the Digital Referral Slip directly on the patient's authenticated mobile app or call the issuing clinic above.

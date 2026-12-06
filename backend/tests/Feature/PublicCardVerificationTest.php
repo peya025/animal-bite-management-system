@@ -135,4 +135,111 @@ class PublicCardVerificationTest extends TestCase
             ->assertNotFound()
             ->assertSee('Invalid or Revoked Verification Code');
     }
+
+    public function test_public_qr_verification_renders_all_episodes_for_multi_episode_patient(): void
+    {
+        $clinic = Clinic::create([
+            'name' => 'Tagoloan Animal Bite Treatment Center',
+            'doh_accreditation_no' => 'DOH-10-2026',
+            'philhealth_accreditation_no' => 'PH-10-2026',
+        ]);
+
+        $doctor = User::create([
+            'name' => 'Dr. Maria Santos',
+            'email' => fake()->unique()->safeEmail(),
+            'password' => bcrypt('password123'),
+            'clinic_id' => $clinic->id,
+            'role' => 'triage',
+            'is_active' => true,
+        ]);
+
+        $patient = Patient::create([
+            'clinic_id' => $clinic->id,
+            'first_name' => 'Elena',
+            'last_name' => 'Reyes',
+            'gender' => 'female',
+        ]);
+
+        $ep1 = BiteIncident::create([
+            'clinic_id' => $clinic->id,
+            'patient_id' => $patient->patient_id,
+            'episode_number' => 1,
+            'episode_type' => 'primary',
+            'bite_date' => now()->subMonths(4)->toDateString(),
+            'exposure_type' => 'bite',
+            'severity' => 'moderate',
+            'animal_type' => 'dog',
+            'animal_status' => 'owned',
+            'status' => 'completed',
+            'created_by' => $doctor->id,
+        ]);
+
+        \App\Models\TreatmentPlan::create([
+            'clinic_id' => $clinic->id,
+            'bite_id' => $ep1->bite_id,
+            'patient_id' => $patient->patient_id,
+            'plan_type' => 'full_pep',
+            'status' => 'completed',
+            'ordered_dose_days' => [0, 3, 7],
+        ]);
+
+        foreach ([0, 3, 7] as $dose) {
+            TreatmentRecord::create([
+                'clinic_id' => $clinic->id,
+                'patient_id' => $patient->patient_id,
+                'bite_id' => $ep1->bite_id,
+                'dose_number' => $dose,
+                'treatment_date' => now()->subMonths(4)->addDays($dose)->toDateString(),
+                'vaccine_brand' => 'Speeda',
+                'status' => 'completed',
+                'administered_by' => $doctor->id,
+            ]);
+        }
+
+        $ep2 = BiteIncident::create([
+            'clinic_id' => $clinic->id,
+            'patient_id' => $patient->patient_id,
+            'episode_number' => 2,
+            'episode_type' => 're_exposure',
+            'bite_date' => now()->toDateString(),
+            'exposure_type' => 'scratch',
+            'severity' => 'moderate',
+            'animal_type' => 'cat',
+            'animal_status' => 'stray',
+            'status' => 'active',
+            'created_by' => $doctor->id,
+        ]);
+
+        \App\Models\TreatmentPlan::create([
+            'clinic_id' => $clinic->id,
+            'bite_id' => $ep2->bite_id,
+            'patient_id' => $patient->patient_id,
+            'plan_type' => 'two_dose_booster',
+            'status' => 'approved',
+            'ordered_dose_days' => [0, 3],
+        ]);
+
+        TreatmentRecord::create([
+            'clinic_id' => $clinic->id,
+            'patient_id' => $patient->patient_id,
+            'bite_id' => $ep2->bite_id,
+            'dose_number' => 0,
+            'treatment_date' => now()->toDateString(),
+            'vaccine_brand' => 'Verorab',
+            'status' => 'completed',
+            'administered_by' => $doctor->id,
+        ]);
+
+        $this->get("/verify/card/{$patient->card_token}")
+            ->assertOk()
+            ->assertSee('2 Episodes')
+            ->assertSee('Episode 2 · Re-exposure')
+            ->assertSee('Episode 1 · Primary PEP')
+            ->assertSee('Booster 1')
+            ->assertSee('Booster 2')
+            ->assertSee('Verorab')
+            ->assertSee('Day 0')
+            ->assertSee('Day 7')
+            ->assertSee('Speeda');
+    }
 }

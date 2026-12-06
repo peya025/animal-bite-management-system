@@ -1074,4 +1074,272 @@ class MobilePatientWorkflowTest extends TestCase
             'type'               => 'booking_confirmation',
         ]);
     }
+
+    public function test_vaccination_card_returns_isolated_multi_episode_cards_for_primary_and_two_dose_booster(): void
+    {
+        $clinic  = Clinic::create(['name' => 'Multi-Episode Clinic']);
+        $staff   = $this->registrationStaff($clinic);
+        $account = $this->account();
+        $patient = Patient::create([
+            'clinic_id'           => $clinic->id,
+            'first_name'          => 'Carlos',
+            'last_name'           => 'Mendoza',
+            'gender'              => 'male',
+            'registration_source' => 'mobile',
+        ]);
+        $account->patients()->attach($patient, [
+            'relationship' => 'self',
+            'status'       => 'verified',
+            'verified_at'  => now(),
+        ]);
+        Sanctum::actingAs($account);
+
+        // Episode 1: Completed 3-dose primary PEP (full_pep)
+        $ep1 = \App\Models\BiteIncident::create([
+            'clinic_id'      => $clinic->id,
+            'patient_id'     => $patient->patient_id,
+            'episode_number' => 1,
+            'episode_type'   => 'primary',
+            'bite_date'      => now()->subMonths(6)->toDateString(),
+            'bite_place'     => 'Poblacion',
+            'exposure_type'  => 'bite',
+            'severity'       => 'moderate',
+            'animal_type'    => 'dog',
+            'animal_status'  => 'owned',
+            'status'         => 'completed',
+            'created_by'     => $staff->id,
+        ]);
+
+        \App\Models\TreatmentPlan::create([
+            'clinic_id'         => $clinic->id,
+            'bite_id'           => $ep1->bite_id,
+            'patient_id'        => $patient->patient_id,
+            'plan_type'         => 'full_pep',
+            'status'            => 'completed',
+            'ordered_dose_days' => [0, 3, 7],
+        ]);
+
+        foreach ([0, 3, 7] as $dose) {
+            \App\Models\TreatmentRecord::create([
+                'clinic_id'      => $clinic->id,
+                'patient_id'     => $patient->patient_id,
+                'bite_id'        => $ep1->bite_id,
+                'dose_number'    => $dose,
+                'status'         => 'completed',
+                'treatment_date' => now()->subMonths(6)->addDays($dose)->toDateString(),
+                'vaccine_brand'  => 'Speeda',
+            ]);
+        }
+
+        // Episode 2: Re-exposure 2-dose booster (Day 0 completed, Day 3 scheduled)
+        $ep2 = \App\Models\BiteIncident::create([
+            'clinic_id'      => $clinic->id,
+            'patient_id'     => $patient->patient_id,
+            'episode_number' => 2,
+            'episode_type'   => 're_exposure',
+            'bite_date'      => now()->toDateString(),
+            'bite_place'     => 'Natumolan',
+            'exposure_type'  => 'scratch',
+            'severity'       => 'moderate',
+            'animal_type'    => 'cat',
+            'animal_status'  => 'stray',
+            'status'         => 'active',
+            'created_by'     => $staff->id,
+        ]);
+
+        \App\Models\TreatmentPlan::create([
+            'clinic_id'         => $clinic->id,
+            'bite_id'           => $ep2->bite_id,
+            'patient_id'        => $patient->patient_id,
+            'plan_type'         => 'two_dose_booster',
+            'status'            => 'approved',
+            'ordered_dose_days' => [0, 3],
+        ]);
+
+        \App\Models\TreatmentRecord::create([
+            'clinic_id'      => $clinic->id,
+            'patient_id'     => $patient->patient_id,
+            'bite_id'        => $ep2->bite_id,
+            'dose_number'    => 0,
+            'status'         => 'completed',
+            'treatment_date' => now()->toDateString(),
+            'vaccine_brand'  => 'Verorab',
+        ]);
+
+        Appointment::create([
+            'clinic_id'        => $clinic->id,
+            'patient_id'       => $patient->patient_id,
+            'bite_id'          => $ep2->bite_id,
+            'appointment_type' => 'vaccination',
+            'dose_number'      => 3,
+            'scheduled_date'   => now()->addDays(3)->toDateString(),
+            'appointment_date' => now()->addDays(3)->toDateString(),
+            'status'           => 'scheduled',
+        ]);
+
+        $response = $this->getJson("/api/mobile/patients/{$patient->patient_id}/vaccination-card")
+            ->assertOk()
+            ->assertJsonCount(2, 'episodes')
+            // Top-level mirrors latest episode (Episode 2) for backward compatibility
+            ->assertJsonPath('status', 'ACTIVE')
+            ->assertJsonPath('has_booster', true)
+            ->assertJsonPath('progress.completed_doses', 1)
+            ->assertJsonPath('progress.total_doses', 2)
+            ->assertJsonPath('progress.dose_label', '1 of 2 doses')
+            ->assertJsonPath('progress.next_dose.name', 'Booster 2')
+            // Episode 2 (index 0, newest)
+            ->assertJsonPath('episodes.0.bite_id', $ep2->bite_id)
+            ->assertJsonPath('episodes.0.episode_number', 2)
+            ->assertJsonPath('episodes.0.episode_type', 're_exposure')
+            ->assertJsonPath('episodes.0.episode_label', 'Episode 2 · Re-exposure')
+            ->assertJsonPath('episodes.0.plan_type', 'two_dose_booster')
+            ->assertJsonPath('episodes.0.status', 'ACTIVE')
+            ->assertJsonPath('episodes.0.has_booster', true)
+            ->assertJsonPath('episodes.0.progress.completed_doses', 1)
+            ->assertJsonPath('episodes.0.progress.total_doses', 2)
+            ->assertJsonPath('episodes.0.doses.0.period', 'Booster 1')
+            ->assertJsonPath('episodes.0.doses.0.dose_number', 0)
+            ->assertJsonPath('episodes.0.doses.0.status', 'completed')
+            ->assertJsonPath('episodes.0.doses.1.period', 'Booster 2')
+            ->assertJsonPath('episodes.0.doses.1.dose_number', 3)
+            ->assertJsonPath('episodes.0.doses.1.status', 'scheduled')
+            // Episode 1 (index 1, older) completely isolated
+            ->assertJsonPath('episodes.1.bite_id', $ep1->bite_id)
+            ->assertJsonPath('episodes.1.episode_number', 1)
+            ->assertJsonPath('episodes.1.episode_type', 'primary')
+            ->assertJsonPath('episodes.1.episode_label', 'Episode 1 · Primary PEP')
+            ->assertJsonPath('episodes.1.plan_type', 'full_pep')
+            ->assertJsonPath('episodes.1.status', 'COMPLETED')
+            ->assertJsonPath('episodes.1.has_booster', false)
+            ->assertJsonPath('episodes.1.progress.completed_doses', 3)
+            ->assertJsonPath('episodes.1.progress.total_doses', 3)
+            ->assertJsonPath('episodes.1.doses.0.period', 'Day 0')
+            ->assertJsonPath('episodes.1.doses.0.status', 'completed')
+            ->assertJsonPath('episodes.1.doses.1.period', 'Day 3')
+            ->assertJsonPath('episodes.1.doses.1.status', 'completed')
+            ->assertJsonPath('episodes.1.doses.2.period', 'Day 7')
+            ->assertJsonPath('episodes.1.doses.2.status', 'completed');
+
+        $this->assertCount(2, $response->json('episodes.0.doses'));
+        $this->assertCount(3, $response->json('episodes.1.doses'));
+    }
+
+    public function test_vaccination_card_handles_single_booster_and_no_vaccine_plans(): void
+    {
+        $clinic  = Clinic::create(['name' => 'Plan Types Clinic']);
+        $staff   = $this->registrationStaff($clinic);
+        $account = $this->account();
+
+        // Patient A: single_booster plan
+        $patientA = Patient::create([
+            'clinic_id'           => $clinic->id,
+            'first_name'          => 'Elena',
+            'last_name'           => 'Reyes',
+            'gender'              => 'female',
+            'registration_source' => 'mobile',
+        ]);
+        $account->patients()->attach($patientA, [
+            'relationship' => 'self',
+            'status'       => 'verified',
+            'verified_at'  => now(),
+        ]);
+
+        $incA = \App\Models\BiteIncident::create([
+            'clinic_id'      => $clinic->id,
+            'patient_id'     => $patientA->patient_id,
+            'episode_number' => 2,
+            'episode_type'   => 're_exposure',
+            'bite_date'      => now()->toDateString(),
+            'exposure_type'  => 'bite',
+            'severity'       => 'moderate',
+            'animal_type'    => 'dog',
+            'animal_status'  => 'owned',
+            'status'         => 'completed',
+            'created_by'     => $staff->id,
+        ]);
+
+        \App\Models\TreatmentPlan::create([
+            'clinic_id'         => $clinic->id,
+            'bite_id'           => $incA->bite_id,
+            'patient_id'        => $patientA->patient_id,
+            'plan_type'         => 'single_booster',
+            'status'            => 'completed',
+            'ordered_dose_days' => [0],
+        ]);
+
+        \App\Models\TreatmentRecord::create([
+            'clinic_id'      => $clinic->id,
+            'patient_id'     => $patientA->patient_id,
+            'bite_id'        => $incA->bite_id,
+            'dose_number'    => 0,
+            'status'         => 'completed',
+            'treatment_date' => now()->toDateString(),
+        ]);
+
+        Sanctum::actingAs($account);
+
+        $this->getJson("/api/mobile/patients/{$patientA->patient_id}/vaccination-card")
+            ->assertOk()
+            ->assertJsonCount(1, 'episodes')
+            ->assertJsonPath('status', 'COMPLETED')
+            ->assertJsonPath('has_booster', true)
+            ->assertJsonPath('progress.completed_doses', 1)
+            ->assertJsonPath('progress.total_doses', 1)
+            ->assertJsonPath('episodes.0.plan_type', 'single_booster')
+            ->assertJsonCount(1, 'episodes.0.doses')
+            ->assertJsonPath('episodes.0.doses.0.period', 'Booster 1')
+            ->assertJsonPath('episodes.0.doses.0.dose_number', 0)
+            ->assertJsonPath('episodes.0.doses.0.status', 'completed');
+
+        // Patient B: no_vaccine plan
+        $patientB = Patient::create([
+            'clinic_id'           => $clinic->id,
+            'first_name'          => 'Lito',
+            'last_name'           => 'Reyes',
+            'gender'              => 'male',
+            'registration_source' => 'mobile',
+        ]);
+        $account->patients()->attach($patientB, [
+            'relationship' => 'child',
+            'status'       => 'verified',
+            'verified_at'  => now(),
+        ]);
+
+        $incB = \App\Models\BiteIncident::create([
+            'clinic_id'      => $clinic->id,
+            'patient_id'     => $patientB->patient_id,
+            'episode_number' => 1,
+            'episode_type'   => 'primary',
+            'bite_date'      => now()->toDateString(),
+            'exposure_type'  => 'lick',
+            'severity'       => 'minor',
+            'animal_type'    => 'dog',
+            'animal_status'  => 'owned',
+            'status'         => 'completed',
+            'created_by'     => $staff->id,
+        ]);
+
+        \App\Models\TreatmentPlan::create([
+            'clinic_id'         => $clinic->id,
+            'bite_id'           => $incB->bite_id,
+            'patient_id'        => $patientB->patient_id,
+            'plan_type'         => 'no_vaccine',
+            'status'            => 'completed',
+            'ordered_dose_days' => [],
+        ]);
+
+        $this->getJson("/api/mobile/patients/{$patientB->patient_id}/vaccination-card")
+            ->assertOk()
+            ->assertJsonCount(1, 'episodes')
+            ->assertJsonPath('status', 'COMPLETED')
+            ->assertJsonPath('has_booster', false)
+            ->assertJsonPath('progress.completed_doses', 0)
+            ->assertJsonPath('progress.total_doses', 0)
+            ->assertJsonPath('progress.dose_label', 'No vaccine required')
+            ->assertJsonCount(0, 'doses')
+            ->assertJsonPath('episodes.0.plan_type', 'no_vaccine')
+            ->assertJsonPath('episodes.0.status', 'COMPLETED')
+            ->assertJsonPath('episodes.0.progress.dose_label', 'No vaccine required')
+            ->assertJsonCount(0, 'episodes.0.doses');
+    }
 }

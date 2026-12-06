@@ -3,6 +3,7 @@
 namespace App\Services;
 
 use App\Models\Appointment;
+use App\Models\BiteIncident;
 use App\Models\BiteIncidentIntake;
 use App\Models\Clinic;
 use App\Models\Patient;
@@ -24,7 +25,7 @@ class MobileVaccinationCardService
      * Returns null when the patient is not found or the account linkage is not
      * yet verified (callers should map null to a 404 response).
      *
-     * @return array{clinic:array,patient:array,card:array,card_token:string,qr_payload:string,status:string,has_booster:bool,progress:array,doses:array}|null
+     * @return array{clinic:array,patient:array,card:array,card_token:string,qr_payload:string,status:string,has_booster:bool,progress:array,doses:array,referral:?array,referrals:array,episodes:array}|null
      */
     public function buildCard(Patient $patientObj): ?array
     {
@@ -35,33 +36,42 @@ class MobileVaccinationCardService
         }
 
         $clinic = $patientObj->clinic ?? Clinic::find($patientObj->clinic_id);
+        $referralService = app(PatientReferralSyncService::class);
 
-        // Fetch the most recent non-voided bite incident (tie-break by bite_id desc for same-day episodes)
-        $incident = $patientObj->biteIncidents()
-            ->whereNotIn('status', ['void', 'voided', 'duplicate', 'cancelled'])
+        // Fetch all non-voided bite incidents ordered newest → oldest
+        // Use explicit whereNull('status') so rows with NULL status are not dropped by SQL NOT IN.
+        $incidents = $patientObj->biteIncidents()
+            ->with('treatmentPlan')
+            ->where(function ($q) {
+                $q->whereNull('status')
+                  ->orWhereNotIn('status', ['void', 'voided', 'duplicate', 'cancelled']);
+            })
+            ->orderByDesc('episode_number')
             ->orderByDesc('bite_date')
             ->orderByDesc('bite_id')
-            ->first();
+            ->get();
 
-        $isTransferredOut = $incident && $incident->isTransferredOut();
+        $episodes = [];
+        $referralsByBiteId = [];
 
-        // Fetch Treatment Card details (Form 3), scoped to the referred episode when transferred out
-        $treatmentCard = $isTransferredOut
-            ? TagoloanTreatmentCard::where('patient_id', $patientObj->patient_id)
-                ->where('bite_id', $incident->bite_id)
-                ->latest()
-                ->first()
-            : TagoloanTreatmentCard::where('patient_id', $patientObj->patient_id)
-                ->latest()
-                ->first();
+        if ($incidents->isEmpty()) {
+            $episodes[] = $this->buildEpisodeCard($patientObj, null, $clinic, $referralService, 1);
+        } else {
+            $totalIncidents = $incidents->count();
+            foreach ($incidents as $idx => $incident) {
+                $fallbackNumber = $totalIncidents - $idx;
+                $episodeCard = $this->buildEpisodeCard($patientObj, $incident, $clinic, $referralService, $fallbackNumber);
+                $episodes[] = $episodeCard;
+                if ($episodeCard['referral'] !== null) {
+                    $referralsByBiteId[(int) $incident->bite_id] = $episodeCard['referral'];
+                }
+            }
+        }
 
-        $referralService = app(PatientReferralSyncService::class);
-        $activeReferralSlip = $isTransferredOut
-            ? $referralService->buildReferralSlip($patientObj, $incident, null, null, $treatmentCard)
-            : null;
+        $latestEpisode = $episodes[0];
 
         // Also include any historical referral slips for this patient (excluding void/cancelled),
-        // reusing $activeReferralSlip when matching the latest incident to avoid duplicate queries.
+        // reusing already-built episode referral slips to avoid duplicate queries.
         $allReferrals = $patientObj->biteIncidents()
             ->whereNotIn('status', ['void', 'voided', 'duplicate', 'cancelled'])
             ->where(function ($q) {
@@ -73,9 +83,10 @@ class MobileVaccinationCardService
             })
             ->orderByRaw('COALESCE(transferred_at, updated_at, bite_date) desc')
             ->get()
-            ->map(function ($refIncident) use ($patientObj, $incident, $activeReferralSlip, $referralService) {
-                if ($activeReferralSlip && $incident && (int) $refIncident->bite_id === (int) $incident->bite_id) {
-                    return $activeReferralSlip;
+            ->map(function ($refIncident) use ($patientObj, $referralsByBiteId, $referralService) {
+                $biteId = (int) $refIncident->bite_id;
+                if (isset($referralsByBiteId[$biteId])) {
+                    return $referralsByBiteId[$biteId];
                 }
 
                 return $referralService->buildReferralSlip($patientObj, $refIncident);
@@ -83,13 +94,76 @@ class MobileVaccinationCardService
             ->values()
             ->all();
 
-        // Latest treatment / dose records (one per dose_number).
-        // When the latest episode is transferred out, scope strictly to that episode so prior-episode
-        // doses do not contradict the current episode's referral slip.
+        $qrPayload = url("/verify/card/{$patientObj->card_token}");
+
+        return [
+            'clinic' => [
+                'name'                          => $clinic?->name ?? 'TAGOLOAN ANIMAL BITE TREATMENT CENTER',
+                'doh_accreditation_no'          => $clinic?->doh_accreditation_no ?? '—',
+                'philhealth_accreditation_no'   => $clinic?->philhealth_accreditation_no ?? '—',
+                'address'                       => $clinic?->address ?? 'Poblacion, Tagoloan, Misamis Oriental',
+                'contact_number'                => $clinic?->contact_number ?? '—',
+            ],
+            'patient' => [
+                'patient_id'      => $patientObj->patient_id,
+                'patient_number'  => $patientObj->patient_number ?: 'Pending',
+                'full_name'       => "{$patientObj->last_name}, {$patientObj->first_name}"
+                    . ($patientObj->middle_name ? " {$patientObj->middle_name}" : ''),
+                'first_name'      => $patientObj->first_name,
+                'last_name'       => $patientObj->last_name,
+                'age'             => $patientObj->age,
+                'gender'          => $patientObj->gender ? ucfirst((string) $patientObj->gender) : '—',
+                'date_of_birth'   => $patientObj->date_of_birth
+                    ? Carbon::parse($patientObj->date_of_birth)->format('F j, Y')
+                    : '—',
+                'philhealth_no'     => $patientObj->details?->philhealth_no ?: '—',
+                'philhealth_status' => $patientObj->details?->philhealth_status ?: '—',
+                'address'           => $patientObj->address ?: '—',
+            ],
+            'card'        => $latestEpisode['card'],
+            'card_token'  => $patientObj->card_token,
+            'qr_payload'  => $qrPayload,
+            'status'      => $latestEpisode['status'],
+            'has_booster' => $latestEpisode['has_booster'],
+            'progress'    => $latestEpisode['progress'],
+            'doses'       => $latestEpisode['doses'],
+            'referral'    => $latestEpisode['referral'],
+            'referrals'   => $allReferrals,
+            'episodes'    => $episodes,
+        ];
+    }
+
+    /**
+     * Build an isolated vaccination card payload for a single bite episode.
+     * When $incident is null (legacy patient with unlinked records), falls back
+     * to patient-level treatment records, appointments, and treatment card.
+     */
+    protected function buildEpisodeCard(
+        Patient $patientObj,
+        ?BiteIncident $incident,
+        ?Clinic $clinic,
+        ?PatientReferralSyncService $referralService = null,
+        int $fallbackEpisodeNumber = 1
+    ): array {
+        $referralService ??= app(PatientReferralSyncService::class);
+        $isTransferredOut = $incident !== null && $incident->isTransferredOut();
+
+        // Fetch Treatment Card details (Form 3), strictly scoped to $incident->bite_id when present
+        $treatmentCardQuery = TagoloanTreatmentCard::where('patient_id', $patientObj->patient_id);
+        if ($incident !== null) {
+            $treatmentCardQuery->where('bite_id', $incident->bite_id);
+        }
+        $treatmentCard = $treatmentCardQuery->latest()->first();
+
+        $activeReferralSlip = $isTransferredOut
+            ? $referralService->buildReferralSlip($patientObj, $incident, null, null, $treatmentCard)
+            : null;
+
+        // Latest treatment / dose records (one per dose_number), strictly scoped to episode when present
         $treatmentRecordsQuery = $patientObj->treatmentRecords()
             ->whereNotNull('dose_number')
             ->whereNull('voided_at');
-        if ($isTransferredOut) {
+        if ($incident !== null) {
             $treatmentRecordsQuery->where('bite_id', $incident->bite_id);
         }
         $treatmentRecords = $treatmentRecordsQuery
@@ -98,11 +172,11 @@ class MobileVaccinationCardService
             ->unique('dose_number')
             ->keyBy('dose_number');
 
-        // Latest follow-up appointments (one per dose_number)
+        // Latest follow-up appointments (one per dose_number), strictly scoped to episode when present
         $appointmentsQuery = Appointment::where('patient_id', $patientObj->patient_id)
             ->whereNotNull('dose_number')
             ->where('status', '!=', 'cancelled');
-        if ($isTransferredOut) {
+        if ($incident !== null) {
             $appointmentsQuery->where('bite_id', $incident->bite_id);
         }
         $appointments = $appointmentsQuery
@@ -121,46 +195,70 @@ class MobileVaccinationCardService
             ?? $treatmentCard?->card_date
             ?? $incident?->bite_date;
 
-        // Detect active booster protocol
-        // Legacy auto-scheduled routine placeholders do NOT activate the booster timeline.
-        $hasBoosterRecord = $treatmentRecords->has(90) || $treatmentRecords->has(365) ||
-            $treatmentRecords->contains(function ($r) {
-                return ($r->dose_number >= 90 && ($r->status === 'completed' || !empty($r->treatment_date))) ||
-                       (str_contains(strtolower($r->remarks ?? ''), 'booster') &&
-                        !str_contains(strtolower($r->remarks ?? ''), 'auto-scheduled'));
+        // Resolve plan type from Doctor-approved TreatmentPlan (and episode re-exposure flag)
+        $explicitPlanType = $incident?->treatmentPlan?->plan_type;
+        $isReExposure = $incident !== null && $incident->isReExposure();
+        $resolvedPlanType = $explicitPlanType ?: ($isReExposure ? 'two_dose_booster' : 'full_pep');
+
+        $standardDoses = [];
+        $hasBooster = false;
+
+        if ($resolvedPlanType === 'no_vaccine' && !$isTransferredOut) {
+            $standardDoses = [];
+            $hasBooster = false;
+        } elseif ($resolvedPlanType === 'single_booster') {
+            $standardDoses = [
+                0 => ['name' => 'Booster 1', 'offset' => 0],
+            ];
+            $hasBooster = true;
+        } elseif ($resolvedPlanType === 'two_dose_booster') {
+            $standardDoses = [
+                0 => ['name' => 'Booster 1', 'offset' => 0],
+                3 => ['name' => 'Booster 2', 'offset' => 3],
+            ];
+            $hasBooster = true;
+        } else {
+            // Standard full_pep (default)
+            // Detect legacy booster protocol (dose_number 90/365 or booster appointment/card)
+            // Legacy auto-scheduled routine placeholders do NOT activate the booster timeline.
+            $hasBoosterRecord = $treatmentRecords->has(90) || $treatmentRecords->has(365) ||
+                $treatmentRecords->contains(function ($r) {
+                    return ($r->dose_number >= 90 && ($r->status === 'completed' || !empty($r->treatment_date))) ||
+                           (str_contains(strtolower($r->remarks ?? ''), 'booster') &&
+                            !str_contains(strtolower($r->remarks ?? ''), 'auto-scheduled'));
+                });
+
+            $hasBoosterAppt = $appointments->contains(function ($a) {
+                $notes = strtolower($a->notes ?? '');
+                $type  = strtolower($a->appointment_type ?? '');
+                return $type === 'booster'
+                    || str_contains($notes, 'booster re-exposure')
+                    || (in_array($a->dose_number, [90, 365]) && !str_contains($notes, 'auto-scheduled'));
             });
 
-        $hasBoosterAppt = $appointments->contains(function ($a) {
-            $notes = strtolower($a->notes ?? '');
-            $type  = strtolower($a->appointment_type ?? '');
-            return $type === 'booster'
-                || str_contains($notes, 'booster re-exposure')
-                || (in_array($a->dose_number, [90, 365]) && !str_contains($notes, 'auto-scheduled'));
-        });
+            $isBoosterEpisode = $treatmentCard &&
+                ($treatmentCard->is_booster || strtolower($treatmentCard->protocol ?? '') === 'booster');
 
-        $isBoosterEpisode = $treatmentCard &&
-            ($treatmentCard->is_booster || strtolower($treatmentCard->protocol ?? '') === 'booster');
+            $hasBooster = $hasBoosterRecord || $hasBoosterAppt || $isBoosterEpisode;
 
-        $hasBooster = $hasBoosterRecord || $hasBoosterAppt || $isBoosterEpisode;
+            // Day 28 only shown when an actual completed record exists for it
+            $hasDay28 = $treatmentRecords->has(28) &&
+                ($treatmentRecords->get(28)?->status === 'completed' ||
+                 !empty($treatmentRecords->get(28)?->treatment_date));
 
-        // Day 28 only shown when an actual completed record exists for it
-        $hasDay28 = $treatmentRecords->has(28) &&
-            ($treatmentRecords->get(28)?->status === 'completed' ||
-             !empty($treatmentRecords->get(28)?->treatment_date));
+            $standardDoses = [
+                0 => ['name' => 'Day 0', 'offset' => 0],
+                3 => ['name' => 'Day 3', 'offset' => 3],
+                7 => ['name' => 'Day 7', 'offset' => 7],
+            ];
 
-        // Build the applicable dose map (DOH 2-site ID primary: Day 0, 3, 7)
-        $standardDoses = [
-            0 => ['name' => 'Day 0', 'offset' => 0],
-            3 => ['name' => 'Day 3', 'offset' => 3],
-            7 => ['name' => 'Day 7', 'offset' => 7],
-        ];
-
-        if ($hasDay28) {
-            $standardDoses[28] = ['name' => 'Day 28', 'offset' => 28];
-        }
-        if ($hasBooster) {
-            $standardDoses[90]  = ['name' => 'Booster 1', 'offset' => 90];
-            $standardDoses[365] = ['name' => 'Booster 2', 'offset' => 365];
+            if ($hasDay28) {
+                $standardDoses[28] = ['name' => 'Day 28', 'offset' => 28];
+            }
+            if ($hasBooster) {
+                $standardDoses[90]  = ['name' => 'Booster 1', 'offset' => 90];
+                $standardDoses[365] = ['name' => 'Booster 2', 'offset' => 365];
+            }
         }
 
         $dosesList           = [];
@@ -174,15 +272,15 @@ class MobileVaccinationCardService
             $record = $treatmentRecords->get($doseNum);
             $appt   = $appointments->get($doseNum);
 
-            $isCompleted     = false;
-            $status          = 'pending';
-            $scheduledDate   = null;
+            $isCompleted      = false;
+            $status           = 'pending';
+            $scheduledDate    = null;
             $administeredDate = null;
-            $vaccineBrand    = '—';
-            $batchNo         = '—';
-            $route           = 'ID';
-            $remarks         = null;
-            $treatmentId     = null;
+            $vaccineBrand     = '—';
+            $batchNo          = '—';
+            $route            = 'ID';
+            $remarks          = null;
+            $treatmentId      = null;
 
             if ($record) {
                 $treatmentId      = $record->treatment_id;
@@ -257,7 +355,8 @@ class MobileVaccinationCardService
         }
 
         $totalDoses     = count($standardDoses);
-        $isAllCompleted = $completedDosesCount >= $totalDoses && $totalDoses > 0;
+        $isNoVaccine    = $resolvedPlanType === 'no_vaccine' && !$isTransferredOut;
+        $isAllCompleted = $isNoVaccine || ($completedDosesCount >= $totalDoses && $totalDoses > 0);
         $cardStatus     = $isTransferredOut
             ? 'TRANSFERRED'
             : ($isAllCompleted
@@ -281,59 +380,52 @@ class MobileVaccinationCardService
             ? ($completedDosesCount > 0
                 ? "{$completedDosesCount} of {$totalDoses} doses · Referred"
                 : 'Referred prior to vaccination')
-            : ($completedDosesCount > 0
-                ? "{$completedDosesCount} of {$totalDoses} doses"
-                : ($day0Date ? "0 of {$totalDoses} doses" : 'Pending Day 0'));
+            : ($isNoVaccine
+                ? 'No vaccine required'
+                : ($completedDosesCount > 0
+                    ? "{$completedDosesCount} of {$totalDoses} doses"
+                    : ($day0Date ? "0 of {$totalDoses} doses" : 'Pending Day 0')));
 
-        $qrPayload = url("/verify/card/{$patientObj->card_token}");
+        $episodeNumber = (int) ($incident?->episode_number ?? $fallbackEpisodeNumber);
+        $episodeType   = $incident?->episode_type ?: 'primary';
+        $episodeTypeLabel = match ($episodeType) {
+            're_exposure'        => 'Re-exposure',
+            'primary'            => 'Primary PEP',
+            'pending_assessment' => 'Pending Assessment',
+            default              => Str::title(str_replace('_', ' ', (string) $episodeType)),
+        };
+
+        $episodeQrPayload = $incident !== null
+            ? url("/verify/card/{$patientObj->card_token}?episode={$incident->bite_id}")
+            : url("/verify/card/{$patientObj->card_token}");
 
         return [
-            'clinic' => [
-                'name'                          => $clinic?->name ?? 'TAGOLOAN ANIMAL BITE TREATMENT CENTER',
-                'doh_accreditation_no'          => $clinic?->doh_accreditation_no ?? '—',
-                'philhealth_accreditation_no'   => $clinic?->philhealth_accreditation_no ?? '—',
-                'address'                       => $clinic?->address ?? 'Poblacion, Tagoloan, Misamis Oriental',
-                'contact_number'                => $clinic?->contact_number ?? '—',
-            ],
-            'patient' => [
-                'patient_id'      => $patientObj->patient_id,
-                'patient_number'  => $patientObj->patient_number ?: 'Pending',
-                'full_name'       => "{$patientObj->last_name}, {$patientObj->first_name}"
-                    . ($patientObj->middle_name ? " {$patientObj->middle_name}" : ''),
-                'first_name'      => $patientObj->first_name,
-                'last_name'       => $patientObj->last_name,
-                'age'             => $patientObj->age,
-                'gender'          => $patientObj->gender ? ucfirst((string) $patientObj->gender) : '—',
-                'date_of_birth'   => $patientObj->date_of_birth
-                    ? Carbon::parse($patientObj->date_of_birth)->format('F j, Y')
-                    : '—',
-                'philhealth_no'     => $patientObj->details?->philhealth_no ?: '—',
-                'philhealth_status' => $patientObj->details?->philhealth_status ?: '—',
-                'address'           => $patientObj->address ?: '—',
-            ],
-            'card' => [
-                'registry_no'           => $treatmentCard?->registry_no ?? $incident?->case_number ?? '—',
-                'hospital_no'           => $treatmentCard?->hospital_no ?? $patientObj->details?->hospital_no ?? '—',
-                'exposure_category'     => $exposureCategory,
-                'animal_type'           => $animalType,
-                'date_of_exposure'      => $exposureDate,
+            'bite_id'        => $incident?->bite_id,
+            'episode_number' => $episodeNumber,
+            'episode_type'   => $episodeType,
+            'episode_label'  => "Episode {$episodeNumber} · {$episodeTypeLabel}",
+            'plan_type'      => $resolvedPlanType,
+            'qr_payload'     => $episodeQrPayload,
+            'status'         => $cardStatus,
+            'has_booster'    => $hasBooster,
+            'card'           => [
+                'registry_no'            => $treatmentCard?->registry_no ?? $incident?->case_number ?? '—',
+                'hospital_no'            => $treatmentCard?->hospital_no ?? $patientObj->details?->hospital_no ?? '—',
+                'exposure_category'      => $exposureCategory,
+                'animal_type'            => $animalType,
+                'date_of_exposure'       => $exposureDate,
                 'date_treatment_started' => $treatmentStartDate,
-                'place_of_exposure'     => $incident?->bite_place ?: '—',
+                'place_of_exposure'      => $incident?->bite_place ?: '—',
             ],
-            'card_token' => $patientObj->card_token,
-            'qr_payload' => $qrPayload,
-            'status'     => $cardStatus,
-            'has_booster' => $hasBooster,
-            'progress' => [
+            'progress'       => [
                 'completed_doses' => $completedDosesCount,
                 'total_doses'     => $totalDoses,
                 'dose_label'      => $doseLabel,
                 'next_dose'       => $nextScheduledDose,
                 'has_booster'     => $hasBooster,
             ],
-            'doses' => $dosesList,
-            'referral' => $activeReferralSlip,
-            'referrals' => $allReferrals,
+            'doses'          => $dosesList,
+            'referral'       => $activeReferralSlip,
         ];
     }
 

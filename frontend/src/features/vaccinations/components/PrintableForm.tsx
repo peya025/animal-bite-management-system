@@ -102,6 +102,12 @@ export interface PrintableFormRecord {
   doses?: PrintableTreatmentRecord[];
   selected_consultation_id?: number | null;
   appointments?: any[];
+  prior_primary_pep?: {
+    bite_id?: number;
+    episode_number?: number | null;
+    bite_date?: string | null;
+    treatment_records?: PrintableTreatmentRecord[];
+  } | null;
 }
 
 export interface PrintableFormProps {

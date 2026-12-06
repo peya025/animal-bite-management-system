@@ -351,6 +351,96 @@ class TagoloanTreatmentCardService
             ];
         })->values();
 
+        $currentPlanType = strtolower(trim((string) ($latestBite?->treatmentPlan?->plan_type ?? '')));
+        $isCurrentBoosterPlan = in_array($currentPlanType, ['single_booster', 'two_dose_booster'], true);
+
+        $priorPrimaryPep = null;
+        $priorBiteSummary = [
+            'has_past_bite' => false,
+            'past_bite_dates' => null,
+            'pep_completed' => false,
+        ];
+
+        if ($latestBite) {
+            $priorIncidents = BiteIncident::with('treatmentPlan')
+                ->where('clinic_id', $clinicId)
+                ->where('patient_id', $patientId)
+                ->where('bite_id', '<', $latestBite->bite_id)
+                ->when($latestBite->episode_number !== null, fn ($q) => $q->where(function ($sub) use ($latestBite) {
+                    $sub->whereNull('episode_number')
+                        ->orWhere('episode_number', '<', $latestBite->episode_number);
+                }))
+                ->orderByDesc('episode_number')
+                ->orderByDesc('bite_id')
+                ->get();
+
+            if ($priorIncidents->isNotEmpty()) {
+                $priorDates = $priorIncidents
+                    ->pluck('bite_date')
+                    ->filter()
+                    ->map(fn ($d) => Carbon::parse($d)->format('M d, Y'))
+                    ->unique()
+                    ->values()
+                    ->all();
+
+                $priorBiteSummary['has_past_bite'] = true;
+                $priorBiteSummary['past_bite_dates'] = !empty($priorDates) ? implode(', ', $priorDates) : null;
+
+                // Find the most recent strictly prior completed primary PEP episode
+                $priorPrimaryCandidate = $priorIncidents->first(function (BiteIncident $inc) use ($clinicId, $patientId) {
+                    $pType = strtolower(trim((string) ($inc->treatmentPlan?->plan_type ?? '')));
+                    if (in_array($pType, ['single_booster', 'two_dose_booster', 'no_vaccine'], true)) {
+                        return false;
+                    }
+
+                    return TreatmentRecord::where('clinic_id', $clinicId)
+                        ->where('patient_id', $patientId)
+                        ->where('bite_id', $inc->bite_id)
+                        ->whereNull('voided_at')
+                        ->where('status', 'completed')
+                        ->whereIn('dose_number', [7, 14, 28])
+                        ->exists();
+                });
+
+                if ($priorPrimaryCandidate) {
+                    $priorBiteSummary['pep_completed'] = true;
+
+                    // Only attach prior primary PEP records for Patient Copy backfill when current episode is a booster
+                    if ($isCurrentBoosterPlan) {
+                        $priorRecords = TreatmentRecord::with('administeredBy')
+                            ->where('clinic_id', $clinicId)
+                            ->where('patient_id', $patientId)
+                            ->where('bite_id', $priorPrimaryCandidate->bite_id)
+                            ->whereNull('voided_at')
+                            ->where('status', 'completed')
+                            ->whereIn('dose_number', [0, 3, 7, 14, 28])
+                            ->orderBy('dose_number', 'asc')
+                            ->orderBy('treatment_id', 'asc')
+                            ->get();
+
+                        if ($priorRecords->isNotEmpty()) {
+                            $priorPrimaryPep = [
+                                'bite_id' => $priorPrimaryCandidate->bite_id,
+                                'episode_number' => $priorPrimaryCandidate->episode_number,
+                                'bite_date' => $priorPrimaryCandidate->bite_date
+                                    ? Carbon::parse($priorPrimaryCandidate->bite_date)->format('Y-m-d')
+                                    : null,
+                                'treatment_records' => $priorRecords,
+                            ];
+                        }
+                    }
+                } elseif ($isCurrentBoosterPlan) {
+                    // Prior primary PEP was verified externally even though earlier system episode(s) had no local Day 7
+                    $priorBiteSummary['pep_completed'] = true;
+                }
+            } elseif ($isCurrentBoosterPlan || $latestBite->episode_type === 're_exposure') {
+                // Prior PEP verified externally/verbally without an earlier system episode
+                $priorBiteSummary['has_past_bite'] = true;
+                $priorBiteSummary['past_bite_dates'] = $latestIntake?->prior_pep_date ?: null;
+                $priorBiteSummary['pep_completed'] = true;
+            }
+        }
+
         return [
             'clinic' => [
                 'name' => $clinic->name ?? 'TAGOLOAN ANIMAL BITE TREATMENT CENTER',
@@ -397,6 +487,8 @@ class TagoloanTreatmentCardService
             'treatment_records' => $treatmentRecords,
             'prophylaxis_records' => $prophylaxisRecords,
             'appointments' => $appointments,
+            'prior_primary_pep' => $priorPrimaryPep,
+            'prior_bite_summary' => $priorBiteSummary,
         ];
     }
 

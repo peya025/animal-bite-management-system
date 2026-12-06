@@ -291,9 +291,26 @@ export default function PatientList() {
   };
 
   /**
+   * Helper to detect a new un-checked-in bite consultation booking (e.g. from mobile)
+   * that supersedes a prior closed/transferred/Category I episode.
+   */
+  const hasNewConsultationBooking = (p: Patient | any): boolean => {
+    const appts: any[] = p?.appointments || [];
+    const biteIncidents: any[] = p?.bite_incidents || p?.biteIncidents || [];
+    const latestIncident = biteIncidents[0];
+    return appts.some((a: any) => {
+      if (a.appointment_type !== 'consultation') return false;
+      if (!['pending', 'scheduled', 'confirmed', 'missed'].includes(a.status)) return false;
+      return !a.bite_id || !latestIncident || Number(a.bite_id) !== Number(latestIncident.bite_id);
+    });
+  };
+
+  /**
    * Helper to check whether the patient's current visit or episode outcome is Transferred/Referred.
    */
   const isTransferredReferral = (p: Patient | any): boolean => {
+    if (hasNewConsultationBooking(p)) return false;
+
     const treatmentStatus = String(p?.treatment_status || '').toLowerCase();
     const caseStatus = String(p?.case_status || '').toLowerCase();
     if (treatmentStatus === 'transferred_referred' || caseStatus === 'transferred_out') {
@@ -337,7 +354,7 @@ export default function PatientList() {
    * and confirmed that no nurse-administered treatment (PEP vaccine, tetanus prophylaxis, RIG) is required.
    */
   const isCategory1NoTreatmentRequired = (p: Patient | any): boolean => {
-    if (isTransferredReferral(p)) return false;
+    if (isTransferredReferral(p) || hasNewConsultationBooking(p)) return false;
 
     if (p?.is_category1_no_treatment !== undefined && p?.is_category1_no_treatment !== null) {
       return Boolean(p.is_category1_no_treatment);
@@ -1291,7 +1308,7 @@ export default function PatientList() {
       };
     }
 
-    if (inactiveQueue && !activeQueue) {
+    if (inactiveQueue && !activeQueue && !hasNewConsultationBooking(p)) {
       if (inactiveQueue.status === 'completed') {
         let station: string;
         if (inactiveQueue.visit_type === 'new_case' || inactiveQueue.visit_type === 'consultation') {

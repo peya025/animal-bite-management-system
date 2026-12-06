@@ -309,7 +309,8 @@ table tr[role="button"]:focus {
   max-width: 100%;
   max-height: min(560px, 75vh);
   container-type: inline-size;
-  border-radius: 8px;
+  border-radius: 10px;
+  background-color: var(--bc-surface);
 }
 
 .bc-table-scroll-region:focus-visible {
@@ -325,11 +326,11 @@ table tr[role="button"]:focus {
 .bc-table-caption {
   caption-side: top;
   text-align: left;
-  padding: 6px 12px;
+  padding: 10px 14px 4px;
   font-size: 11.5px;
-  color: var(--bc-text-secondary);
-  background-color: var(--bc-surface-2);
-  border-bottom: 1px solid var(--bc-border);
+  color: var(--bc-text-muted);
+  background-color: transparent;
+  border-bottom: 0;
 }
 
 .bc-table-sort-btn {
@@ -342,7 +343,7 @@ table tr[role="button"]:focus {
   background: transparent;
   color: inherit;
   font: inherit;
-  font-weight: 700;
+  font-weight: 600;
   text-align: left;
   cursor: pointer;
 }
@@ -361,12 +362,37 @@ table tr[role="button"]:focus {
   position: sticky;
   top: 0;
   z-index: 2;
+  background-color: var(--bc-surface);
+  color: var(--bc-text-muted) !important;
+  font-size: 11px !important;
+  font-weight: 600 !important;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  padding: 10px 14px !important;
+  border-bottom: 1px solid var(--bc-border) !important;
+  white-space: nowrap;
+}
+
+.bc-table-scroll-region tbody td,
+.bc-table-scroll-region tbody th {
+  padding: 11px 14px !important;
+  border-bottom: 1px solid var(--bc-border) !important;
+  vertical-align: middle;
+  transition: background-color 0.12s ease;
+}
+
+.bc-table-scroll-region tbody tr:last-child td,
+.bc-table-scroll-region tbody tr:last-child th {
+  border-bottom: 0 !important;
+}
+
+.bc-table-scroll-region tbody tr.MuiTableRow-hover:hover td,
+.bc-table-scroll-region tbody tr.MuiTableRow-hover:hover th {
   background-color: var(--bc-surface-2);
-  border-bottom: 1px solid var(--bc-border);
 }
 
 .bc-table-scroll-region th[scope="row"] {
-  font-weight: 700;
+  font-weight: 600;
   text-align: left;
 }
 
@@ -1018,9 +1044,9 @@ dialog.bc-native-dialog::backdrop {
 .bc-triage-shell {
   container-type: inline-size;
   border: 1px solid var(--bc-border);
-  border-radius: 14px;
+  border-radius: 12px;
   background-color: var(--bc-surface);
-  box-shadow: var(--bc-card-shadow);
+  box-shadow: none;
   overflow: hidden;
 }
 
@@ -1029,34 +1055,34 @@ dialog.bc-native-dialog::backdrop {
   align-items: center;
   justify-content: space-between;
   flex-wrap: wrap;
-  gap: 10px 16px;
-  padding: 14px 20px;
+  gap: 8px 16px;
+  padding: 12px 18px;
   border-bottom: 1px solid var(--bc-border);
   background-color: var(--bc-surface);
 }
 
 .bc-triage-body {
-  padding: 16px 20px;
+  padding: 16px 18px;
   display: flex;
   flex-direction: column;
   gap: 14px;
-  background-color: var(--bc-surface-2);
+  background-color: var(--bc-surface);
 }
 
 .bc-triage-tier-label {
   display: flex;
   align-items: center;
-  gap: 8px;
-  font-size: 11px;
-  font-weight: 800;
-  letter-spacing: 0.06em;
+  gap: 7px;
+  font-size: 10.5px;
+  font-weight: 700;
+  letter-spacing: 0.05em;
   text-transform: uppercase;
-  color: var(--bc-text-secondary);
+  color: var(--bc-text-muted);
 }
 
 .bc-triage-dot {
-  inline-size: 8px;
-  block-size: 8px;
+  inline-size: 6px;
+  block-size: 6px;
   border-radius: 999px;
   flex-shrink: 0;
 }
@@ -1073,7 +1099,7 @@ dialog.bc-native-dialog::backdrop {
 .bc-triage-grid {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(min(220px, 100%), 1fr));
-  gap: 12px;
+  gap: 10px;
   align-items: stretch;
 }
 
@@ -1085,27 +1111,26 @@ dialog.bc-native-dialog::backdrop {
 .bc-triage-card {
   display: flex;
   flex-direction: column;
-  gap: 10px;
+  gap: 8px;
   width: 100%;
   min-inline-size: 0;
-  padding: 14px 16px;
-  border-radius: 12px;
+  padding: 16px;
+  border-radius: 16px;
   border: 1px solid var(--bc-border);
-  border-top: 3px solid var(--bc-border-strong);
   background-color: var(--bc-surface);
   color: var(--bc-text);
   font: inherit;
   text-align: left;
   cursor: pointer;
-  box-shadow: 0 1px 2px rgba(15, 23, 42, 0.04);
+  box-shadow: var(--bc-card-shadow);
 }
 
 .bc-triage-card--critical {
-  border-top-color: var(--bc-red);
+  border-color: var(--bc-border);
 }
 
 .bc-triage-card--warning {
-  border-top-color: var(--bc-amber);
+  border-color: var(--bc-border);
 }
 
 .bc-triage-card:focus-visible {
@@ -1116,15 +1141,17 @@ dialog.bc-native-dialog::backdrop {
 @media (hover: hover) {
   .bc-triage-card:hover {
     border-color: var(--bc-border-strong);
-    box-shadow: 0 6px 16px -4px rgba(15, 23, 42, 0.09);
+    background-color: var(--bc-surface);
+    box-shadow: var(--bc-card-shadow-hover);
+    transform: translateY(-1px);
   }
 
   .bc-triage-card--critical:hover {
-    border-top-color: var(--bc-red);
+    border-color: var(--bc-border-strong);
   }
 
   .bc-triage-card--warning:hover {
-    border-top-color: var(--bc-amber);
+    border-color: var(--bc-border-strong);
   }
 
   .bc-triage-card:hover .bc-triage-card-cta {
@@ -1143,21 +1170,21 @@ dialog.bc-native-dialog::backdrop {
 @media (prefers-reduced-motion: no-preference) {
   .bc-triage-card,
   .bc-triage-watch-row {
-    transition: border-color 0.14s ease, box-shadow 0.14s ease, background-color 0.14s ease;
+    transition: border-color 0.14s ease, background-color 0.14s ease;
   }
 }
 
 .bc-triage-card-head {
   display: flex;
-  align-items: flex-start;
+  align-items: center;
   justify-content: space-between;
-  gap: 10px;
+  gap: 8px;
 }
 
 .bc-triage-icon-badge {
-  inline-size: 30px;
-  block-size: 30px;
-  border-radius: 8px;
+  inline-size: 26px;
+  block-size: 26px;
+  border-radius: 6px;
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -1177,13 +1204,12 @@ dialog.bc-native-dialog::backdrop {
 .bc-triage-card-metric {
   display: flex;
   align-items: baseline;
-  gap: 6px;
-  margin-top: 2px;
+  gap: 5px;
 }
 
 .bc-triage-card-count {
-  font-size: 26px;
-  font-weight: 800;
+  font-size: 22px;
+  font-weight: 700;
   line-height: 1;
   font-variant-numeric: tabular-nums;
   letter-spacing: -0.02em;
@@ -1198,7 +1224,7 @@ dialog.bc-native-dialog::backdrop {
 }
 
 .bc-triage-card-unit {
-  font-size: 12px;
+  font-size: 11.5px;
   font-weight: 600;
   color: var(--bc-text-secondary);
 }
@@ -1206,14 +1232,14 @@ dialog.bc-native-dialog::backdrop {
 .bc-triage-card-body {
   display: flex;
   flex-direction: column;
-  gap: 4px;
+  gap: 3px;
   flex: 1 1 auto;
   min-inline-size: 0;
 }
 
 .bc-triage-card-title {
   margin: 0;
-  font-size: 13.5px;
+  font-size: 13px;
   font-weight: 700;
   color: var(--bc-text);
   line-height: 1.3;
@@ -1223,23 +1249,23 @@ dialog.bc-native-dialog::backdrop {
   margin: 0;
   font-size: 12px;
   color: var(--bc-text-secondary);
-  line-height: 1.45;
+  line-height: 1.4;
 }
 
 .bc-triage-card-footer {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  padding-top: 10px;
-  border-top: 1px solid var(--bc-border);
+  padding-top: 4px;
+  border-top: 0;
 }
 
 .bc-triage-card-cta {
   display: inline-flex;
   align-items: center;
   gap: 3px;
-  font-size: 12px;
-  font-weight: 700;
+  font-size: 11.5px;
+  font-weight: 600;
   color: var(--bc-text-secondary);
 }
 
@@ -1305,13 +1331,13 @@ dialog.bc-native-dialog::backdrop {
   display: inline-flex;
   align-items: center;
   padding: 2px 8px;
-  border-radius: 999px;
-  font-size: 11.5px;
-  font-weight: 700;
+  border-radius: 6px;
+  font-size: 11px;
+  font-weight: 600;
   font-variant-numeric: tabular-nums;
   background-color: var(--bc-amber-bg);
   color: var(--bc-amber-strong);
-  border: 1px solid var(--bc-amber-border);
+  border: 0;
   white-space: nowrap;
 }
 
@@ -1319,8 +1345,8 @@ dialog.bc-native-dialog::backdrop {
   display: inline-flex;
   align-items: center;
   gap: 2px;
-  font-size: 12px;
-  font-weight: 700;
+  font-size: 11.5px;
+  font-weight: 600;
   color: var(--bc-text-secondary);
   white-space: nowrap;
 }

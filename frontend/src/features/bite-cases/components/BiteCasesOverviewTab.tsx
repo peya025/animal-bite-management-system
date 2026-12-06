@@ -641,7 +641,7 @@ export function BiteCasesOverviewTab({
             tabIndex={0}
             role="region"
             aria-label="Reporting table by last completed stage"
-            sx={{ mt: 1.5, border: BC_BORDER }}
+            sx={{ mt: 1.5, border: BC_BORDER, borderRadius: '10px', bgcolor: 'var(--bc-surface)' }}
           >
             <Table size="small">
               <TableHead>

@@ -156,17 +156,17 @@ export function BiteCasesTreatmentTab({
               elevation={0}
               onClick={() => onDrillDownFilter({ status: step.status })}
               sx={{
-                p: 1.5,
+                p: 2,
                 textAlign: 'left',
-                borderRadius: '10px',
+                borderRadius: '16px',
                 border: BC_BORDER,
-                borderTop: `3px solid ${step.accent}`,
                 bgcolor: 'var(--bc-surface)',
+                boxShadow: 'var(--bc-card-shadow)',
                 cursor: 'pointer',
                 transition: 'border-color 0.15s ease, box-shadow 0.15s ease, transform 0.15s ease',
                 '&:hover': {
-                  borderColor: step.accent,
-                  boxShadow: '0 4px 12px rgba(15, 23, 42, 0.06)',
+                  borderColor: 'var(--bc-border-strong)',
+                  boxShadow: 'var(--bc-card-shadow-hover)',
                   transform: 'translateY(-1px)',
                 },
                 '&:hover .bc-row-arrow': {
@@ -180,7 +180,15 @@ export function BiteCasesTreatmentTab({
               }}
             >
               <Box sx={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 0.75 }}>
-                <Typography sx={{ fontSize: 12, fontWeight: 700, color: 'var(--bc-text-secondary)' }}>
+                <Typography
+                  sx={{
+                    fontSize: 11.5,
+                    fontWeight: 700,
+                    color: 'var(--bc-text-secondary)',
+                    textTransform: 'uppercase',
+                    letterSpacing: '0.04em',
+                  }}
+                >
                   {step.label}
                 </Typography>
                 <ChevronRightOutlined
@@ -194,10 +202,19 @@ export function BiteCasesTreatmentTab({
                   }}
                 />
               </Box>
-              <Typography sx={{ fontSize: 24, fontWeight: 800, color: 'var(--bc-text)', my: 0.35, lineHeight: 1.15 }}>
+              <Typography
+                sx={{
+                  fontSize: 28,
+                  fontWeight: 800,
+                  color: 'var(--bc-text)',
+                  my: 0.35,
+                  lineHeight: 1.1,
+                  letterSpacing: '-0.02em',
+                }}
+              >
                 {step.value}
               </Typography>
-              <Typography sx={{ fontSize: 11.5, color: 'var(--bc-text-secondary)', lineHeight: 1.3 }}>
+              <Typography sx={{ fontSize: 12, color: 'var(--bc-text-secondary)', lineHeight: 1.35 }}>
                 {step.hint}
               </Typography>
             </Paper>

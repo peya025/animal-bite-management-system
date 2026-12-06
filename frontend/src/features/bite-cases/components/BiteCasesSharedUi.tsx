@@ -56,14 +56,14 @@ export function SemanticChip({ label }: { label: string }) {
       size="small"
       label={label}
       sx={{
-        height: 24,
-        fontSize: '0.74rem',
+        height: 22,
+        fontSize: '0.72rem',
         fontWeight: 600,
         color: tone.color,
         bgcolor: tone.bg,
-        border: `1px solid ${tone.border}`,
-        borderRadius: '8px',
-        '& .MuiChip-label': { px: 1 },
+        border: 'none',
+        borderRadius: '6px',
+        '& .MuiChip-label': { px: 0.9 },
       }}
     />
   );

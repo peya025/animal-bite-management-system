@@ -66,7 +66,7 @@ class MobileHistoryService
                 }
             });
         })
-        ->with(['patient', 'biteIntake'])
+        ->with(['patient', 'biteIntake', 'biteIncident.treatmentPlan'])
         ->orderByRaw('COALESCE(scheduled_date, appointment_date) desc')
         ->get();
 
@@ -80,7 +80,7 @@ class MobileHistoryService
                       ->orWhereNotNull('treatment_date')
                       ->orWhereDate('scheduled_date', '<', Carbon::today());
                 })
-                ->with(['patient', 'biteIncident'])
+                ->with(['patient', 'biteIncident.treatmentPlan'])
                 ->orderByRaw('COALESCE(treatment_date, scheduled_date) desc')
                 ->get()
             : collect();
@@ -178,16 +178,18 @@ class MobileHistoryService
                 default     => 'scheduled',
             };
 
-            $isVaccination = str_contains($app->appointment_type ?? '', 'vaccination');
-            $doseName = null;
-            if ($app->dose_number !== null && isset(self::DOSE_NAME_MAP[$app->dose_number])) {
-                $doseName = self::DOSE_NAME_MAP[$app->dose_number];
-            } elseif (preg_match('/(Day \d+|Booster \d+)/i', $app->notes ?? '', $matches)) {
-                $doseName = $matches[1];
-            }
+            $isVaccination = str_contains($app->appointment_type ?? '', 'vaccination') || $app->appointment_type === 'booster';
+            $doseName = $this->resolveDoseName(
+                $app->dose_number !== null ? (int) $app->dose_number : null,
+                $app->biteIncident,
+                $app->appointment_type,
+                $app->notes
+            );
 
             if ($isVaccination) {
-                $title = $doseName ? "Anti-rabies vaccine · {$doseName}" : 'Vaccination appointment';
+                $title = $doseName
+                    ? "Anti-rabies vaccine · {$doseName}"
+                    : ($app->appointment_type === 'booster' ? 'Rabies Booster' : 'Vaccination appointment');
             } else {
                 $title = 'Bite consultation';
             }
@@ -258,25 +260,29 @@ class MobileHistoryService
      */
     private function formatVaccinations(Collection $vaccinations, array $patientMap): Collection
     {
-        $patientVaccinationCounts = [];
+        $episodeStats = [];
         foreach ($vaccinations as $vac) {
-            $pid = $vac->patient_id;
-            if (!isset($patientVaccinationCounts[$pid])) {
-                $patientVaccinationCounts[$pid] = [
+            $epKey = $vac->bite_id ? "bite-{$vac->bite_id}" : "patient-{$vac->patient_id}";
+            if (!isset($episodeStats[$epKey])) {
+                $episodeStats[$epKey] = [
                     'completed' => 0,
-                    'total'     => 4,
+                    'has_day28' => false,
                 ];
             }
-            if ($vac->status === 'completed') {
-                $patientVaccinationCounts[$pid]['completed']++;
+            if ($vac->status === 'completed' || !empty($vac->treatment_date)) {
+                $episodeStats[$epKey]['completed']++;
+            }
+            if ((int) $vac->dose_number === 28) {
+                $episodeStats[$epKey]['has_day28'] = true;
             }
         }
 
-        return $vaccinations->map(function ($vac) use ($patientVaccinationCounts, $patientMap) {
+        return $vaccinations->map(function ($vac) use ($episodeStats, $patientMap) {
             $rawVacDate = $vac->treatment_date ?: ($vac->scheduled_date ?: Carbon::today());
             $vacDateOnly = Carbon::parse($rawVacDate)->format('Y-m-d');
             $eventDateTime = Carbon::parse("{$vacDateOnly} 10:00:00");
-            $doseName = self::DOSE_NAME_MAP[$vac->dose_number] ?? "Dose {$vac->dose_number}";
+            $doseNum = (int) $vac->dose_number;
+            $doseName = $this->resolveDoseName($doseNum, $vac->biteIncident) ?? "Dose {$doseNum}";
 
             $status = match ($vac->status) {
                 'completed' => 'completed',
@@ -284,15 +290,20 @@ class MobileHistoryService
                 default     => ($eventDateTime->isPast() && !$eventDateTime->isToday()) ? 'missed' : 'scheduled',
             };
 
-            $completedCount = $patientVaccinationCounts[$vac->patient_id]['completed'] ?? 1;
-            $totalCount = 4;
-            $doseIndex = match ($vac->dose_number) {
-                0 => 1,
-                3 => 2,
-                7 => 3,
-                28 => 4,
-                default => min(4, max(1, (int)$vac->dose_number)),
+            $epKey = $vac->bite_id ? "bite-{$vac->bite_id}" : "patient-{$vac->patient_id}";
+            $completedCount = $episodeStats[$epKey]['completed'] ?? 1;
+            $hasDay28 = (bool) ($episodeStats[$epKey]['has_day28'] ?? false);
+            $totalCount = $this->resolveTotalDoses($vac->biteIncident, $hasDay28);
+            $doseIndex = match ($doseNum) {
+                0, 90   => 1,
+                3, 365  => 2,
+                7       => 3,
+                28      => 4,
+                default => min($totalCount, max(1, $doseNum)),
             };
+            if ($totalCount > 0) {
+                $doseIndex = min($totalCount, $doseIndex);
+            }
 
             $doseLabel = $status === 'completed'
                 ? "{$doseIndex} of {$totalCount} done"
@@ -406,7 +417,8 @@ class MobileHistoryService
         $latestBite = !empty($verifiedPatientIds)
             ? BiteIncident::whereIn('patient_id', $verifiedPatientIds)
                 ->whereNotIn('status', ['void', 'voided', 'duplicate', 'cancelled'])
-                ->with(['patient.details', 'clinic'])
+                ->with(['patient.details', 'clinic', 'treatmentPlan'])
+                ->orderByDesc('episode_number')
                 ->orderBy('bite_date', 'desc')
                 ->orderBy('bite_id', 'desc')
                 ->first()
@@ -417,7 +429,12 @@ class MobileHistoryService
                 ->whereNotNull('dose_number')
                 ->whereNull('voided_at')
                 ->where('status', 'scheduled')
+                ->when($latestBite, fn ($q) => $q->where(function ($ep) use ($latestBite) {
+                    $ep->where('bite_id', $latestBite->bite_id)
+                       ->orWhereNull('bite_id');
+                }))
                 ->whereDate('scheduled_date', '>=', Carbon::today())
+                ->with('biteIncident.treatmentPlan')
                 ->orderBy('scheduled_date', 'asc')
                 ->first()
             : null;
@@ -432,10 +449,15 @@ class MobileHistoryService
             });
         })
         ->where('status', 'scheduled')
+        ->when($latestBite, fn ($q) => $q->where(function ($ep) use ($latestBite) {
+            $ep->where('bite_id', $latestBite->bite_id)
+               ->orWhereNull('bite_id');
+        }))
         ->where(function ($q) {
             $q->whereDate('scheduled_date', '>=', Carbon::today())
               ->orWhereDate('appointment_date', '>=', Carbon::today());
         })
+        ->with('biteIncident.treatmentPlan')
         ->orderByRaw('COALESCE(scheduled_date, appointment_date) asc')
         ->first();
 
@@ -473,15 +495,26 @@ class MobileHistoryService
 
         if ($nextScheduledDose) {
             $nextDoseDate = Carbon::parse($nextScheduledDose->scheduled_date);
-            $nextDoseName = (self::DOSE_NAME_MAP[$nextScheduledDose->dose_number] ?? 'Dose') . ' dose';
+            $resolvedName = $this->resolveDoseName(
+                (int) $nextScheduledDose->dose_number,
+                $nextScheduledDose->biteIncident ?? $latestBite
+            );
+            $nextDoseName = $resolvedName
+                ? (str_contains($resolvedName, 'Booster') ? $resolvedName : "{$resolvedName} dose")
+                : 'Dose';
         } elseif ($nextScheduledApp) {
             $rawNext = $nextScheduledApp->scheduled_date ?? $nextScheduledApp->appointment_date;
             $nextDoseDate = Carbon::parse($rawNext);
-            $nextDoseDoseNo = $nextScheduledApp->dose_number;
-            if ($nextDoseDoseNo !== null && isset(self::DOSE_NAME_MAP[$nextDoseDoseNo])) {
-                $nextDoseName = self::DOSE_NAME_MAP[$nextDoseDoseNo] . ' dose';
-            } elseif (str_contains($nextScheduledApp->appointment_type ?? '', 'vaccination')) {
-                $nextDoseName = 'Vaccination';
+            $resolvedName = $this->resolveDoseName(
+                $nextScheduledApp->dose_number !== null ? (int) $nextScheduledApp->dose_number : null,
+                $nextScheduledApp->biteIncident ?? $latestBite,
+                $nextScheduledApp->appointment_type,
+                $nextScheduledApp->notes
+            );
+            if ($resolvedName) {
+                $nextDoseName = str_contains($resolvedName, 'Booster') ? $resolvedName : "{$resolvedName} dose";
+            } elseif (str_contains($nextScheduledApp->appointment_type ?? '', 'vaccination') || $nextScheduledApp->appointment_type === 'booster') {
+                $nextDoseName = $nextScheduledApp->appointment_type === 'booster' ? 'Rabies Booster' : 'Vaccination';
             } else {
                 $nextDoseName = 'Consultation';
             }
@@ -522,5 +555,62 @@ class MobileHistoryService
             'schedule_adjustment_reason' => $driftReason,
             'ideal_date' => $idealDateStr,
         ];
+    }
+
+    private function isBoosterEpisode(?BiteIncident $incident, ?string $appointmentType = null): bool
+    {
+        if ($appointmentType === 'booster') {
+            return true;
+        }
+        $planType = strtolower(trim((string) ($incident?->treatmentPlan?->plan_type ?? '')));
+        if (in_array($planType, ['single_booster', 'two_dose_booster'], true)) {
+            return true;
+        }
+        if (in_array($planType, ['full_pep', 'no_vaccine', 'continue_existing_schedule'], true)) {
+            return false;
+        }
+        return $incident?->episode_type === 're_exposure';
+    }
+
+    private function resolveDoseName(
+        ?int $doseNumber,
+        ?BiteIncident $incident = null,
+        ?string $appointmentType = null,
+        ?string $notes = null
+    ): ?string {
+        $isBooster = $this->isBoosterEpisode($incident, $appointmentType);
+        if ($doseNumber !== null) {
+            if ($isBooster && $doseNumber === 0) {
+                return 'Booster 1 (Day 0)';
+            }
+            if ($isBooster && $doseNumber === 3) {
+                return 'Booster 2 (Day 3)';
+            }
+            if (isset(self::DOSE_NAME_MAP[$doseNumber])) {
+                return self::DOSE_NAME_MAP[$doseNumber];
+            }
+        }
+        if ($notes && preg_match('/(Day \d+|Booster \d+)/i', $notes, $matches)) {
+            return $matches[1];
+        }
+        return null;
+    }
+
+    private function resolveTotalDoses(?BiteIncident $incident, bool $hasDay28 = false): int
+    {
+        $planType = strtolower(trim((string) ($incident?->treatmentPlan?->plan_type ?? '')));
+        if ($planType === 'single_booster') {
+            return 1;
+        }
+        if ($planType === 'two_dose_booster') {
+            return 2;
+        }
+        if ($planType === 'no_vaccine') {
+            return 0;
+        }
+        if ($planType === '' && $incident?->episode_type === 're_exposure') {
+            return 2;
+        }
+        return $hasDay28 ? 4 : 3;
     }
 }

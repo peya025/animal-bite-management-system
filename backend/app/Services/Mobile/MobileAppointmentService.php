@@ -45,7 +45,7 @@ class MobileAppointmentService
             $q->whereIn('patient_id', $patientIds)
               ->orWhere('booked_by_account_id', $account->id);
         })
-        ->with(['patient', 'biteIncident'])
+        ->with(['patient', 'biteIncident.treatmentPlan'])
         ->orderByRaw('COALESCE(scheduled_date, appointment_date) asc')
         ->get();
 
@@ -58,9 +58,21 @@ class MobileAppointmentService
             $date = $app->scheduled_date ?? $app->appointment_date;
             $dateStr = $date ? Carbon::parse($date)->format('Y-m-d') : Carbon::today()->format('Y-m-d');
 
+            $planType = strtolower(trim((string) ($app->biteIncident?->treatmentPlan?->plan_type ?? '')));
+            $isBoosterEpisode = in_array($planType, ['single_booster', 'two_dose_booster'], true)
+                || ($planType === '' && $app->biteIncident?->episode_type === 're_exposure')
+                || $app->appointment_type === 'booster';
+
             $doseName = null;
-            if ($app->dose_number !== null && isset($doseNameMap[$app->dose_number])) {
-                $doseName = $doseNameMap[$app->dose_number];
+            if ($app->dose_number !== null) {
+                $dn = (int) $app->dose_number;
+                if ($isBoosterEpisode && $dn === 0) {
+                    $doseName = 'Booster 1 (Day 0)';
+                } elseif ($isBoosterEpisode && $dn === 3) {
+                    $doseName = 'Booster 2 (Day 3)';
+                } elseif (isset($doseNameMap[$dn])) {
+                    $doseName = $doseNameMap[$dn];
+                }
             } elseif (preg_match('/(Day \d+|Booster \d+)/i', $app->notes ?? '', $m)) {
                 $doseName = $m[1];
             }

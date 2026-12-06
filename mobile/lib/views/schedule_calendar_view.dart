@@ -103,7 +103,9 @@ class _ScheduleCalendarViewState extends State<ScheduleCalendarView> {
         final date = DateTime(app.scheduledDate.year, app.scheduledDate.month, app.scheduledDate.day);
         final isCompleted = app.status == 'completed';
         final isMissed = app.status == 'missed' || app.status == 'cancelled';
-        final isVac = app.type == 'vaccination' || app.type == 'follow_up_vaccination';
+        final isVac = app.type == 'vaccination' ||
+            app.type == 'follow_up_vaccination' ||
+            app.type == 'booster';
 
         events.add(
           CalendarEvent(
@@ -143,9 +145,10 @@ class _ScheduleCalendarViewState extends State<ScheduleCalendarView> {
           final pName = rec['patient_name']?.toString() ?? 'Patient';
           final normalizedDate = DateTime(parsedDate.year, parsedDate.month, parsedDate.day);
 
-          // Avoid duplicate entry if appointment already exists on that date or was shifted due to clinic closure
+          // Avoid duplicate entry if a vaccination appointment already exists on that date or was shifted due to clinic closure
+          // (never suppress a vaccination behind a same-day consultation appointment)
           final exists = events.any((e) {
-            if (e.patientId != pid) return false;
+            if (e.patientId != pid || e.type != 'vaccination') return false;
             // 1. Same exact calendar date
             if (isSameDay(e.date, normalizedDate)) return true;
             // 2. Same dose/title that was shifted to an open clinic day (+1d drift)

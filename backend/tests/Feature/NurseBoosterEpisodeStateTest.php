@@ -6,10 +6,13 @@ use App\Models\Appointment;
 use App\Models\BiteIncident;
 use App\Models\Clinic;
 use App\Models\Patient;
+use App\Models\PatientAccount;
 use App\Models\TreatmentPlan;
 use App\Models\TreatmentRecord;
 use App\Models\User;
 use App\Services\AppointmentService;
+use App\Services\Mobile\MobileAppointmentService;
+use App\Services\Mobile\MobileHistoryService;
 use App\Services\MobileVaccinationCardService;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Laravel\Sanctum\Sanctum;
@@ -365,5 +368,133 @@ class NurseBoosterEpisodeStateTest extends TestCase
         $this->assertNotNull($booster2Dose);
         $this->assertSame('scheduled', $booster2Dose['status']);
         $this->assertNull($booster2Dose['administered_date']);
+    }
+
+    public function test_mobile_appointments_and_history_use_booster_labels_and_per_episode_dose_counts(): void
+    {
+        $clinic = Clinic::create(['name' => 'Test ABTC Clinic']);
+        $nurse = User::create([
+            'name'      => 'Station 2 Nurse',
+            'email'     => 'mobile.hist.nurse@example.com',
+            'password'  => bcrypt('password123'),
+            'clinic_id' => $clinic->id,
+            'role'      => 'treatment',
+            'is_active' => true,
+        ]);
+
+        $patient = Patient::create([
+            'clinic_id'     => $clinic->id,
+            'first_name'    => 'Cyrill James',
+            'last_name'     => 'Orong',
+            'date_of_birth' => '2003-01-01',
+            'age'           => 23,
+            'gender'        => 'male',
+            'address'       => 'Tagoloan',
+        ]);
+
+        $account = PatientAccount::create([
+            'name'     => 'Cyrill James Orong',
+            'email'    => 'cyrill.mobile@example.com',
+            'password' => bcrypt('password123'),
+        ]);
+        $account->patients()->attach($patient->patient_id, [
+            'relationship' => 'self',
+            'status'       => 'verified',
+        ]);
+
+        // Ep 1: single_booster completed (1 of 1)
+        $ep1 = BiteIncident::create([
+            'clinic_id'         => $clinic->id,
+            'patient_id'        => $patient->patient_id,
+            'created_by'        => $nurse->id,
+            'episode_number'    => 1,
+            'episode_type'      => 're_exposure',
+            'status'            => 'completed',
+            'exposure_category' => 'III',
+            'bite_date'         => now()->subDays(10)->toDateString(),
+            'confirmed_at'      => now()->subDays(10),
+        ]);
+        TreatmentPlan::create([
+            'clinic_id'  => $clinic->id,
+            'patient_id' => $patient->patient_id,
+            'bite_id'    => $ep1->bite_id,
+            'plan_type'  => 'single_booster',
+            'status'     => 'approved',
+        ]);
+        TreatmentRecord::create([
+            'clinic_id'       => $clinic->id,
+            'patient_id'      => $patient->patient_id,
+            'bite_id'         => $ep1->bite_id,
+            'dose_number'     => 0,
+            'status'          => 'completed',
+            'treatment_date'  => now()->subDays(10)->toDateString(),
+            'administered_at' => now()->subDays(10),
+            'vaccine_brand'   => 'speeda',
+        ]);
+
+        // Ep 2: two_dose_booster (Booster 1 done today, Booster 2 scheduled in 3 days)
+        $ep2 = BiteIncident::create([
+            'clinic_id'         => $clinic->id,
+            'patient_id'        => $patient->patient_id,
+            'created_by'        => $nurse->id,
+            'episode_number'    => 2,
+            'episode_type'      => 're_exposure',
+            'status'            => 'active',
+            'exposure_category' => 'III',
+            'bite_date'         => now()->toDateString(),
+            'confirmed_at'      => now(),
+        ]);
+        TreatmentPlan::create([
+            'clinic_id'  => $clinic->id,
+            'patient_id' => $patient->patient_id,
+            'bite_id'    => $ep2->bite_id,
+            'plan_type'  => 'two_dose_booster',
+            'status'     => 'approved',
+        ]);
+        $ep2B1 = TreatmentRecord::create([
+            'clinic_id'       => $clinic->id,
+            'patient_id'      => $patient->patient_id,
+            'bite_id'         => $ep2->bite_id,
+            'dose_number'     => 0,
+            'status'          => 'completed',
+            'treatment_date'  => now()->toDateString(),
+            'administered_at' => now(),
+            'vaccine_brand'   => 'speeda',
+        ]);
+        $ep2B2Date = now()->addDays(3)->toDateString();
+        $ep2B2Appt = Appointment::create([
+            'clinic_id'        => $clinic->id,
+            'patient_id'       => $patient->patient_id,
+            'bite_id'          => $ep2->bite_id,
+            'appointment_type' => 'follow_up_vaccination',
+            'dose_number'      => 3,
+            'appointment_date' => $ep2B2Date,
+            'scheduled_date'   => $ep2B2Date,
+            'status'           => 'scheduled',
+        ]);
+
+        // 1. MobileAppointmentService (Schedule Calendar source)
+        $appts = app(MobileAppointmentService::class)->getAppointmentsForAccount($account);
+        $b2ApptRow = collect($appts)->firstWhere('appointment_id', $ep2B2Appt->appointment_id);
+        $this->assertNotNull($b2ApptRow);
+        $this->assertSame('Booster 2 (Day 3)', $b2ApptRow['dose_name']);
+        $this->assertSame('Anti-rabies vaccine · Booster 2 (Day 3)', $b2ApptRow['type_label']);
+
+        // 2. MobileHistoryService (History timeline + active case banner)
+        $history = app(MobileHistoryService::class)->getHistory($account, $patient->patient_id);
+
+        $this->assertStringContainsString('Next: Booster 2 (Day 3)', $history['active_case']['next_dose_text']);
+
+        $records = collect($history['records']);
+        $b1Rec = $records->firstWhere('id', 'vac-' . $ep2B1->treatment_id);
+        $this->assertNotNull($b1Rec);
+        $this->assertSame('Anti-rabies vaccine · Booster 1 (Day 0)', $b1Rec['title']);
+        $this->assertSame(1, $b1Rec['completed_doses']);
+        $this->assertSame(2, $b1Rec['total_doses']);
+        $this->assertSame('1 of 2 done', $b1Rec['dose_label']);
+
+        $b2AppHist = $records->firstWhere('id', 'app-' . $ep2B2Appt->appointment_id);
+        $this->assertNotNull($b2AppHist);
+        $this->assertSame('Anti-rabies vaccine · Booster 2 (Day 3)', $b2AppHist['title']);
     }
 }

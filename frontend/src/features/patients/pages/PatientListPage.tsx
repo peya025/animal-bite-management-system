@@ -291,13 +291,25 @@ export default function PatientList() {
   };
 
   /**
+   * Helper to resolve the patient's latest bite incident by episode sequence / bite_id.
+   */
+  const getLatestBiteIncident = (p: Patient | any) => {
+    const biteIncidents: any[] = p?.bite_incidents || p?.biteIncidents || [];
+    if (biteIncidents.length <= 1) return biteIncidents[0] || null;
+    return [...biteIncidents].sort((a: any, b: any) => {
+      const epDiff = Number(b?.episode_number ?? 0) - Number(a?.episode_number ?? 0);
+      if (epDiff !== 0) return epDiff;
+      return Number(b?.bite_id ?? 0) - Number(a?.bite_id ?? 0);
+    })[0];
+  };
+
+  /**
    * Helper to detect a new un-checked-in bite consultation booking (e.g. from mobile)
    * that supersedes a prior closed/transferred/Category I episode.
    */
   const hasNewConsultationBooking = (p: Patient | any): boolean => {
     const appts: any[] = p?.appointments || [];
-    const biteIncidents: any[] = p?.bite_incidents || p?.biteIncidents || [];
-    const latestIncident = biteIncidents[0];
+    const latestIncident = getLatestBiteIncident(p);
     return appts.some((a: any) => {
       if (a.appointment_type !== 'consultation') return false;
       if (!['pending', 'scheduled', 'confirmed', 'missed'].includes(a.status)) return false;
@@ -311,14 +323,27 @@ export default function PatientList() {
   const isTransferredReferral = (p: Patient | any): boolean => {
     if (hasNewConsultationBooking(p)) return false;
 
+    const latestIncident = getLatestBiteIncident(p);
     const treatmentStatus = String(p?.treatment_status || '').toLowerCase();
     const caseStatus = String(p?.case_status || '').toLowerCase();
     if (treatmentStatus === 'transferred_referred' || caseStatus === 'transferred_out') {
       return true;
     }
 
+    if (latestIncident) {
+      if (String(latestIncident.status || '').toLowerCase() === 'transferred_out') {
+        return true;
+      }
+      if (latestIncident.transferred_to_facility && String(latestIncident.transferred_to_facility).trim() !== '') {
+        return true;
+      }
+    }
+
     const consult = p?.latest_consultation_record || p?.latestConsultationRecord;
-    if (consult) {
+    const isConsultForLatestEpisode = Boolean(
+      consult && (!latestIncident || !consult.bite_id || Number(consult.bite_id) === Number(latestIncident.bite_id))
+    );
+    if (isConsultForLatestEpisode && consult) {
       if (consult.outcome === 'Transferred/Referred' || String(consult.outcome || '').toLowerCase() === 'transferred_referred') {
         return true;
       }
@@ -330,19 +355,14 @@ export default function PatientList() {
       }
     }
 
-    const biteIncidents: any[] = p?.bite_incidents || p?.biteIncidents || [];
-    const latestIncident = biteIncidents[0];
-    if (latestIncident) {
-      if (String(latestIncident.status || '').toLowerCase() === 'transferred_out') {
-        return true;
-      }
-      if (latestIncident.transferred_to_facility && String(latestIncident.transferred_to_facility).trim() !== '') {
-        return true;
-      }
-    }
-
     const todayQueues: any[] = p?.queues || [];
-    if (todayQueues.some((q: any) => String(q.consultation_notes || '').includes('Transferred/Referred'))) {
+    const latestQueue = [...todayQueues].sort(
+      (a: any, b: any) => Number(b?.queue_id ?? b?.id ?? 0) - Number(a?.queue_id ?? a?.id ?? 0)
+    )[0];
+    const isQueueForLatestEpisode = Boolean(
+      latestQueue && (!latestIncident || !latestQueue.bite_id || Number(latestQueue.bite_id) === Number(latestIncident.bite_id))
+    );
+    if (isQueueForLatestEpisode && latestQueue?.status === 'completed' && String(latestQueue.consultation_notes || '').includes('Transferred/Referred')) {
       return true;
     }
 
@@ -360,11 +380,11 @@ export default function PatientList() {
       return Boolean(p.is_category1_no_treatment);
     }
 
-    const biteIncidents: any[] = p?.bite_incidents || p?.biteIncidents || [];
-    const latestIncident = biteIncidents[0];
+    const latestIncident = getLatestBiteIncident(p);
     const consultation = p?.latest_consultation_record || p?.latestConsultationRecord;
 
     if (!latestIncident || !consultation) return false;
+    if (consultation.bite_id && Number(consultation.bite_id) !== Number(latestIncident.bite_id)) return false;
 
     const category = (latestIncident.exposure_category || latestIncident.bite_category || '').toString().toUpperCase();
     const severity = (latestIncident.severity || '').toString().toLowerCase();

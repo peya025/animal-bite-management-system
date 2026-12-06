@@ -63,6 +63,35 @@ class Patient extends Model
     protected ?array $cachedEpisodeStatusSummary = null;
 
     /**
+     * Resolve the patient's latest bite episode, preferring episode sequence and creation order
+     * so a newer episode with an earlier or null bite_date never falls behind an older episode.
+     */
+    protected function resolveLatestBiteIncident(bool $withTreatmentPlan = false): ?BiteIncident
+    {
+        if ($this->relationLoaded('biteIncidents')) {
+            return $this->biteIncidents
+                ->sort(function ($a, $b) {
+                    $epDiff = ((int) ($b->episode_number ?? 0)) <=> ((int) ($a->episode_number ?? 0));
+                    if ($epDiff !== 0) {
+                        return $epDiff;
+                    }
+                    return ((int) ($b->bite_id ?? 0)) <=> ((int) ($a->bite_id ?? 0));
+                })
+                ->first();
+        }
+
+        $query = $this->biteIncidents();
+        if ($withTreatmentPlan) {
+            $query->with('treatmentPlan');
+        }
+
+        return $query
+            ->orderByDesc('episode_number')
+            ->orderByDesc('bite_id')
+            ->first();
+    }
+
+    /**
      * Resolve differentiated Case Status, Visit Status, Treatment Status, Queue Status,
      * and Pending Treatment Summary for the patient's latest/active bite case.
      */
@@ -84,9 +113,7 @@ class Patient extends Model
         $latestTodayQueue = $todayQueues->first();
         $queueStatus = $activeQueue ? $activeQueue->status : ($latestTodayQueue ? $latestTodayQueue->status : 'not_in_today_queue');
 
-        $incident = $this->relationLoaded('biteIncidents')
-            ? $this->biteIncidents->first()
-            : $this->biteIncidents()->with('treatmentPlan')->latest('bite_date')->latest('bite_id')->first();
+        $incident = $this->resolveLatestBiteIncident(true);
 
         if (!$incident) {
             return $this->cachedEpisodeStatusSummary = [
@@ -362,7 +389,7 @@ class Patient extends Model
     /** A started, unfinished vaccine course must continue under its existing exposure. */
     public function getOngoingCourseAttribute(): ?array
     {
-        $incident = $this->biteIncidents()->with('treatmentPlan')->latest('bite_date')->latest('bite_id')->first();
+        $incident = $this->resolveLatestBiteIncident(true);
         if (!$incident) return null;
 
         // Preserve the existing Category I, referral and no-injection decisions.
@@ -407,9 +434,7 @@ class Patient extends Model
      */
     public function getIsCategory1NoTreatmentAttribute(): bool
     {
-        $incident = $this->relationLoaded('biteIncidents')
-            ? $this->biteIncidents->first()
-            : $this->biteIncidents()->latest('bite_date')->latest('bite_id')->first();
+        $incident = $this->resolveLatestBiteIncident(true);
 
         if (!$incident) {
             return false;
@@ -419,9 +444,27 @@ class Patient extends Model
             return false;
         }
 
-        $consultation = $this->relationLoaded('latestConsultationRecord')
-            ? $this->latestConsultationRecord
-            : $this->latestConsultationRecord()->first();
+        $consultation = null;
+        if ($this->relationLoaded('treatmentRecords')) {
+            $consultation = $this->treatmentRecords
+                ->where('bite_id', $incident->bite_id)
+                ->whereNull('voided_at')
+                ->whereNull('dose_number')
+                ->sortByDesc('treatment_id')
+                ->first();
+        } elseif ($this->relationLoaded('latestConsultationRecord')
+            && $this->latestConsultationRecord
+            && (int) $this->latestConsultationRecord->bite_id === (int) $incident->bite_id) {
+            $consultation = $this->latestConsultationRecord;
+        } else {
+            $consultation = $this->treatmentRecords()
+                ->where('bite_id', $incident->bite_id)
+                ->whereNull('voided_at')
+                ->whereNull('dose_number')
+                ->orderByDesc('consultation_date')
+                ->orderByDesc('treatment_id')
+                ->first();
+        }
 
         if ($consultation && $consultation->isOutgoingReferral()) {
             return false;
@@ -442,10 +485,6 @@ class Patient extends Model
         if (!$isIncidentConfirmed) {
             return false;
         }
-
-        $consultation = $this->relationLoaded('latestConsultationRecord')
-            ? $this->latestConsultationRecord
-            : $this->latestConsultationRecord()->first();
 
         if (!$consultation || ($consultation->status !== 'completed' && empty($consultation->diagnosis))) {
             return false;

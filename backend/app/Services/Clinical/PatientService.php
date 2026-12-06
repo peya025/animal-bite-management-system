@@ -55,7 +55,7 @@ class PatientService
                 'latestConsultationRecord',
                 'upcomingAppointment',
                 'biteIncidents' => function ($bi) {
-                    $bi->with('treatmentPlan')->latest('bite_date')->latest('bite_id');
+                    $bi->with('treatmentPlan')->orderByDesc('episode_number')->orderByDesc('bite_id');
                 },
                 'appointments' => function ($app) {
                     $app->orderBy('scheduled_date', 'asc');
@@ -319,7 +319,7 @@ class PatientService
             ->with([
                 'details',
                 'accounts',
-                'biteIncidents' => fn($q) => $q->latest('bite_date'),
+                'biteIncidents' => fn($q) => $q->orderByDesc('episode_number')->orderByDesc('bite_id'),
                 'treatmentRecords' => fn($q) => $q->whereNull('voided_at')->latest('consultation_date'),
             ])
             ->limit(50)
@@ -673,7 +673,7 @@ class PatientService
                 'biteIncidents' => function($query) {
                     $query->with(['treatmentRecords' => function($q) {
                         $q->orderBy('dose_number')->orderBy('scheduled_date');
-                    }])->latest('bite_date');
+                    }])->orderByDesc('episode_number')->orderByDesc('bite_id');
                 },
                 'treatmentRecords' => function($query) {
                     $query->orderBy('dose_number')->orderBy('scheduled_date');

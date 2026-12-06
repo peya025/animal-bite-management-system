@@ -13,8 +13,12 @@ import {
   Chip,
   CircularProgress,
   TextField,
+  Menu,
+  MenuItem,
+  Divider,
+  ListSubheader,
 } from '@mui/material';
-import { LockOutlined as LockIcon } from '@mui/icons-material';
+import { LockOutlined as LockIcon, KeyboardArrowDown as KeyboardArrowDownIcon } from '@mui/icons-material';
 import { Icon } from '../../../shared/components/ui/Icon';
 import GeneralTreatmentForm from '../../consultations/components/GeneralTreatmentForm';
 import VaccinationRecordForm from '../../vaccinations/components/VaccinationRecordForm';
@@ -28,6 +32,7 @@ import { validateTemperatureValue } from '../../../shared/utils/temperature';
 import ConfirmationDialog, { SuccessModal } from '../../../components/feedback/ConfirmationDialog';
 import PatientEditModal from './PatientEditModal';
 import TagoloanTreatmentCardModal from '../../vaccinations/components/TagoloanTreatmentCardModal';
+import DohTransferSlipModal from '../../vaccinations/components/DohTransferSlipModal';
 import EpisodeHistoryFolderTree, { type HistoricalOpenMeta } from '../../queue/components/EpisodeHistoryFolderTree';
 import api from '../../../shared/services/api';
 import { isValidFourDigitYearDate, sanitizeDateInput } from '../../../shared/utils/date';
@@ -467,6 +472,8 @@ export default function PatientDetailsModal({
   const [showEditModal, setShowEditModal] = useState(false);
   const [showTreatmentCardModal, setShowTreatmentCardModal] = useState(false);
   const [selectedTreatmentIdForCard, setSelectedTreatmentIdForCard] = useState<number | null>(null);
+  const [showReferralSlipModal, setShowReferralSlipModal] = useState(false);
+  const [printMenuAnchor, setPrintMenuAnchor] = useState<null | HTMLElement>(null);
 
   const reloadPatientDetails = () => {
     const patientId = (patient as any).patient_id || (patient as any).id;
@@ -1062,6 +1069,7 @@ export default function PatientDetailsModal({
           <Box sx={{ p: 3 }}>
             <EpisodeHistoryFolderTree
               patientId={p.patient_id || p.id}
+              patient={p}
               currentBiteId={selectedEpisodeId || episodes[0]?.bite_id}
               initialEpisodes={episodes}
               title="Patient Treatment History"
@@ -1310,53 +1318,150 @@ export default function PatientDetailsModal({
         })()}
 
         <Box sx={{ display: 'flex', alignItems: 'center', gap: 1, flexWrap: 'wrap' }}>
-          {(activeTab === 'form1' || activeTab === 'form2' || activeTab === 'form3') && (
-            <Button
-              variant="outlined"
-              onClick={() => handleDirectPrint(activeTab)}
-              disabled={printing}
-              startIcon={printing ? <CircularProgress size={14} sx={{ color: '#059669' }} /> : <Icon name="print" size={15} color="#059669" />}
-              sx={{
-                borderColor: '#10b981', color: '#10b981', fontWeight: 600, fontSize: 13,
-                textTransform: 'none', fontFamily: 'inherit',
-                '&:hover': { bgcolor: 'rgba(16, 185, 129, 0.1)', borderColor: '#059669' },
-              }}
-            >
-              {printing
-                ? 'Opening Printer…'
-                : activeTab === 'form1'
-                  ? 'Print Form 1 (Enrolment)'
-                  : activeTab === 'form2'
-                    ? 'Print Form 2 (Doctor)'
-                    : 'Print Form 3 (Nurse)'}
-            </Button>
-          )}
-          <Button
-            variant="outlined"
-            onClick={() => void handlePrintAllForms()}
-            disabled={printing}
-            startIcon={printing ? <CircularProgress size={14} sx={{ color: '#059669' }} /> : <Icon name="print" size={15} color="#059669" />}
-            sx={{
-              borderColor: 'rgba(5, 150, 105, 0.45)', color: '#059669', fontWeight: 600, fontSize: 13,
-              bgcolor: 'transparent', background: 'transparent',
-              textTransform: 'none', fontFamily: 'inherit',
-              '&:hover': { bgcolor: 'transparent', background: 'transparent', borderColor: '#059669' },
-            }}
-          >
-            {printing ? 'Preparing…' : 'Print All (F1–F3)'}
-          </Button>
-          <Button
-            variant="outlined"
-            onClick={() => setShowTreatmentCardModal(true)}
-            startIcon={<Icon name="reports" size={15} color="#0284c7" />}
-            sx={{
-              borderColor: '#0284c7', color: '#0284c7', fontWeight: 600, fontSize: 13,
-              textTransform: 'none', fontFamily: 'inherit',
-              '&:hover': { bgcolor: 'rgba(2, 132, 199, 0.08)', borderColor: '#0369a1' },
-            }}
-          >
-            Official Treatment Card
-          </Button>
+          {(() => {
+            const epRecords = (currentEp?.treatment_records || currentEp?.treatmentRecords || []) as any[];
+            const isExtFac = (val: unknown) => {
+              const s = String(val || '').trim();
+              return Boolean(s && !s.toLowerCase().includes('tagoloan rural health unit'));
+            };
+            const referredRec = epRecords.find(
+              (r: any) =>
+                isExtFac(r?.referred_to) ||
+                String(r?.outcome || '').toLowerCase().includes('transferred') ||
+                String(r?.outcome || '').toLowerCase().includes('referred') ||
+                String(r?.medication_treatment || '').toLowerCase().includes('transferred/referred')
+            );
+            const isEpisodeReferred = Boolean(
+              currentEp?.status === 'transferred_out' ||
+                isExtFac(currentEp?.transferred_to_facility) ||
+                referredRec
+            );
+            const currentFormLabel =
+              activeTab === 'form1'
+                ? 'Print Form 1 (Enrolment)'
+                : activeTab === 'form2'
+                  ? 'Print Form 2 (Doctor)'
+                  : activeTab === 'form3'
+                    ? 'Print Form 3 (Nurse)'
+                    : null;
+
+            return (
+              <>
+                <Button
+                  variant="outlined"
+                  disabled={printing}
+                  onClick={(e) => setPrintMenuAnchor(e.currentTarget)}
+                  startIcon={printing ? <CircularProgress size={14} sx={{ color: '#059669' }} /> : <Icon name="print" size={15} color="#059669" />}
+                  endIcon={<KeyboardArrowDownIcon sx={{ fontSize: 18 }} />}
+                  sx={{
+                    borderColor: '#059669',
+                    color: '#059669',
+                    fontWeight: 600,
+                    fontSize: 13,
+                    textTransform: 'none',
+                    fontFamily: 'inherit',
+                    px: 1.75,
+                    '&:hover': { bgcolor: 'rgba(16, 185, 129, 0.08)', borderColor: '#047857' },
+                  }}
+                >
+                  {printing ? 'Preparing Print…' : 'Print & Documents'}
+                </Button>
+
+                <Menu
+                  anchorEl={printMenuAnchor}
+                  open={Boolean(printMenuAnchor)}
+                  onClose={() => setPrintMenuAnchor(null)}
+                  anchorOrigin={{ vertical: 'top', horizontal: 'right' }}
+                  transformOrigin={{ vertical: 'bottom', horizontal: 'right' }}
+                  slotProps={{
+                    paper: {
+                      sx: {
+                        minWidth: 250,
+                        borderRadius: 2,
+                        boxShadow: '0 10px 25px -5px rgba(15, 23, 42, 0.15)',
+                        border: '1px solid var(--border, #e2e8f0)',
+                        mt: -0.75,
+                      },
+                    },
+                  }}
+                >
+                  <ListSubheader
+                    sx={{
+                      fontSize: 10.5,
+                      fontWeight: 800,
+                      letterSpacing: '0.6px',
+                      textTransform: 'uppercase',
+                      lineHeight: '28px',
+                      color: '#64748b',
+                      bgcolor: 'transparent',
+                    }}
+                  >
+                    Clinical Chart (Direct Print)
+                  </ListSubheader>
+                  {currentFormLabel && (activeTab === 'form1' || activeTab === 'form2' || activeTab === 'form3') && (
+                    <MenuItem
+                      onClick={() => {
+                        setPrintMenuAnchor(null);
+                        void handleDirectPrint(activeTab);
+                      }}
+                      sx={{ fontSize: 13, fontWeight: 600, gap: 1.25, py: 1 }}
+                    >
+                      <Icon name="print" size={15} color="#059669" />
+                      {currentFormLabel}
+                    </MenuItem>
+                  )}
+                  <MenuItem
+                    onClick={() => {
+                      setPrintMenuAnchor(null);
+                      void handlePrintAllForms();
+                    }}
+                    sx={{ fontSize: 13, fontWeight: 600, gap: 1.25, py: 1 }}
+                  >
+                    <Icon name="print" size={15} color="#059669" />
+                    Print Complete Chart (Forms 1–3)
+                  </MenuItem>
+
+                  <Divider sx={{ my: 0.75 }} />
+
+                  <ListSubheader
+                    sx={{
+                      fontSize: 10.5,
+                      fontWeight: 800,
+                      letterSpacing: '0.6px',
+                      textTransform: 'uppercase',
+                      lineHeight: '28px',
+                      color: '#64748b',
+                      bgcolor: 'transparent',
+                    }}
+                  >
+                    Official Handouts (Preview &amp; PDF)
+                  </ListSubheader>
+                  <MenuItem
+                    onClick={() => {
+                      setPrintMenuAnchor(null);
+                      setShowTreatmentCardModal(true);
+                    }}
+                    sx={{ fontSize: 13, fontWeight: 600, gap: 1.25, py: 1, color: '#0369a1' }}
+                  >
+                    <Icon name="reports" size={15} color="#0284c7" />
+                    Official Treatment Card
+                  </MenuItem>
+                  {isEpisodeReferred && (
+                    <MenuItem
+                      onClick={() => {
+                        setPrintMenuAnchor(null);
+                        setShowReferralSlipModal(true);
+                      }}
+                      sx={{ fontSize: 13, fontWeight: 600, gap: 1.25, py: 1, color: '#1d4ed8' }}
+                    >
+                      <Icon name="print" size={15} color="#1d4ed8" />
+                      DOH Referral &amp; Transfer Slip
+                    </MenuItem>
+                  )}
+                </Menu>
+              </>
+            );
+          })()}
           <Button
             onClick={onClose}
             sx={{ color: 'var(--text-m, #6b7280)', textTransform: 'none', fontWeight: 600, fontFamily: 'inherit' }}
@@ -1399,6 +1504,40 @@ export default function PatientDetailsModal({
         treatmentId={selectedTreatmentIdForCard}
       />
     )}
+
+    {/* ── DOH Referral & Transfer Slip Modal ── */}
+    {showReferralSlipModal && (() => {
+      const epRecords = (currentEp?.treatment_records || currentEp?.treatmentRecords || []) as any[];
+      const isExtFac = (val: unknown) => {
+        const s = String(val || '').trim();
+        return Boolean(s && !s.toLowerCase().includes('tagoloan rural health unit'));
+      };
+      const referredRec = epRecords.find(
+        (r: any) =>
+          isExtFac(r?.referred_to) ||
+          String(r?.outcome || '').toLowerCase().includes('transferred') ||
+          String(r?.outcome || '').toLowerCase().includes('referred') ||
+          String(r?.medication_treatment || '').toLowerCase().includes('transferred/referred')
+      );
+      const facility =
+        (isExtFac(currentEp?.transferred_to_facility) ? currentEp?.transferred_to_facility : '') ||
+        (isExtFac(referredRec?.referred_to) ? referredRec?.referred_to : '') ||
+        String(referredRec?.medication_treatment || '').replace(/^transferred\/referred to\s*/i, '').trim();
+      return (
+        <DohTransferSlipModal
+          open={showReferralSlipModal}
+          onClose={() => setShowReferralSlipModal(false)}
+          patient={p}
+          incident={currentEp}
+          treatmentRecords={epRecords}
+          transferredToFacility={facility}
+          transferReason={currentEp?.transfer_reason || referredRec?.reason_for_referral}
+          transferDate={currentEp?.transferred_at || referredRec?.consultation_date}
+          diagnosis={currentEp?.diagnosis || referredRec?.diagnosis}
+          attendingProvider={referredRec?.provider_name || referredRec?.attending_provider}
+        />
+      );
+    })()}
 
     <Dialog
       open={newExposureOpen}

@@ -88,7 +88,7 @@ class PatientInvitationService
             }
 
             $token = Str::random(64);
-            $expiresAt = now()->addDays(7);
+            $expiresAt = now()->addDays(3);
 
             $invitation = PatientInvitation::create([
                 'clinic_id' => $patient->clinic_id,
@@ -306,7 +306,7 @@ class PatientInvitationService
                 'token' => $newToken,
                 'recipient_email' => trim($patient->email),
                 'status' => 'pending',
-                'expires_at' => now()->addDays(7),
+                'expires_at' => now()->addDays(3),
             ]);
 
             \Illuminate\Support\Facades\RateLimiter::hit($throttleKey, 300);
@@ -413,7 +413,7 @@ class PatientInvitationService
                         'You have been invited to activate your Patient Portal account for the Tagoloan Animal Bite Treatment Center.',
                         'Access upcoming schedules, appointment information, vaccination history, your digital card, profile and notifications in the patient app.',
                         'Open ABTCare, select account activation, paste the code below and create your password using your registered email address.',
-                        'This invitation is valid for seven days. Do not share this code.',
+                        'This invitation is valid for 3 days. Do not share this code.',
                         'If you did not expect this invitation, please contact the clinic.',
                     ], rtrim(config('app.url'), '/').'/patient-portal/activate#'.$token, 'Activate Patient Portal', activationCode: $token
                 ));

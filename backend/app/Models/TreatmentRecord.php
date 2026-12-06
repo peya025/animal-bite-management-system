@@ -191,7 +191,7 @@ class TreatmentRecord extends Model
             if ($record->getRawOriginal('status') === 'completed' && $record->isDirty(['signature', 'signed_at'])) {
                 throw new \DomainException('Completed record signatures are immutable.');
             }
-            if ($record->isDirty('administered_by')) {
+            if ($record->getRawOriginal('administered_by') !== null && $record->isDirty('administered_by')) {
                 throw new \DomainException('administered_by is immutable on treatment records.');
             }
         });

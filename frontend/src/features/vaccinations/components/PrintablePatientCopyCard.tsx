@@ -89,12 +89,30 @@ export default function PrintablePatientCopyCard({
     ? clean(derived.rigRec?.external_facility_name || derived.rigRec?.injection_site || clinic?.name || '')
     : '';
 
+  // On a booster episode's Patient Copy, backfill Day 0-28 from the patient's most recent
+  // strictly prior completed primary PEP episode so the pocket card shows full protection history.
+  const priorPrimaryRecords =
+    !isBlank && derived.isBoosterPlan ? (record?.prior_primary_pep?.treatment_records || []) : [];
+  const findPriorPrimaryDose = (doseNumbers: number[]): PrintableTreatmentRecord | undefined =>
+    priorPrimaryRecords.find(
+      (r) => r.dose_number !== undefined && r.dose_number !== null && doseNumbers.includes(Number(r.dose_number)),
+    );
+  const priorD0 = findPriorPrimaryDose([0]);
+  const priorD3 = findPriorPrimaryDose([3]);
+  const priorD7 = findPriorPrimaryDose([7]);
+  const priorD28 = findPriorPrimaryDose([28, 14]);
+
+  const d0DisplayRec = derived.d0Rec || priorD0;
+  const d3DisplayRec = derived.d3Rec || priorD3;
+  const d7DisplayRec = derived.d7Rec || priorD7;
+  const d28DisplayRec = derived.d28Rec || priorD28;
+
   // Dose records for Day 0, Day 3, Day 7, Day 28 (plus Boosters & any extra doses)
   const primaryDoses: { label: string; rec?: PrintableTreatmentRecord; sched?: string }[] = [
-    { label: 'Day 0', rec: derived.d0Rec },
-    { label: 'Day 3', rec: derived.d3Rec, sched: derived.isBoosterPlan ? undefined : derived.apt3?.appointment_date },
-    { label: 'Day 7', rec: derived.d7Rec, sched: derived.apt7?.appointment_date },
-    { label: 'Day 28', rec: derived.d28Rec, sched: derived.apt28?.appointment_date },
+    { label: priorD0 && !derived.d0Rec ? 'Day 0 (Prior PEP)' : 'Day 0', rec: d0DisplayRec },
+    { label: priorD3 && !derived.d3Rec ? 'Day 3 (Prior PEP)' : 'Day 3', rec: d3DisplayRec, sched: derived.isBoosterPlan ? undefined : derived.apt3?.appointment_date },
+    { label: priorD7 && !derived.d7Rec ? 'Day 7 (Prior PEP)' : 'Day 7', rec: d7DisplayRec, sched: derived.apt7?.appointment_date },
+    { label: priorD28 && !derived.d28Rec ? 'Day 28 (Prior PEP)' : 'Day 28', rec: d28DisplayRec, sched: derived.apt28?.appointment_date },
     ...(derived.hasB1 || derived.b1Rec ? [{ label: 'Booster 1', rec: derived.b1Rec }] : []),
     ...(derived.hasB2 || derived.b2Rec ? [{ label: 'Booster 2', rec: derived.b2Rec, sched: derived.isBoosterPlan ? derived.apt3?.appointment_date : undefined }] : []),
     ...(!isBlank
@@ -105,18 +123,28 @@ export default function PrintablePatientCopyCard({
       : []),
   ];
 
+  const currentEpisodeGivenDoses = [
+    derived.b1Rec,
+    derived.b2Rec,
+    derived.d0Rec,
+    derived.d3Rec,
+    derived.d7Rec,
+    derived.d28Rec,
+  ].filter((r): r is PrintableTreatmentRecord => isRecordGiven(r));
+
   const givenDoses = primaryDoses
     .map((d) => d.rec)
     .filter((r): r is PrintableTreatmentRecord => isRecordGiven(r));
 
   const firstGivenDose =
+    (derived.isBoosterPlan ? currentEpisodeGivenDoses[0] : givenDoses[0]) ||
     givenDoses[0] ||
-    derived.d0Rec ||
-    derived.d3Rec ||
-    derived.d7Rec ||
-    derived.d28Rec ||
     derived.b1Rec ||
-    derived.b2Rec;
+    derived.b2Rec ||
+    d0DisplayRec ||
+    d3DisplayRec ||
+    d7DisplayRec ||
+    d28DisplayRec;
 
   // Route (aggregate across all given doses)
   const routeVals = new Set(

@@ -110,9 +110,10 @@ export default function TagoloanTreatmentCardModal({ open, onClose, patientId, b
           setAnimalType('Dog');
           setAnimalTypeOthers('');
         }
-        setPastBiteHistory(Boolean(existing.past_bite_history));
-        setPastBiteDates(existing.past_bite_dates || '');
-        setPastPepCompleted(Boolean(existing.past_pep_completed));
+        const priorSummary = res.data.prior_bite_summary;
+        setPastBiteHistory(Boolean(existing.past_bite_history || priorSummary?.has_past_bite));
+        setPastBiteDates(existing.past_bite_dates || priorSummary?.past_bite_dates || '');
+        setPastPepCompleted(Boolean(existing.past_pep_completed || priorSummary?.pep_completed));
         setIcd10Code(
           res.data.bite_incident?.icd_code ||
             res.data.latest_consultation?.prophylaxis_orders?.icd_code ||
@@ -129,6 +130,10 @@ export default function TagoloanTreatmentCardModal({ open, onClose, patientId, b
         if (res.data.bite_incident?.icd_code || res.data.latest_consultation?.prophylaxis_orders?.icd_code) {
           setIcd10Code(res.data.bite_incident?.icd_code || res.data.latest_consultation?.prophylaxis_orders?.icd_code);
         }
+        const priorSummary = res.data.prior_bite_summary;
+        setPastBiteHistory(Boolean(priorSummary?.has_past_bite));
+        setPastBiteDates(priorSummary?.past_bite_dates || '');
+        setPastPepCompleted(Boolean(priorSummary?.pep_completed));
         if (res.data.bite_incident?.animal_type) {
           const biteAnimal = (res.data.bite_incident.animal_type || '').toLowerCase();
           if (biteAnimal === 'dog') {
@@ -226,6 +231,7 @@ export default function TagoloanTreatmentCardModal({ open, onClose, patientId, b
     consultation_history: consultList,
     selected_consultation_id: activeConsultation?.treatment_id || selectedTreatmentId,
     appointments: cardData?.appointments || [],
+    prior_primary_pep: cardData?.prior_primary_pep || null,
   };
 
   return createPortal(

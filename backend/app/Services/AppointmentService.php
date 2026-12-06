@@ -125,7 +125,8 @@ class AppointmentService
      */
     public function autoCompleteAdministeredAppointments(): void
     {
-        // Standard dose appointments
+        // Standard dose appointments — strictly scoped to the same episode (bite_id)
+        // and only matched against non-voided, completed treatment records.
         Appointment::whereIn('status', ['scheduled', 'missed', 'confirmed'])
             ->whereNotNull('dose_number')
             ->whereExists(function ($sub) {
@@ -133,15 +134,27 @@ class AppointmentService
                     ->from('treatment_records')
                     ->whereColumn('treatment_records.patient_id', 'appointments.patient_id')
                     ->whereColumn('treatment_records.dose_number', 'appointments.dose_number')
-                    ->where(function ($d) {
-                        $d->whereColumn('treatment_records.appointment_id', 'appointments.appointment_id')
-                          ->orWhereColumn('treatment_records.treatment_date', '>=', 'appointments.scheduled_date')
-                          ->orWhereColumn('treatment_records.created_at', '>=', 'appointments.created_at');
+                    ->where('treatment_records.status', 'completed')
+                    ->whereNull('treatment_records.voided_at')
+                    ->where(function ($ep) {
+                        $ep->whereColumn('treatment_records.appointment_id', 'appointments.appointment_id')
+                           ->orWhere(function ($sameEpisode) {
+                               $sameEpisode->whereNotNull('appointments.bite_id')
+                                   ->whereColumn('treatment_records.bite_id', 'appointments.bite_id');
+                           })
+                           ->orWhere(function ($legacyNoBiteId) {
+                               $legacyNoBiteId->whereNull('appointments.bite_id')
+                                   ->where(function ($d) {
+                                       $d->whereColumn('treatment_records.treatment_date', '>=', 'appointments.scheduled_date')
+                                         ->orWhereColumn('treatment_records.created_at', '>=', 'appointments.created_at');
+                                   });
+                           });
                     });
             })
             ->update(['status' => 'completed']);
 
-        // Booster appointments
+        // Booster appointments — strictly scoped to the same episode (bite_id)
+        // and only matched against non-voided, completed treatment records.
         Appointment::whereIn('status', ['scheduled', 'missed', 'confirmed'])
             ->where(function ($q) {
                 $q->where('appointment_type', 'booster')
@@ -152,11 +165,18 @@ class AppointmentService
                     ->from('treatment_records')
                     ->whereColumn('treatment_records.patient_id', 'appointments.patient_id')
                     ->where('treatment_records.status', 'completed')
+                    ->whereNull('treatment_records.voided_at')
                     ->where(function ($tr) {
                         $tr->whereColumn('treatment_records.appointment_id', 'appointments.appointment_id')
-                           ->orWhere(function ($d) {
-                               $d->whereColumn('treatment_records.dose_number', 'appointments.dose_number')
-                                 ->whereColumn('treatment_records.treatment_date', '>=', 'appointments.scheduled_date');
+                           ->orWhere(function ($sameEpisode) {
+                               $sameEpisode->whereNotNull('appointments.bite_id')
+                                   ->whereColumn('treatment_records.bite_id', 'appointments.bite_id')
+                                   ->whereColumn('treatment_records.dose_number', 'appointments.dose_number');
+                           })
+                           ->orWhere(function ($legacyNoBiteId) {
+                               $legacyNoBiteId->whereNull('appointments.bite_id')
+                                   ->whereColumn('treatment_records.dose_number', 'appointments.dose_number')
+                                   ->whereColumn('treatment_records.treatment_date', '>=', 'appointments.scheduled_date');
                            });
                     });
             })

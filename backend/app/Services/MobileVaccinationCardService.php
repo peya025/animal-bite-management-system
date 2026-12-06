@@ -303,13 +303,11 @@ class MobileVaccinationCardService
                 $route            = $record->route ?: 'ID';
                 $remarks          = $record->remarks;
             } elseif ($appt) {
-                $isCompleted      = ($appt->status === 'completed');
-                $status           = $isCompleted
-                    ? 'completed'
-                    : ($appt->status === 'missed' ? 'missed' : 'scheduled');
-                $administeredDate = $isCompleted
-                    ? Carbon::parse($appt->updated_at)->format('F j, Y')
-                    : null;
+                // Never mark a dose completed purely from an Appointment row without an actual
+                // administered TreatmentRecord (guards against stale/corrupted appointment statuses).
+                $isCompleted      = false;
+                $status           = $appt->status === 'missed' ? 'missed' : 'scheduled';
+                $administeredDate = null;
                 $scheduledDate    = Carbon::parse(
                     $appt->scheduled_date ?? $appt->appointment_date
                 )->format('F j, Y');

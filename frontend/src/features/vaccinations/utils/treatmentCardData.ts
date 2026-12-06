@@ -342,9 +342,9 @@ export function buildPrintableRecord(data: any, authClinic?: any, selectedTreatm
     bodyPartExposed: existing?.body_part_exposed || bite?.body_part_exposed || 'other_parts',
     animalType,
     animalTypeOthers,
-    pastBiteHistory: Boolean(existing?.past_bite_history),
-    pastBiteDates: existing?.past_bite_dates || '',
-    pastPepCompleted: Boolean(existing?.past_pep_completed),
+    pastBiteHistory: Boolean(existing?.past_bite_history || data?.prior_bite_summary?.has_past_bite),
+    pastBiteDates: existing?.past_bite_dates || data?.prior_bite_summary?.past_bite_dates || '',
+    pastPepCompleted: Boolean(existing?.past_pep_completed || data?.prior_bite_summary?.pep_completed),
     icd10Code: existing?.icd10_code || 'Z20.3',
     treatment_records: data?.treatment_records || [],
     prophylaxis_records: data?.prophylaxis_records || [],
@@ -352,5 +352,6 @@ export function buildPrintableRecord(data: any, authClinic?: any, selectedTreatm
     consultation_history: consultList,
     selected_consultation_id: activeConsultation?.treatment_id || selectedTreatmentId || null,
     appointments: data?.appointments || [],
+    prior_primary_pep: data?.prior_primary_pep || null,
   };
 }

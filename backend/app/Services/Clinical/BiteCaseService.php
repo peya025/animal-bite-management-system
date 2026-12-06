@@ -1809,6 +1809,7 @@ class BiteCaseService
 
             return [
                 'bite_id' => $case->bite_id,
+                'patient_id' => $case->patient_id,
                 'case_number' => $case->case_number,
                 'bite_date' => $case->bite_date,
                 'latitude' => $coordinates['latitude'],

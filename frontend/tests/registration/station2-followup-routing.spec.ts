@@ -278,4 +278,157 @@ test.describe('Station 2 Follow-up Routing & Consultation Isolation', () => {
     expect(endpoints.withoutId).toBe('/appointments/patient/42/check-in');
     expect(endpoints.consultationFallback).toBe('/appointments/patient/42/check-in');
   });
+
+  test('current episode triage status does not show Triage Completed before Form 2 is finalized', async ({ page }) => {
+    const today = formatManilaOffsetDays(0);
+    const checkInCalls: string[] = [];
+
+    const onlineIntakeOnlyPatient = {
+      patient_id: 46,
+      patient_number: 'P-2026-0046',
+      first_name: 'Cyrill James',
+      last_name: 'Orong',
+      date_of_birth: '2003-01-01',
+      gender: 'male',
+      age: 23,
+      registration_source: 'mobile',
+      created_at: today,
+      status: 'active',
+      bite_intakes: [{ intake_id: 1, status: 'submitted' }],
+      bite_incidents: [],
+      latest_treatment_record: null,
+      appointments: [],
+      queues: [],
+    };
+
+    const awaitingForm2Patient = {
+      patient_id: 47,
+      patient_number: 'P-2026-0047',
+      first_name: 'Elena',
+      last_name: 'Reyes',
+      date_of_birth: '1999-03-10',
+      gender: 'female',
+      age: 27,
+      registration_source: 'walk-in',
+      created_at: today,
+      status: 'active',
+      bite_intakes: [],
+      bite_incidents: [
+        {
+          bite_id: 201,
+          episode_number: 1,
+          episode_type: 'pending_assessment',
+          status: 'awaiting_assessment',
+          confirmed_at: null,
+        },
+      ],
+      latest_treatment_record: null,
+      appointments: [],
+      queues: [],
+    };
+
+    const reExposureAwaitingForm2Patient = {
+      patient_id: 48,
+      patient_number: 'P-2026-0048',
+      first_name: 'Marco',
+      last_name: 'Villanueva',
+      date_of_birth: '1990-06-15',
+      gender: 'male',
+      age: 36,
+      registration_source: 'mobile',
+      created_at: today,
+      status: 'active',
+      bite_intakes: [{ intake_id: 2, status: 'checked_in' }],
+      bite_incidents: [
+        {
+          bite_id: 101,
+          episode_number: 1,
+          episode_type: 'primary',
+          status: 'completed',
+          confirmed_at: '2026-01-05T08:00:00Z',
+        },
+        {
+          bite_id: 202,
+          episode_number: 2,
+          episode_type: 'pending_assessment',
+          status: 'awaiting_assessment',
+          confirmed_at: null,
+        },
+      ],
+      latest_treatment_record: {
+        bite_id: 101,
+        dose_number: 7,
+        treatment_date: '2026-01-12',
+      },
+      appointments: [],
+      queues: [],
+    };
+
+    const reExposureTriageDonePatient = {
+      patient_id: 49,
+      patient_number: 'P-2026-0049',
+      first_name: 'Liza',
+      last_name: 'Torres',
+      date_of_birth: '1995-11-22',
+      gender: 'female',
+      age: 31,
+      registration_source: 'walk-in',
+      created_at: today,
+      status: 'active',
+      bite_incidents: [
+        {
+          bite_id: 102,
+          episode_number: 1,
+          episode_type: 'primary',
+          status: 'completed',
+          confirmed_at: '2026-01-05T08:00:00Z',
+        },
+        {
+          bite_id: 203,
+          episode_number: 2,
+          episode_type: 're_exposure',
+          status: 'active',
+          confirmed_at: `${today}T09:00:00Z`,
+        },
+      ],
+      latest_treatment_record: {
+        bite_id: 102,
+        dose_number: 7,
+        treatment_date: '2026-01-12',
+      },
+      appointments: [],
+      queues: [],
+    };
+
+    await setupApiMocks(
+      page,
+      {
+        due_today: [
+          onlineIntakeOnlyPatient,
+          awaitingForm2Patient,
+          reExposureAwaitingForm2Patient,
+          reExposureTriageDonePatient,
+        ],
+      },
+      checkInCalls,
+    );
+    await page.goto('/tests/registration/station2-followup-routing.html');
+
+    const onlineRow = page.locator('#nurse-patient-46');
+    await expect(onlineRow).toContainText('Awaiting Triage (Form 2)');
+    await expect(onlineRow).not.toContainText('Triage Completed');
+
+    const awaitingRow = page.locator('#nurse-patient-47');
+    await expect(awaitingRow).toContainText('Awaiting Triage (Form 2)');
+    await expect(awaitingRow).not.toContainText('Triage Completed');
+
+    const reExposurePendingRow = page.locator('#nurse-patient-48');
+    await expect(reExposurePendingRow).toContainText('Awaiting Triage (Form 2)');
+    await expect(reExposurePendingRow).not.toContainText('Triage Completed');
+    await expect(reExposurePendingRow).not.toContainText('Completed');
+
+    const reExposureDoneRow = page.locator('#nurse-patient-49');
+    await expect(reExposureDoneRow).toContainText('Ready for Dose 1 (Day 0)');
+    await expect(reExposureDoneRow).toContainText('Triage Completed');
+  });
 });

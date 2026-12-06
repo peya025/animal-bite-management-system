@@ -106,7 +106,7 @@ export default function AnimalAssessmentSection({
             error={!!fieldErrors.animal_type}
             errorText={fieldErrors.animal_type}
           >
-            <div className="fm-segmented-control">
+            <div className="fm-segmented-control fm-segmented-control--compact">
               {ANIMAL_SPECIES_OPTIONS.map((opt) => {
                 const isSelected = animalType === opt.value;
                 const optionClasses = [
@@ -191,7 +191,7 @@ export default function AnimalAssessmentSection({
             error={!!fieldErrors.animal_status}
             errorText={fieldErrors.animal_status}
           >
-            <div className="fm-segmented-control">
+            <div className="fm-segmented-control fm-segmented-control--compact">
               {ANIMAL_OWNERSHIP_OPTIONS.map((opt) => {
                 const isSelected = animalStatus === opt.value;
                 const optionClasses = [
@@ -229,7 +229,7 @@ export default function AnimalAssessmentSection({
             error={!!fieldErrors.animal_available}
             errorText={fieldErrors.animal_available}
           >
-            <div className="fm-segmented-control">
+            <div className="fm-segmented-control fm-segmented-control--compact">
               {ANIMAL_AVAILABLE_OPTIONS.map((opt) => {
                 const isSelected = animalAvailable === opt.value;
                 const optionClasses = [
@@ -267,7 +267,7 @@ export default function AnimalAssessmentSection({
             error={!!fieldErrors.animal_condition}
             errorText={fieldErrors.animal_condition}
           >
-            <div className="fm-segmented-control">
+            <div className="fm-segmented-control fm-segmented-control--compact">
               {ANIMAL_CONDITION_OPTIONS.map((opt) => {
                 const isSelected = animalCondition === opt.value;
                 const optionClasses = [

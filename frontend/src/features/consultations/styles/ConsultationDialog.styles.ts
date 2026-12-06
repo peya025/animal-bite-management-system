@@ -171,6 +171,13 @@ export const ConsultationDialog = styled('div')({
     boxSizing: 'border-box',
     transition: 'border-color 0.2s ease, box-shadow 0.2s ease',
   },
+  '&& .fm-segmented-control--compact': {
+    flexWrap: 'nowrap',
+    gap: 3,
+  },
+  '&& .fm-segmented-control--compact .fm-segmented-option': {
+    padding: '7px 10px',
+  },
   '&& .fm-field--error .fm-segmented-control': {
     border: '1.5px solid #ef4444',
     boxShadow: '0 0 0 2px rgba(239, 68, 68, 0.15)',

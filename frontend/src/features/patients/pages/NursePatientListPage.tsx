@@ -177,7 +177,7 @@ export default function NursePatientListPage() {
         online: response.data.online_count ?? 0,
         upcoming: response.data.upcoming_count ?? 0,
         overdue: response.data.overdue_count ?? 0,
-        total: response.data.total || dataList.length,
+        total: response.data.all_count ?? response.data.total ?? dataList.length,
       });
     } catch (error: any) {
       toast(error.response?.data?.message || 'Failed to load patients', 'error');
@@ -979,19 +979,19 @@ export default function NursePatientListPage() {
       {/* ── Top Circular Ring Summary Cards ── */}
       <Box data-walkthrough="nurse-kpi-cards" sx={{ display: 'grid', gridTemplateColumns: { xs: 'repeat(2, 1fr)', sm: 'repeat(3, 1fr)', md: 'repeat(5, 1fr)' }, gap: 2, mb: 3 }}>
         <Box data-walkthrough="nurse-kpi-due-today" sx={{ cursor: 'pointer' }} onClick={() => { setTab('due_today'); setPage(0); }}>
-          <StatCard label="DUE TODAY" value={kpiStats.dueToday} color="info" total={totalCount || 1} loading={loading} />
+          <StatCard label="DUE TODAY" value={kpiStats.dueToday} color="info" total={kpiStats.total || 1} loading={loading} />
         </Box>
         <Box data-walkthrough="nurse-kpi-overdue" sx={{ cursor: 'pointer' }} onClick={() => { setTab('overdue'); setPage(0); }}>
-          <StatCard label="OVERDUE DOSES" value={kpiStats.overdue} color="error" total={totalCount || 1} loading={loading} />
+          <StatCard label="OVERDUE DOSES" value={kpiStats.overdue} color="error" total={kpiStats.total || 1} loading={loading} />
         </Box>
         <Box data-walkthrough="nurse-kpi-online" sx={{ cursor: 'pointer' }} onClick={() => { setTab('online'); setPage(0); }}>
-          <StatCard label="ONLINE APPOINTMENTS" value={kpiStats.online} color="primary" total={totalCount || 1} loading={loading} />
+          <StatCard label="ONLINE APPOINTMENTS" value={kpiStats.online} color="primary" total={kpiStats.total || 1} loading={loading} />
         </Box>
         <Box data-walkthrough="nurse-kpi-upcoming" sx={{ cursor: 'pointer' }} onClick={() => { setTab('upcoming'); setPage(0); }}>
-          <StatCard label="UPCOMING DOSES" value={kpiStats.upcoming} color="success" total={totalCount || 1} loading={loading} />
+          <StatCard label="UPCOMING DOSES" value={kpiStats.upcoming} color="success" total={kpiStats.total || 1} loading={loading} />
         </Box>
         <Box data-walkthrough="nurse-kpi-total" sx={{ cursor: 'pointer' }} onClick={() => { setTab('all'); setPage(0); }}>
-          <StatCard label="TOTAL TRACKED" value={totalCount} color="info" total={totalCount || 1} loading={loading} />
+          <StatCard label="TOTAL TRACKED" value={kpiStats.total} color="info" total={kpiStats.total || 1} loading={loading} />
         </Box>
       </Box>
 
@@ -1070,7 +1070,7 @@ export default function NursePatientListPage() {
               <Stack direction="row" spacing={1} sx={{ alignItems: 'center' }}>
                 <span>All Patients</span>
                 <Box sx={{ bgcolor: tab === 'all' ? '#e0e7ff' : '#f3f4f6', color: tab === 'all' ? '#3730a3' : '#6b7280', px: 1, py: 0.1, borderRadius: 999, fontSize: 11, fontWeight: 700 }}>
-                  {totalCount}
+                  {kpiStats.total}
                 </Box>
               </Stack>
             }

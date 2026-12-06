@@ -1004,7 +1004,7 @@ export default function EpisodeHistoryFolderTree({
                       Reprint slip
                     </Button>
                   )}
-                  {(!isTransferred || completedDoses > 0) && (
+                  {(!isTransferred || completedDoseCount > 0) && (
                     <Button size="small" variant="outlined" onClick={() => onOpenEpisode(episode, 'form3')} sx={strokeButtonSx}>
                       View Form 3
                     </Button>

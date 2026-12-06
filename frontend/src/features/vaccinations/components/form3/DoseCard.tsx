@@ -15,6 +15,7 @@ import { useClinicModuleConfig } from '../../../../hooks/useClinicModuleConfig';
 
 interface DoseCardProps {
   dose: any;
+  displayLabel?: string;
   index: number;
   isToday: boolean;
   isCompleted: boolean;
@@ -40,6 +41,7 @@ const BORDER_RADIUS = 8;
 
 export function DoseCard({
   dose,
+  displayLabel,
   index,
   isToday,
   isCompleted,
@@ -96,7 +98,7 @@ export function DoseCard({
       >
         <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
           <strong style={{ fontSize: 14, fontWeight: 700, color: 'var(--text-h, #111827)' }}>
-            {dose.period} · {isToday ? 'Today' : dose.date || 'Today'}
+            {displayLabel || dose.period} · {isToday ? 'Today' : dose.date || 'Today'}
           </strong>
         </div>
 

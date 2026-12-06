@@ -22,6 +22,11 @@ export interface Station2QueueEntry {
   consultation_notes?: string | null;
 }
 
+export interface Station2TreatmentPlan {
+  plan_type?: string | null;
+  status?: string | null;
+}
+
 export interface Station2BiteIncident {
   bite_id?: number;
   episode_number?: number | null;
@@ -29,6 +34,9 @@ export interface Station2BiteIncident {
   status?: string | null;
   confirmed_at?: string | null;
   created_at?: string | null;
+  treatment_plan?: Station2TreatmentPlan | null;
+  treatmentPlan?: Station2TreatmentPlan | null;
+  plan_type?: string | null;
 }
 
 export interface Station2PatientLike {
@@ -173,6 +181,41 @@ export function getLatestBiteIncident(
   })[0] ?? null;
 }
 
+export function getEpisodePlanType(
+  incident?: Station2BiteIncident | null,
+): string | null {
+  const raw =
+    incident?.treatment_plan?.plan_type ??
+    incident?.treatmentPlan?.plan_type ??
+    incident?.plan_type ??
+    null;
+  if (!raw) return null;
+  return String(raw).trim().toLowerCase() || null;
+}
+
+/**
+ * True when an episode is a booster regimen (single_booster or two_dose_booster).
+ * Falls back to episode_type === 're_exposure' ONLY when plan_type is absent,
+ * so a re-exposure prescribed full_pep or no_vaccine is never misclassified as booster.
+ */
+export function isBoosterEpisode(
+  incident?: Station2BiteIncident | null,
+): boolean {
+  if (!incident) return false;
+  const planType = getEpisodePlanType(incident);
+  if (planType === 'single_booster' || planType === 'two_dose_booster') {
+    return true;
+  }
+  if (
+    planType === 'full_pep' ||
+    planType === 'no_vaccine' ||
+    planType === 'continue_existing_schedule'
+  ) {
+    return false;
+  }
+  return incident.episode_type === 're_exposure';
+}
+
 export function isBiteIncidentTriageCompleted(
   incident?: Station2BiteIncident | null,
 ): boolean {
@@ -254,20 +297,33 @@ export function getStation2RowActionState(
   }
 
   const hasCompletedTriage = hasCompletedCurrentEpisodeTriage(patient);
+  const latestIncident = getLatestBiteIncident(patient);
+  const planType = getEpisodePlanType(latestIncident);
+  const isBooster = isBoosterEpisode(latestIncident);
   const record = getCurrentEpisodeTreatmentRecord(patient);
+  const isIncidentCompleted = Boolean(
+    latestIncident?.status && latestIncident.status.toLowerCase() === 'completed',
+  );
   const isPrimaryComplete = Boolean(
     hasCompletedTriage &&
+    !isBooster &&
     record && record.dose_number !== null && record.dose_number !== undefined &&
     record.dose_number >= 7 && record.dose_number < 90,
   );
   const isBoosterComplete = Boolean(
     hasCompletedTriage &&
     record && record.dose_number !== null && record.dose_number !== undefined &&
-    (record.dose_number >= 365 || (record.dose_number >= 90 && !appt)),
+    (
+      record.dose_number >= 365 ||
+      (record.dose_number >= 90 && !appt) ||
+      (planType === 'single_booster' && record.dose_number === 0 && !appt) ||
+      (planType === 'two_dose_booster' && record.dose_number >= 3 && !appt)
+    ),
   );
   const isSeriesCompleted = Boolean(
     hasCompletedTriage && (
       patient.status?.toLowerCase() === 'completed' ||
+      (isIncidentCompleted && !appt) ||
       ((isPrimaryComplete || isBoosterComplete) && !appt)
     ),
   );

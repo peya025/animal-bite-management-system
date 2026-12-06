@@ -166,6 +166,7 @@ class _DigitalVaccinationCardSheetState
   List<PatientProfile> _patients = const [];
   PatientProfile? _selectedPatient;
   Map<String, dynamic>? _cardData;
+  Map<String, dynamic>? _activeEpisodeData;
   int _activeSlideIndex = 0;
   bool _loading = true;
   String? _error;
@@ -221,15 +222,19 @@ class _DigitalVaccinationCardSheetState
     setState(() {
       _loading = true;
       _error = null;
+      _activeEpisodeData = null;
     });
 
     try {
       final dynamic data = await api.vaccinationCard(patientId);
       if (mounted) {
         if (data is Map<String, dynamic>) {
-          final hasReferral = _resolveReferralSlip(data) != null;
+          final episodes = resolveVaccinationEpisodes(data);
+          final activeData = episodes.isNotEmpty ? episodes.first : data;
+          final hasReferral = _resolveReferralSlip(activeData) != null;
           setState(() {
             _cardData = data;
+            _activeEpisodeData = activeData;
             _activeSlideIndex =
                 (widget.initialShowReferral && hasReferral) ? 2 : 0;
             _loading = false;
@@ -263,11 +268,14 @@ class _DigitalVaccinationCardSheetState
   }
 
   Future<void> _shareCard() async {
-    final referral = _resolveReferralSlip(_cardData);
-    final qrPayload = _cardData?['qr_payload']?.toString() ?? '';
+    final activeData = _activeEpisodeData ?? _cardData;
+    final referral = _resolveReferralSlip(activeData);
+    final qrPayload = activeData?['qr_payload']?.toString() ??
+        _cardData?['qr_payload']?.toString() ??
+        '';
     final isViewingReferral = referral != null &&
         (_activeSlideIndex == 2 ||
-            _cardData?['status']?.toString().toUpperCase() == 'TRANSFERRED');
+            activeData?['status']?.toString().toUpperCase() == 'TRANSFERRED');
 
     if (isViewingReferral) {
       await Clipboard.setData(
@@ -489,6 +497,12 @@ class _DigitalVaccinationCardSheetState
                         setState(() => _activeSlideIndex = index);
                       }
                     },
+                    onEpisodeChanged: (episodeData) {
+                      setState(() {
+                        _activeEpisodeData = episodeData;
+                        _activeSlideIndex = 0;
+                      });
+                    },
                   ),
 
                 const SizedBox(height: 14),
@@ -497,18 +511,21 @@ class _DigitalVaccinationCardSheetState
                 Column(
                   children: [
                     if (_cardData != null) ...[
-                      if (_resolveReferralSlip(_cardData) != null) ...[
+                      if (_resolveReferralSlip(_activeEpisodeData ?? _cardData) !=
+                          null) ...[
                         SizedBox(
                           width: double.infinity,
                           child: OutlinedButton.icon(
                             onPressed: () {
-                              final slip = _resolveReferralSlip(_cardData);
+                              final slip = _resolveReferralSlip(
+                                _activeEpisodeData ?? _cardData,
+                              );
                               if (slip != null) {
                                 showDigitalReferralSlip(
                                   context,
                                   referralSlip: slip,
-                                  qrPayload:
-                                      _cardData?['qr_payload']?.toString(),
+                                  qrPayload: (_activeEpisodeData ?? _cardData)?['qr_payload']
+                                      ?.toString(),
                                 );
                               }
                             },
@@ -543,7 +560,7 @@ class _DigitalVaccinationCardSheetState
                           icon: const Icon(LucideIcons.share2, size: 15),
                           label: Text(
                             (_activeSlideIndex == 2 ||
-                                    _cardData?['status']
+                                    (_activeEpisodeData ?? _cardData)?['status']
                                             ?.toString()
                                             .toUpperCase() ==
                                         'TRANSFERRED')
@@ -654,6 +671,39 @@ class _VaccinationCardErrorNotice extends StatelessWidget {
   }
 }
 
+/// Resolves the ordered list of isolated per-episode card payloads from the
+/// vaccination-card API response. Falls back to a single synthesized episode
+/// from top-level fields when `episodes` is absent or empty.
+List<Map<String, dynamic>> resolveVaccinationEpisodes(
+  Map<String, dynamic> cardData,
+) {
+  final rawEpisodes = cardData['episodes'];
+  if (rawEpisodes is List && rawEpisodes.isNotEmpty) {
+    final parsed = <Map<String, dynamic>>[];
+    for (final item in rawEpisodes) {
+      if (item is Map) {
+        final ep = Map<String, dynamic>.from(item);
+        final epReferral = ep['referral'];
+        parsed.add({
+          'clinic': cardData['clinic'],
+          'patient': cardData['patient'],
+          'card_token': cardData['card_token'],
+          'qr_payload': cardData['qr_payload'],
+          ...ep,
+          // Scope referrals strictly to this episode so prior-episode referrals
+          // never bleed into a non-referred episode.
+          'referrals': epReferral is Map ? [epReferral] : const <dynamic>[],
+        });
+      }
+    }
+    if (parsed.isNotEmpty) {
+      return parsed;
+    }
+  }
+
+  return [cardData];
+}
+
 /// eGov-inspired stacked, horizontally swipable, and 3D-flippable vaccination card deck.
 /// Slide 0: Official Active/Current Rabies PEP Card (Front: Certificate + QR, Back: Dose Ledger)
 /// Slide 1: Past Vaccination & Historical Dose Card (Front: Historical Summary, Back: Full Dose Log)
@@ -664,12 +714,14 @@ class InteractiveVaccinationCardDeck extends StatefulWidget {
     this.onEnlargeCard,
     this.initialShowReferral = false,
     this.onSlideChanged,
+    this.onEpisodeChanged,
   });
 
   final Map<String, dynamic> cardData;
   final VoidCallback? onEnlargeCard;
   final bool initialShowReferral;
   final ValueChanged<int>? onSlideChanged;
+  final ValueChanged<Map<String, dynamic>>? onEpisodeChanged;
 
   @override
   State<InteractiveVaccinationCardDeck> createState() =>
@@ -679,13 +731,25 @@ class InteractiveVaccinationCardDeck extends StatefulWidget {
 class _InteractiveVaccinationCardDeckState
     extends State<InteractiveVaccinationCardDeck> {
   late int _currentIndex;
+  int _selectedEpisodeIndex = 0;
   int _slideDirection = 1; // 1 = slide left (next), -1 = slide right (prev)
   final Map<int, bool> _flippedByIndex = {};
 
-  Map<String, dynamic>? _resolveReferralSlip() {
-    final direct = widget.cardData['referral'];
+  List<Map<String, dynamic>> get _episodes =>
+      resolveVaccinationEpisodes(widget.cardData);
+
+  Map<String, dynamic> _activeEpisodeData(
+    List<Map<String, dynamic>> episodes,
+  ) {
+    if (episodes.isEmpty) return widget.cardData;
+    final safeIdx = _selectedEpisodeIndex.clamp(0, episodes.length - 1);
+    return episodes[safeIdx];
+  }
+
+  Map<String, dynamic>? _resolveReferralSlip(Map<String, dynamic> data) {
+    final direct = data['referral'];
     if (direct is Map<String, dynamic>) return direct;
-    final list = widget.cardData['referrals'];
+    final list = data['referrals'];
     if (list is List && list.isNotEmpty && list.first is Map<String, dynamic>) {
       return list.first as Map<String, dynamic>;
     }
@@ -695,8 +759,11 @@ class _InteractiveVaccinationCardDeckState
   @override
   void initState() {
     super.initState();
+    final activeData = _activeEpisodeData(_episodes);
     _currentIndex =
-        (widget.initialShowReferral && _resolveReferralSlip() != null) ? 2 : 0;
+        (widget.initialShowReferral && _resolveReferralSlip(activeData) != null)
+            ? 2
+            : 0;
   }
 
   @override
@@ -707,11 +774,27 @@ class _InteractiveVaccinationCardDeckState
     final newPatientId =
         (widget.cardData['patient'] as Map<String, dynamic>?)?['patient_id'];
     if (oldPatientId != newPatientId || oldWidget.cardData != widget.cardData) {
-      final hasReferral = _resolveReferralSlip() != null;
+      _selectedEpisodeIndex = 0;
+      final activeData = _activeEpisodeData(_episodes);
+      final hasReferral = _resolveReferralSlip(activeData) != null;
       _flippedByIndex.clear();
       _slideDirection = 1;
       _currentIndex = (widget.initialShowReferral && hasReferral) ? 2 : 0;
     }
+  }
+
+  void _selectEpisode(int index, List<Map<String, dynamic>> episodes) {
+    if (index < 0 || index >= episodes.length || index == _selectedEpisodeIndex) {
+      return;
+    }
+    setState(() {
+      _selectedEpisodeIndex = index;
+      _flippedByIndex.clear();
+      _slideDirection = 1;
+      _currentIndex = 0;
+    });
+    widget.onSlideChanged?.call(0);
+    widget.onEpisodeChanged?.call(episodes[index]);
   }
 
   bool _isFlipped(int index) => _flippedByIndex[index] ?? false;
@@ -735,12 +818,19 @@ class _InteractiveVaccinationCardDeckState
 
   @override
   Widget build(BuildContext context) {
+    final episodes = _episodes;
+    final safeEpisodeIndex = _selectedEpisodeIndex.clamp(
+      0,
+      episodes.isEmpty ? 0 : episodes.length - 1,
+    );
+    final activeCardData = _activeEpisodeData(episodes);
+
     final patient =
-        (widget.cardData['patient'] as Map<String, dynamic>?) ?? const {};
+        (activeCardData['patient'] as Map<String, dynamic>?) ?? const {};
     final qrPayload =
-        widget.cardData['qr_payload']?.toString() ?? 'https://clinic.gov.ph';
-    final cardStatus = widget.cardData['status']?.toString() ?? 'ACTIVE';
-    final doses = (widget.cardData['doses'] as List<dynamic>?) ?? const [];
+        activeCardData['qr_payload']?.toString() ?? 'https://clinic.gov.ph';
+    final cardStatus = activeCardData['status']?.toString() ?? 'ACTIVE';
+    final doses = (activeCardData['doses'] as List<dynamic>?) ?? const [];
     final completedDoses = doses
         .where((d) =>
             (d as Map<String, dynamic>)['status']?.toString().toUpperCase() ==
@@ -750,7 +840,7 @@ class _InteractiveVaccinationCardDeckState
     final patientName =
         (patient['full_name']?.toString() ?? 'PATIENT NAME').toUpperCase();
     final patientNumber = patient['patient_number']?.toString() ?? '—';
-    final referralSlip = _resolveReferralSlip();
+    final referralSlip = _resolveReferralSlip(activeCardData);
     final isTransferred = cardStatus.toUpperCase() == 'TRANSFERRED';
 
     final cardSlides = <_VaccinationSlideMeta>[
@@ -772,14 +862,14 @@ class _InteractiveVaccinationCardDeckState
                 : 'Swipe left for past history · Tap card to flip'),
         accentColor: isTransferred ? const Color(0xFFB45309) : AppColors.primaryDark,
         front: _OfficialVaccinationCard(
-          cardData: widget.cardData,
+          cardData: activeCardData,
           onFlip: () => _toggleFlip(0),
           onOpenReferral: referralSlip != null
               ? () => _goToPage(2, 3)
               : null,
         ),
         back: _OfficialVaccinationCardBack(
-          cardData: widget.cardData,
+          cardData: activeCardData,
           onFlip: () => _toggleFlip(0),
         ),
       ),
@@ -793,11 +883,11 @@ class _InteractiveVaccinationCardDeckState
             : 'Swipe to switch cards · Tap card to flip',
         accentColor: const Color(0xFF1E3A5F),
         front: _HistoryVaccinationCardFront(
-          cardData: widget.cardData,
+          cardData: activeCardData,
           onFlip: () => _toggleFlip(1),
         ),
         back: _HistoryVaccinationCardBack(
-          cardData: widget.cardData,
+          cardData: activeCardData,
           onFlip: () => _toggleFlip(1),
         ),
       ),
@@ -832,6 +922,16 @@ class _InteractiveVaccinationCardDeckState
       mainAxisSize: MainAxisSize.min,
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
+        // 0. Episode Selector (only shown when patient has 2+ episodes)
+        if (episodes.length > 1) ...[
+          _EpisodeSelectorBar(
+            episodes: episodes,
+            selectedIndex: safeEpisodeIndex,
+            onSelected: (idx) => _selectEpisode(idx, episodes),
+          ),
+          const SizedBox(height: 12),
+        ],
+
         // 1. Stacked Card Header + Swipable & Flippable Card Viewport
         Stack(
           clipBehavior: Clip.none,
@@ -1116,6 +1216,139 @@ class _InteractiveVaccinationCardDeckState
   }
 }
 
+class _EpisodeSelectorBar extends StatelessWidget {
+  const _EpisodeSelectorBar({
+    required this.episodes,
+    required this.selectedIndex,
+    required this.onSelected,
+  });
+
+  final List<Map<String, dynamic>> episodes;
+  final int selectedIndex;
+  final ValueChanged<int> onSelected;
+
+  String _compactEpisodeLabel(Map<String, dynamic> ep, int fallbackIndex) {
+    final rawLabel = ep['episode_label']?.toString().trim() ?? '';
+    if (rawLabel.isNotEmpty) {
+      return rawLabel.replaceFirst(RegExp(r'^Episode\s+'), 'Ep ');
+    }
+    final num = ep['episode_number'] ?? (episodes.length - fallbackIndex);
+    final type = ep['episode_type']?.toString() ?? 'primary';
+    final typeLabel = type == 're_exposure'
+        ? 'Re-exposure'
+        : (type == 'pending_assessment' ? 'Pending' : 'Primary PEP');
+    return 'Ep $num · $typeLabel';
+  }
+
+  String _statusLabel(String rawStatus) {
+    switch (rawStatus.toUpperCase()) {
+      case 'COMPLETED':
+        return 'Completed';
+      case 'TRANSFERRED':
+      case 'REFERRED':
+        return 'Referred';
+      case 'PENDING':
+        return 'Pending';
+      default:
+        return 'Active';
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return SizedBox(
+      key: const Key('episode-selector-bar'),
+      height: 36,
+      child: ListView.separated(
+        scrollDirection: Axis.horizontal,
+        physics: const BouncingScrollPhysics(),
+        itemCount: episodes.length,
+        separatorBuilder: (_, _) => const SizedBox(width: 8),
+        itemBuilder: (context, index) {
+          final ep = episodes[index];
+          final isSelected = index == selectedIndex;
+          final label = _compactEpisodeLabel(ep, index);
+          final rawStatus = ep['status']?.toString() ?? 'ACTIVE';
+          final statusText = _statusLabel(rawStatus);
+          final isCompleted = rawStatus.toUpperCase() == 'COMPLETED';
+          final isTransferred = rawStatus.toUpperCase() == 'TRANSFERRED';
+
+          final dotColor = isSelected
+              ? Colors.white
+              : (isTransferred
+                  ? const Color(0xFFD97706)
+                  : (isCompleted
+                      ? const Color(0xFF10B981)
+                      : const Color(0xFF0284C7)));
+
+          return GestureDetector(
+            key: Key('episode-chip-${ep['bite_id'] ?? index}'),
+            onTap: () => onSelected(index),
+            child: AnimatedContainer(
+              duration: const Duration(milliseconds: 180),
+              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+              decoration: BoxDecoration(
+                color: isSelected ? AppColors.primaryDark : Colors.white,
+                borderRadius: BorderRadius.circular(18),
+                border: Border.all(
+                  color: isSelected
+                      ? AppColors.primaryDark
+                      : const Color(0xFFD1D5DB),
+                  width: 0.9,
+                ),
+                boxShadow: isSelected
+                    ? [
+                        BoxShadow(
+                          color: AppColors.primaryDark.withValues(alpha: 0.22),
+                          blurRadius: 6,
+                          offset: const Offset(0, 2),
+                        ),
+                      ]
+                    : null,
+              ),
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Container(
+                    width: 6,
+                    height: 6,
+                    decoration: BoxDecoration(
+                      color: dotColor,
+                      shape: BoxShape.circle,
+                    ),
+                  ),
+                  const SizedBox(width: 6),
+                  Text(
+                    label,
+                    style: TextStyle(
+                      fontSize: 11.5,
+                      fontWeight:
+                          isSelected ? FontWeight.w700 : FontWeight.w600,
+                      color:
+                          isSelected ? Colors.white : const Color(0xFF1F2937),
+                    ),
+                  ),
+                  const SizedBox(width: 5),
+                  Text(
+                    '($statusText)',
+                    style: TextStyle(
+                      fontSize: 10,
+                      fontWeight: FontWeight.w600,
+                      color: isSelected
+                          ? Colors.white70
+                          : const Color(0xFF6B7280),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          );
+        },
+      ),
+    );
+  }
+}
+
 class _VaccinationSlideMeta {
   const _VaccinationSlideMeta({
     required this.badgeText,
@@ -1309,6 +1542,11 @@ class _OfficialVaccinationCard extends StatelessWidget {
         cardData['qr_payload']?.toString() ?? 'https://clinic.gov.ph';
     final cardStatus = cardData['status']?.toString() ?? 'ACTIVE';
     final isTransferred = cardStatus.toUpperCase() == 'TRANSFERRED';
+    final episodeLabel = cardData['episode_label']?.toString().trim();
+    final planType = cardData['plan_type']?.toString();
+    final isBoosterPlan = planType == 'two_dose_booster' ||
+        planType == 'single_booster' ||
+        cardData['episode_type']?.toString() == 're_exposure';
 
     final vaccineBrand = doses.isNotEmpty &&
             doses.first['vaccine_brand'] != null &&
@@ -1333,7 +1571,9 @@ class _OfficialVaccinationCard extends StatelessWidget {
         : (nextDose != null
             ? '${nextDose['name']} · ${nextDose['scheduled_date']} (${nextDose['due_text']})'
             : (cardStatus == 'COMPLETED'
-                ? 'All PEP doses completed'
+                ? (planType == 'no_vaccine'
+                    ? 'No vaccine required'
+                    : 'All PEP doses completed')
                 : 'Pending Day 0 Schedule'));
 
     final dohAcc = clinic['doh_accreditation_no']?.toString() ?? '—';
@@ -1403,6 +1643,55 @@ class _OfficialVaccinationCard extends StatelessWidget {
               ],
             ),
           ),
+
+          // Episode badge strip so patients & clinic staff distinguish episodes at a glance
+          if (episodeLabel != null && episodeLabel.isNotEmpty)
+            Container(
+              width: double.infinity,
+              padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 6),
+              decoration: BoxDecoration(
+                color: isBoosterPlan
+                    ? const Color(0xFFE0F2FE)
+                    : const Color(0xFFE6F4EF),
+                border: Border(
+                  bottom: BorderSide(
+                    color: isBoosterPlan
+                        ? const Color(0xFFBAE6FD)
+                        : const Color(0xFFCDE7DF),
+                    width: 0.8,
+                  ),
+                ),
+              ),
+              child: Row(
+                children: [
+                  Icon(
+                    isBoosterPlan
+                        ? LucideIcons.shieldAlert
+                        : LucideIcons.fileText,
+                    size: 12,
+                    color: isBoosterPlan
+                        ? const Color(0xFF0369A1)
+                        : const Color(0xFF085041),
+                  ),
+                  const SizedBox(width: 6),
+                  Expanded(
+                    child: Text(
+                      episodeLabel,
+                      style: TextStyle(
+                        color: isBoosterPlan
+                            ? const Color(0xFF0369A1)
+                            : const Color(0xFF085041),
+                        fontSize: 10.5,
+                        fontWeight: FontWeight.w700,
+                        letterSpacing: 0.2,
+                      ),
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                    ),
+                  ),
+                ],
+              ),
+            ),
 
           // Main Profile & QR Code section
           Padding(
@@ -1695,6 +1984,17 @@ class _OfficialVaccinationCardBack extends StatelessWidget {
                   ),
                 ),
                 const SizedBox(height: 4),
+                if (doses.isEmpty)
+                  const Padding(
+                    padding: EdgeInsets.symmetric(horizontal: 10, vertical: 10),
+                    child: Text(
+                      'No vaccination doses scheduled for this episode.',
+                      style: TextStyle(
+                        fontSize: 10,
+                        color: Color(0xFF6B7280),
+                      ),
+                    ),
+                  ),
                 for (final rawDose in doses)
                   Builder(
                     builder: (context) {
@@ -1802,6 +2102,11 @@ class _HistoryVaccinationCardFront extends StatelessWidget {
     final doses = (cardData['doses'] as List<dynamic>?) ?? const [];
     final qrPayload =
         cardData['qr_payload']?.toString() ?? 'https://clinic.gov.ph';
+    final planType = cardData['plan_type']?.toString();
+    final isBoosterEpisode = planType == 'two_dose_booster' ||
+        planType == 'single_booster' ||
+        cardData['episode_type']?.toString() == 're_exposure';
+    final isNoVaccine = planType == 'no_vaccine';
 
     final completedDoses = doses.where((d) {
       final map = d as Map<String, dynamic>;
@@ -1814,6 +2119,30 @@ class _HistoryVaccinationCardFront extends StatelessWidget {
             .toLowerCase()
             .contains('booster'))
         .length;
+
+    final seriesLabel = isNoVaccine
+        ? 'TREATMENT PROTOCOL'
+        : (isBoosterEpisode ? 'BOOSTER SERIES RECORD' : 'PRIMARY SERIES RECORD');
+    final seriesValue = isNoVaccine
+        ? 'No vaccine required'
+        : (isBoosterEpisode
+            ? '${completedDoses.length} of ${doses.length} Booster Doses Verified'
+            : '$primaryCompleted of 3 Doses Verified');
+    final eligibilityLabel = isBoosterEpisode
+        ? 'BOOSTER PROTOCOL STATUS'
+        : 'RE-EXPOSURE / BOOSTER ELIGIBILITY';
+    final eligibilityValue = isNoVaccine
+        ? 'No rabies vaccination indicated for this episode'
+        : (isBoosterEpisode
+            ? (completedDoses.length >= doses.length && doses.isNotEmpty
+                ? 'Booster protocol completed'
+                : 'Active ${doses.length}-dose booster protocol')
+            : (primaryCompleted >= 3
+                ? 'Eligible for 2-Dose Booster Protocol (Day 0 & Day 3)'
+                : 'Complete 3-dose primary series first'));
+    final eligibilityHighlight = isBoosterEpisode
+        ? (completedDoses.length >= doses.length && doses.isNotEmpty)
+        : (!isNoVaccine && primaryCompleted >= 3);
 
     final lastAdministered = completedDoses.isNotEmpty
         ? ((completedDoses.last as Map<String, dynamic>)['administered_date'] ??
@@ -1933,8 +2262,8 @@ class _HistoryVaccinationCardFront extends StatelessWidget {
                         children: [
                           Expanded(
                             child: _CardDetailRow(
-                              label: 'PRIMARY SERIES RECORD',
-                              value: '$primaryCompleted of 3 Doses Verified',
+                              label: seriesLabel,
+                              value: seriesValue,
                             ),
                           ),
                           const SizedBox(width: 8),
@@ -1948,11 +2277,9 @@ class _HistoryVaccinationCardFront extends StatelessWidget {
                       ),
                       const SizedBox(height: 8),
                       _CardDetailRow(
-                        label: 'RE-EXPOSURE / BOOSTER ELIGIBILITY',
-                        value: primaryCompleted >= 3
-                            ? 'Eligible for 2-Dose Booster Protocol (Day 0 & Day 3)'
-                            : 'Complete 3-dose primary series first',
-                        highlight: primaryCompleted >= 3,
+                        label: eligibilityLabel,
+                        value: eligibilityValue,
+                        highlight: eligibilityHighlight,
                       ),
                     ],
                   ),
@@ -2357,18 +2684,18 @@ class _LiveDoseProgress extends StatelessWidget {
                 ),
                 if (isPrimaryCompleted) ...[
                   const SizedBox(width: 6),
-                  const Row(
+                  Row(
                     mainAxisSize: MainAxisSize.min,
                     children: [
-                      Icon(
+                      const Icon(
                         LucideIcons.checkCheck,
                         size: 12,
                         color: Color(0xFF10B981),
                       ),
-                      SizedBox(width: 4),
+                      const SizedBox(width: 4),
                       Text(
-                        '3/3 Complete',
-                        style: TextStyle(
+                        '${primaryDoses.length}/${primaryDoses.length} Complete',
+                        style: const TextStyle(
                           color: Color(0xFF065F46),
                           fontSize: 8.5,
                           fontWeight: FontWeight.w700,
@@ -2386,11 +2713,13 @@ class _LiveDoseProgress extends StatelessWidget {
             ),
           ],
 
-          // Booster Series (Only shown if patient decided to get a booster)
+          // Booster Series (Only shown if patient decided to get a booster or episode is a booster protocol)
           if (boosterDoses.isNotEmpty) ...[
-            const SizedBox(height: 14),
-            const Divider(color: Color(0xFFE5E7EB), height: 1),
-            const SizedBox(height: 10),
+            if (primaryDoses.isNotEmpty) ...[
+              const SizedBox(height: 14),
+              const Divider(color: Color(0xFFE5E7EB), height: 1),
+              const SizedBox(height: 10),
+            ],
             Row(
               children: [
                 const Icon(
@@ -2399,10 +2728,12 @@ class _LiveDoseProgress extends StatelessWidget {
                   color: Color(0xFF0284C7),
                 ),
                 const SizedBox(width: 5),
-                const Expanded(
+                Expanded(
                   child: Text(
-                    'RABIES 2-DOSE BOOSTER TIMELINE',
-                    style: TextStyle(
+                    boosterDoses.length == 1
+                        ? 'RABIES 1-DOSE BOOSTER TIMELINE'
+                        : 'RABIES 2-DOSE BOOSTER TIMELINE',
+                    style: const TextStyle(
                       color: Color(0xFF0369A1),
                       fontSize: 8.5,
                       fontWeight: FontWeight.w700,

@@ -92,11 +92,11 @@ export default function PrintablePatientCopyCard({
   // Dose records for Day 0, Day 3, Day 7, Day 28 (plus Boosters & any extra doses)
   const primaryDoses: { label: string; rec?: PrintableTreatmentRecord; sched?: string }[] = [
     { label: 'Day 0', rec: derived.d0Rec },
-    { label: 'Day 3', rec: derived.d3Rec, sched: derived.apt3?.appointment_date },
+    { label: 'Day 3', rec: derived.d3Rec, sched: derived.isBoosterPlan ? undefined : derived.apt3?.appointment_date },
     { label: 'Day 7', rec: derived.d7Rec, sched: derived.apt7?.appointment_date },
     { label: 'Day 28', rec: derived.d28Rec, sched: derived.apt28?.appointment_date },
     ...(derived.hasB1 || derived.b1Rec ? [{ label: 'Booster 1', rec: derived.b1Rec }] : []),
-    ...(derived.hasB2 || derived.b2Rec ? [{ label: 'Booster 2', rec: derived.b2Rec }] : []),
+    ...(derived.hasB2 || derived.b2Rec ? [{ label: 'Booster 2', rec: derived.b2Rec, sched: derived.isBoosterPlan ? derived.apt3?.appointment_date : undefined }] : []),
     ...(!isBlank
       ? derived.extraVaccineDosesGiven.map((rec, idx) => ({
           label: rec.period || (rec.dose_number !== undefined ? `Day ${rec.dose_number}` : `Dose ${idx + 1}`),

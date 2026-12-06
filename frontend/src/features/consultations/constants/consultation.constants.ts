@@ -207,8 +207,8 @@ export const CONSULTATION_TYPE_ITEMS: readonly { key: keyof ConsultationTypesMap
 
 export const DOCTOR_RE_EXPOSURE_OPTIONS: readonly { value: string; label: string }[] = [
   { value: '', label: 'Select Doctor Re-Exposure Plan…' },
-  { value: 'two_dose_booster', label: 'Two boosters — Day 0 & Day 3 (Standard WHO/DOH Re-exposure)' },
-  { value: 'single_booster', label: 'One booster — Day 0 only (Re-exposure < 3 months)' },
+  { value: 'two_dose_booster', label: 'Two boosters — Booster 1 (Day 0) & Booster 2 (Day 3) (Standard WHO/DOH Re-exposure)' },
+  { value: 'single_booster', label: 'One booster — Booster 1 (Day 0 only) (Re-exposure < 3 months)' },
   { value: 'full_pep', label: 'Start full PEP — Day 0, Day 3, Day 7 (Incomplete/uncertain prior history)' },
   { value: 'continue_existing_schedule', label: 'Continue existing prescribed schedule' },
   { value: 'no_vaccine', label: 'No additional rabies vaccine indicated (Wound care / TT only)' },

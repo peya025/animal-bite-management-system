@@ -145,13 +145,46 @@ export function deriveTreatmentCard(record?: PrintableFormRecord | null) {
   const orderedTtProduct = String(pOrders.tetanus_vaccine && pOrders.tetanus_vaccine !== 'none' ? pOrders.tetanus_vaccine : '').trim().toLowerCase();
   const orderedAtsProduct = String(pOrders.tetanus_passive && pOrders.tetanus_passive !== 'none' ? pOrders.tetanus_passive : '').trim().toLowerCase();
 
+  // Treatment plan determinations (evaluated before dose lookups so doctor-ordered
+  // single_booster / two_dose_booster doses saved as dose_number 0 / 3 map to Booster 1 / 2)
+  const planType = String(
+    bite?.plan_type ||
+    (bite as any)?.treatment_plan?.plan_type ||
+    (bite as any)?.treatmentPlan?.plan_type ||
+    ''
+  ).toLowerCase();
+  const isBoosterPlan = planType === 'single_booster' || planType === 'two_dose_booster';
+
   // Dose lookups (preferring actually given/completed records over cancelled/scheduled ones)
-  const d0Rec = findBestRecord(records, (r) => r.dose_number === 0 || r.period === 'Day 0');
-  const d3Rec = findBestRecord(records, (r) => r.dose_number === 3 || r.period === 'Day 3');
-  const d7Rec = findBestRecord(records, (r) => r.dose_number === 7 || r.period === 'Day 7');
-  const d28Rec = findBestRecord(records, (r) => r.dose_number === 28 || r.period === 'Day 28' || r.dose_number === 14 || r.period === 'Day 14' || r.dose_number === 30 || r.period === 'Day 30');
-  const b1Rec = findBestRecord(records, (r) => r.dose_number === 90 || r.dose_number === 100 || r.period === 'Booster 1' || Boolean(r.route && (r as any).appointment_type === 'booster'));
-  const b2Rec = findBestRecord(records, (r) => r.dose_number === 365 || r.dose_number === 101 || r.period === 'Booster 2');
+  const d0Rec = isBoosterPlan
+    ? undefined
+    : findBestRecord(records, (r) => r.dose_number === 0 || r.period === 'Day 0');
+  const d3Rec = isBoosterPlan
+    ? undefined
+    : findBestRecord(records, (r) => r.dose_number === 3 || r.period === 'Day 3');
+  const d7Rec = isBoosterPlan
+    ? undefined
+    : findBestRecord(records, (r) => r.dose_number === 7 || r.period === 'Day 7');
+  const d28Rec = isBoosterPlan
+    ? undefined
+    : findBestRecord(records, (r) => r.dose_number === 28 || r.period === 'Day 28' || r.dose_number === 14 || r.period === 'Day 14' || r.dose_number === 30 || r.period === 'Day 30');
+  const b1Rec = findBestRecord(
+    records,
+    (r) =>
+      (isBoosterPlan && (r.dose_number === 0 || r.period === 'Day 0')) ||
+      r.dose_number === 90 ||
+      r.dose_number === 100 ||
+      r.period === 'Booster 1' ||
+      Boolean(r.route && (r as any).appointment_type === 'booster'),
+  );
+  const b2Rec = findBestRecord(
+    records,
+    (r) =>
+      (isBoosterPlan && (r.dose_number === 3 || r.period === 'Day 3')) ||
+      r.dose_number === 365 ||
+      r.dose_number === 101 ||
+      r.period === 'Booster 2',
+  );
 
   const isRigMatch = (r: PrintableTreatmentRecord) => {
     if (r.dose_number === 200 || r.dose_number === 201 || r.period === 'ERIG' || r.period === 'HRIG') return true;
@@ -237,8 +270,6 @@ export function deriveTreatmentCard(record?: PrintableFormRecord | null) {
   }
 
   // Treatment plan determinations for omitting unchosen rows in Filled mode
-  const planType = String(bite?.plan_type || (bite as any)?.treatmentPlan?.plan_type || '').toLowerCase();
-  const isBoosterPlan = planType.includes('booster');
   const hasD28 = isRecordGiven(d28Rec) || Boolean(apt28) || planType === 'full_pep_essen';
   const hasB1 = isRecordGiven(b1Rec) || isBoosterPlan;
   const hasB2 = isRecordGiven(b2Rec) || planType === 'two_dose_booster';
@@ -257,7 +288,7 @@ export function deriveTreatmentCard(record?: PrintableFormRecord | null) {
     rigGiven, ttGiven, atsGiven, rigLabel, atsLabel,
     extraProphylaxisGiven, extraVaccineDosesGiven,
     treatmentStartDate, apt3, apt7, apt28, rigCalculatedMl,
-    hasD28, hasB1, hasB2, hasRig, hasTt, hasAts, icd10Code,
+    isBoosterPlan, hasD28, hasB1, hasB2, hasRig, hasTt, hasAts, icd10Code,
   };
 }
 

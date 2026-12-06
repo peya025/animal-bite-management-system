@@ -176,6 +176,13 @@ class _BookingViewState extends State<BookingView> {
     );
   }
 
+  BookingService _defaultServiceFor(PatientProfile? patient) {
+    if (patient != null && patient.hasCompletedPrimary) {
+      return BookingService.reExposure;
+    }
+    return BookingService.consultation;
+  }
+
   Future<void> _loadPatients({int? selectPatientId}) async {
     try {
       final rawPatients = await api.patients() as List<PatientProfile>;
@@ -193,6 +200,7 @@ class _BookingViewState extends State<BookingView> {
         } else {
           _selectedPatient = _findSelfOrFirst(patients);
         }
+        _service = _defaultServiceFor(_selectedPatient);
         _profileError = null;
       });
     } catch (error) {
@@ -361,7 +369,10 @@ class _BookingViewState extends State<BookingView> {
                           )
                         : null,
                     onTap: () {
-                      setState(() => _selectedPatient = p);
+                      setState(() {
+                        _selectedPatient = p;
+                        _service = _defaultServiceFor(p);
+                      });
                       Navigator.of(context).pop();
                     },
                   ),
@@ -427,105 +438,10 @@ class _BookingViewState extends State<BookingView> {
           : _notesController.text.trim(),
     );
 
-    if (_service == BookingService.consultation) {
-      if (_loadingAppointments && _appointmentsFuture != null) {
-        await _appointmentsFuture;
-        if (!mounted) return;
-      }
-      final existingConsultation = _activeConsultationFor(patient);
-      if (existingConsultation != null) {
-        await _showDuplicateConsultationDialog(patient, existingConsultation);
-        return;
-      }
-
-      setState(() => _booking = true);
-      try {
-        final config = await const FormConfigurationRepository().forPatient(
-          patient.id,
-          forceRefresh: true,
-        );
-        if (!mounted) return;
-        final policy = ConfiguredFieldPolicy(config);
-        final missingFields = policy.missingRequiredProfileFields(patient);
-        if (missingFields.isNotEmpty) {
-          setState(() => _booking = false);
-          final labels = missingFields
-              .map(ConfiguredFieldPolicy.labelForProfileField)
-              .toList();
-          final shouldEdit = await showDialog<bool>(
-            context: context,
-            builder: (dialogContext) => AlertDialog(
-              shape: RoundedRectangleBorder(
-                borderRadius: BorderRadius.circular(24),
-              ),
-              icon: const Icon(
-                Icons.assignment_late_outlined,
-                color: AppColors.primary,
-                size: 32,
-              ),
-              title: const Text('Complete patient profile'),
-              content: Text(
-                'Before booking a consultation, please complete the required profile details for ${patient.name}:\n\n• ${labels.join('\n• ')}',
-              ),
-              actions: [
-                TextButton(
-                  onPressed: () => Navigator.of(dialogContext).pop(false),
-                  child: const Text('Cancel'),
-                ),
-                FilledButton(
-                  onPressed: () => Navigator.of(dialogContext).pop(true),
-                  child: const Text('Update profile'),
-                ),
-              ],
-            ),
-          );
-          if (shouldEdit == true && mounted) {
-            final updated = await Navigator.of(context).pushNamed(
-              AppRoutes.profileSetup,
-              arguments: PatientProfileFormArgs(
-                patient: patient,
-                returnToBooking: true,
-              ),
-            );
-            if (updated is PatientProfile && mounted) {
-              await _loadPatients(selectPatientId: updated.id);
-              if (mounted) {
-                setState(() => _selectedPatient = updated);
-              }
-            }
-          }
-          return;
-        }
-      } catch (error) {
-        if (mounted) {
-          setState(() => _booking = false);
-          AppToast.error(context, error.toString());
-        }
-        return;
-      } finally {
-        if (mounted && _booking) {
-          setState(() => _booking = false);
-        }
-      }
-
-      if (!mounted) return;
-      await Navigator.of(context).pushNamed(
-        AppRoutes.biteIntake,
-        arguments: BiteIntakeRouteArgs(patient: patient, booking: booking),
-      );
-      if (mounted && widget.initialAppointments == null) {
-        _appointmentsFuture = _loadAppointments();
-      }
-      return;
-    }
-
-    final isBooster = _service == BookingService.booster;
-
-    // DOH NRPCP Rule: If patient has not completed the 3 primary doses, booster cannot be booked
-    if (isBooster && !patient.hasCompletedPrimary) {
+    if (patient.hasOngoingCourse) {
       await showDialog<void>(
         context: context,
-        builder: (context) => AlertDialog(
+        builder: (dialogContext) => AlertDialog(
           shape: RoundedRectangleBorder(
             borderRadius: BorderRadius.circular(28),
           ),
@@ -534,20 +450,93 @@ class _BookingViewState extends State<BookingView> {
             color: Color(0xFFDC2626),
             size: 36,
           ),
-          title: const Text('Booster Not Applicable'),
+          title: const Text('Ongoing Treatment Course'),
           content: Text(
-            '${patient.name} has not completed the primary 3-dose anti-rabies vaccination series (Day 0, Day 3, Day 7).\n\nPer DOH NRPCP protocol, the 2-dose booster regimen is strictly reserved for patients with verified completed primary PEP.\n\nIf bitten again or continuing care, please select "Bite consultation" for medical evaluation.',
+            patient.ongoingCourseMessage ??
+                '${patient.name} currently has an ongoing treatment course. Please complete the remaining scheduled follow-up doses before booking a new exposure.',
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.of(dialogContext).pop(),
+              child: const Text('Close'),
+            ),
+            FilledButton(
+              onPressed: () {
+                Navigator.of(dialogContext).pop();
+                Navigator.of(context).pushReplacementNamed(AppRoutes.history);
+              },
+              child: const Text('View History'),
+            ),
+          ],
+        ),
+      );
+      return;
+    }
+
+    final isReExposure = _service == BookingService.reExposure;
+
+    // Strict 1-to-1: patients with completed 3-dose primary series must book under Re-exposure
+    if (!isReExposure && patient.hasCompletedPrimary) {
+      await showDialog<void>(
+        context: context,
+        builder: (dialogContext) => AlertDialog(
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(28),
+          ),
+          icon: const Icon(
+            Icons.shield_outlined,
+            color: AppColors.primary,
+            size: 36,
+          ),
+          title: const Text('Use Re-exposure Instead'),
+          content: Text(
+            '${patient.name} already has a completed 3-dose primary anti-rabies vaccination series on record.\n\nFor any new bite or exposure, please select "Re-exposure" so the Doctor can assess your new exposure with your prior vaccination history.',
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.of(dialogContext).pop(),
+              child: const Text('Cancel'),
+            ),
+            FilledButton(
+              onPressed: () {
+                Navigator.of(dialogContext).pop();
+                setState(() => _service = BookingService.reExposure);
+              },
+              child: const Text('Switch to Re-exposure'),
+            ),
+          ],
+        ),
+      );
+      return;
+    }
+
+    // Require completed 3-dose primary series before booking a re-exposure visit
+    if (isReExposure && !patient.hasCompletedPrimary) {
+      await showDialog<void>(
+        context: context,
+        builder: (dialogContext) => AlertDialog(
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(28),
+          ),
+          icon: const Icon(
+            Icons.block_rounded,
+            color: Color(0xFFDC2626),
+            size: 36,
+          ),
+          title: const Text('Re-exposure Not Applicable'),
+          content: Text(
+            '${patient.name} has not completed the primary 3-dose anti-rabies vaccination series (Day 0, Day 3, Day 7).\n\nRe-exposure booking requires a verified completed 3-dose primary series.\n\nIf this is a new bite or you were vaccinated at another clinic, please select "Bite consultation" for Doctor evaluation.',
           ),
           actions: [
             TextButton(
               onPressed: () {
-                Navigator.of(context).pop();
+                Navigator.of(dialogContext).pop();
                 setState(() => _service = BookingService.consultation);
               },
               child: const Text('Switch to Consultation'),
             ),
             FilledButton(
-              onPressed: () => Navigator.of(context).pop(),
+              onPressed: () => Navigator.of(dialogContext).pop(),
               child: const Text('OK'),
             ),
           ],
@@ -556,73 +545,93 @@ class _BookingViewState extends State<BookingView> {
       return;
     }
 
-    final confirmed = await showDialog<bool>(
-      context: context,
-      builder: (context) => AlertDialog(
-        shape: RoundedRectangleBorder(
-          borderRadius: BorderRadius.circular(28),
-        ),
-        icon: const Icon(
-          Icons.shield_outlined,
-          color: AppColors.primary,
-        ),
-        title: const Text('Confirm rabies booster booking'),
-        content: Text(
-          'Book a 2-dose rabies booster (Day 0 & Day 3) for ${patient.name} starting on ${DateSelector.formatDate(_selectedDate)}?\n\nPer DOH NRPCP guidelines, booster regimen requires only 2 intradermal doses (Day 0 & Day 3). Rabies Immunoglobulin (RIG) is withheld.',
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.of(context).pop(false),
-            child: const Text('Cancel'),
-          ),
-          FilledButton(
-            onPressed: () => Navigator.of(context).pop(true),
-            child: const Text('Book booster'),
-          ),
-        ],
-      ),
-    );
-
-    if (confirmed != true || !mounted) return;
+    if (_loadingAppointments && _appointmentsFuture != null) {
+      await _appointmentsFuture;
+      if (!mounted) return;
+    }
+    final existingConsultation = _activeConsultationFor(patient);
+    if (existingConsultation != null) {
+      await _showDuplicateConsultationDialog(patient, existingConsultation);
+      return;
+    }
 
     setState(() => _booking = true);
     try {
-      await api.book(patient: patient, booking: booking);
-      if (!mounted) return;
-      await showDialog<void>(
-        context: context,
-        builder: (context) => AlertDialog(
-          shape: RoundedRectangleBorder(
-            borderRadius: BorderRadius.circular(28),
-          ),
-          icon: const Icon(
-            Icons.assignment_turned_in_outlined,
-            color: AppColors.primary,
-          ),
-          title: Text(isBooster ? 'Booster booking pending' : 'Vaccination booking pending'),
-          content: Text(
-            isBooster
-                ? '${patient.name}\'s Booster Day 0 booking for ${DateSelector.formatDate(_selectedDate)} (with Day 3 follow-up) is pending confirmation from Registration. You will be notified once accepted.'
-                : '${patient.name}\'s vaccination booking for ${DateSelector.formatDate(_selectedDate)} is pending confirmation from Registration. You will be notified once accepted.',
-          ),
-          actions: [
-            FilledButton(
-              onPressed: () => Navigator.of(context).pop(),
-              child: const Text('Done'),
-            ),
-          ],
-        ),
+      final config = await const FormConfigurationRepository().forPatient(
+        patient.id,
+        forceRefresh: true,
       );
       if (!mounted) return;
-      Navigator.of(
-        context,
-      ).pushNamedAndRemoveUntil(AppRoutes.menu, (route) => false);
+      final policy = ConfiguredFieldPolicy(config);
+      final missingFields = policy.missingRequiredProfileFields(patient);
+      if (missingFields.isNotEmpty) {
+        setState(() => _booking = false);
+        final labels = missingFields
+            .map(ConfiguredFieldPolicy.labelForProfileField)
+            .toList();
+        final shouldEdit = await showDialog<bool>(
+          context: context,
+          builder: (dialogContext) => AlertDialog(
+            shape: RoundedRectangleBorder(
+              borderRadius: BorderRadius.circular(24),
+            ),
+            icon: const Icon(
+              Icons.assignment_late_outlined,
+              color: AppColors.primary,
+              size: 32,
+            ),
+            title: const Text('Complete patient profile'),
+            content: Text(
+              'Before booking a consultation, please complete the required profile details for ${patient.name}:\n\n• ${labels.join('\n• ')}',
+            ),
+            actions: [
+              TextButton(
+                onPressed: () => Navigator.of(dialogContext).pop(false),
+                child: const Text('Cancel'),
+              ),
+              FilledButton(
+                onPressed: () => Navigator.of(dialogContext).pop(true),
+                child: const Text('Update profile'),
+              ),
+            ],
+          ),
+        );
+        if (shouldEdit == true && mounted) {
+          final updated = await Navigator.of(context).pushNamed(
+            AppRoutes.profileSetup,
+            arguments: PatientProfileFormArgs(
+              patient: patient,
+              returnToBooking: true,
+            ),
+          );
+          if (updated is PatientProfile && mounted) {
+            await _loadPatients(selectPatientId: updated.id);
+            if (mounted) {
+              setState(() => _selectedPatient = updated);
+            }
+          }
+        }
+        return;
+      }
     } catch (error) {
       if (mounted) {
+        setState(() => _booking = false);
         AppToast.error(context, error.toString());
       }
+      return;
     } finally {
-      if (mounted) setState(() => _booking = false);
+      if (mounted && _booking) {
+        setState(() => _booking = false);
+      }
+    }
+
+    if (!mounted) return;
+    await Navigator.of(context).pushNamed(
+      AppRoutes.biteIntake,
+      arguments: BiteIntakeRouteArgs(patient: patient, booking: booking),
+    );
+    if (mounted && widget.initialAppointments == null) {
+      _appointmentsFuture = _loadAppointments();
     }
   }
 
@@ -630,8 +639,36 @@ class _BookingViewState extends State<BookingView> {
   Widget build(BuildContext context) {
     final patient = _selectedPatient;
     final activeConsultation = _activeConsultationFor(patient);
-    final isConsultationBlocked =
-        _service == BookingService.consultation && activeConsultation != null;
+    final hasOngoingCourse = patient?.hasOngoingCourse ?? false;
+    final isConsultationBlocked = activeConsultation != null;
+    final isConsultationLockedForCompletedPrimary =
+        _service == BookingService.consultation &&
+        patient != null &&
+        patient.hasCompletedPrimary;
+    final isReExposureBlocked =
+        _service == BookingService.reExposure &&
+        patient != null &&
+        !patient.hasCompletedPrimary;
+    final isBookingBlocked = hasOngoingCourse || isConsultationBlocked;
+
+    final Map<BookingService, String> serviceBlockedBadges = {};
+    final Map<BookingService, String> serviceBlockedDescriptions = {};
+    if (activeConsultation != null) {
+      serviceBlockedBadges[BookingService.consultation] =
+          activeConsultation.consultationStatusLabel;
+      serviceBlockedBadges[BookingService.reExposure] =
+          activeConsultation.consultationStatusLabel;
+    } else if (patient != null) {
+      if (patient.hasCompletedPrimary) {
+        serviceBlockedBadges[BookingService.consultation] = 'Use Re-exposure';
+        serviceBlockedDescriptions[BookingService.consultation] =
+            'Completed 3-dose series on record — use Re-exposure for new bites';
+      } else {
+        serviceBlockedBadges[BookingService.reExposure] = '3-dose required';
+        serviceBlockedDescriptions[BookingService.reExposure] =
+            'Requires completed 3-dose primary series (Day 0, Day 3, Day 7)';
+      }
+    }
 
     return Scaffold(
       backgroundColor: const Color(0xFFF5F5F5),
@@ -934,18 +971,66 @@ class _BookingViewState extends State<BookingView> {
                               key: _serviceSectionKey,
                               child: ServiceSelector(
                                 selected: _service,
-                                blockedBadges: activeConsultation != null
-                                    ? {
-                                        BookingService.consultation:
-                                            activeConsultation
-                                                .consultationStatusLabel,
-                                      }
-                                    : const {},
+                                blockedBadges: serviceBlockedBadges,
+                                blockedDescriptions: serviceBlockedDescriptions,
                                 onSelected: (service) {
                                   setState(() => _service = service);
                                 },
                               ),
                             ),
+
+                            if (hasOngoingCourse) ...[
+                              const SizedBox(height: 12),
+                              Container(
+                                padding: const EdgeInsets.all(12),
+                                decoration: BoxDecoration(
+                                  color: const Color(0xFFFEF2F2),
+                                  borderRadius: BorderRadius.circular(14),
+                                  border: Border.all(
+                                    color: const Color(0xFFFCA5A5),
+                                    width: 0.8,
+                                  ),
+                                ),
+                                child: Row(
+                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                  children: [
+                                    const Icon(
+                                      Icons.error_outline_rounded,
+                                      color: Color(0xFFDC2626),
+                                      size: 20,
+                                    ),
+                                    const SizedBox(width: 8),
+                                    Expanded(
+                                      child: Column(
+                                        crossAxisAlignment:
+                                            CrossAxisAlignment.start,
+                                        children: [
+                                          const Text(
+                                            'ONGOING TREATMENT COURSE',
+                                            style: TextStyle(
+                                              color: Color(0xFFB91C1C),
+                                              fontWeight: FontWeight.w700,
+                                              fontSize: 11,
+                                              letterSpacing: 0.5,
+                                            ),
+                                          ),
+                                          const SizedBox(height: 3),
+                                          Text(
+                                            patient!.ongoingCourseMessage ??
+                                                '${patient.name} currently has an ongoing treatment course. Please complete the remaining scheduled follow-up doses before booking a new exposure.',
+                                            style: const TextStyle(
+                                              color: Color(0xFF991B1B),
+                                              fontSize: 11.5,
+                                              height: 1.35,
+                                            ),
+                                          ),
+                                        ],
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                              ),
+                            ],
 
                             if (_service == BookingService.consultation &&
                                 _urgentPolicy != null) ...[
@@ -1002,7 +1087,78 @@ class _BookingViewState extends State<BookingView> {
                               ),
                             ],
 
-                            if (_service == BookingService.booster &&
+                            if (!hasOngoingCourse &&
+                                isConsultationLockedForCompletedPrimary) ...[
+                              const SizedBox(height: 12),
+                              Container(
+                                padding: const EdgeInsets.all(12),
+                                decoration: BoxDecoration(
+                                  color: const Color(0xFFFEF2F2),
+                                  borderRadius: BorderRadius.circular(14),
+                                  border: Border.all(
+                                    color: const Color(0xFFFCA5A5),
+                                    width: 0.8,
+                                  ),
+                                ),
+                                child: Row(
+                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                  children: [
+                                    const Icon(
+                                      Icons.info_outline_rounded,
+                                      color: Color(0xFFDC2626),
+                                      size: 20,
+                                    ),
+                                    const SizedBox(width: 8),
+                                    Expanded(
+                                      child: Column(
+                                        crossAxisAlignment:
+                                            CrossAxisAlignment.start,
+                                        children: [
+                                          const Text(
+                                            'COMPLETED 3-DOSE SERIES ON RECORD',
+                                            style: TextStyle(
+                                              color: Color(0xFFB91C1C),
+                                              fontWeight: FontWeight.w700,
+                                              fontSize: 11,
+                                              letterSpacing: 0.5,
+                                            ),
+                                          ),
+                                          const SizedBox(height: 3),
+                                          Text(
+                                            '${_selectedPatient!.name} already completed the primary 3-dose series (Day 0, Day 3, Day 7). Please select "Re-exposure" to book a consultation for a new bite or exposure.',
+                                            style: const TextStyle(
+                                              color: Color(0xFF991B1B),
+                                              fontSize: 11.5,
+                                              height: 1.35,
+                                            ),
+                                          ),
+                                          const SizedBox(height: 6),
+                                          InkWell(
+                                            onTap: () => setState(
+                                              () => _service =
+                                                  BookingService.reExposure,
+                                            ),
+                                            child: const Text(
+                                              'Switch to Re-exposure →',
+                                              style: TextStyle(
+                                                color: Color(0xFFDC2626),
+                                                fontSize: 11.5,
+                                                fontWeight: FontWeight.w700,
+                                                decoration:
+                                                    TextDecoration.underline,
+                                              ),
+                                            ),
+                                          ),
+                                        ],
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                              ),
+                            ],
+
+                            if (!hasOngoingCourse &&
+                                _service == BookingService.reExposure &&
                                 _selectedPatient != null &&
                                 !_selectedPatient!.hasCompletedPrimary) ...[
                               const SizedBox(height: 12),
@@ -1031,7 +1187,7 @@ class _BookingViewState extends State<BookingView> {
                                             CrossAxisAlignment.start,
                                         children: [
                                           const Text(
-                                            'PRIMARY 3-DOSE PEP INCOMPLETE',
+                                            'PRIMARY 3-DOSE SERIES INCOMPLETE',
                                             style: TextStyle(
                                               color: Color(0xFFB91C1C),
                                               fontWeight: FontWeight.w700,
@@ -1041,7 +1197,7 @@ class _BookingViewState extends State<BookingView> {
                                           ),
                                           const SizedBox(height: 3),
                                           Text(
-                                            '${_selectedPatient!.name} has not completed all 3 primary doses (Day 0, Day 3, Day 7). Per DOH guidelines, booster regimen is strictly for fully vaccinated patients. If bitten again, please select "Bite consultation" or complete missing primary doses.',
+                                            '${_selectedPatient!.name} has not completed all 3 primary doses (Day 0, Day 3, Day 7). Re-exposure booking is strictly for patients with a verified completed primary series. If this is a new bite or you were vaccinated elsewhere, please select "Bite consultation".',
                                             style: const TextStyle(
                                               color: Color(0xFF991B1B),
                                               fontSize: 11.5,
@@ -1071,7 +1227,8 @@ class _BookingViewState extends State<BookingView> {
                                   ],
                                 ),
                               ),
-                            ] else if (_service == BookingService.booster) ...[
+                            ] else if (!hasOngoingCourse &&
+                                _service == BookingService.reExposure) ...[
                               const SizedBox(height: 12),
                               Container(
                                 padding: const EdgeInsets.all(12),
@@ -1098,7 +1255,7 @@ class _BookingViewState extends State<BookingView> {
                                             CrossAxisAlignment.start,
                                         children: [
                                           const Text(
-                                            'DOH 2-DOSE BOOSTER PROTOCOL',
+                                            'DOH RE-EXPOSURE ASSESSMENT',
                                             style: TextStyle(
                                               color: Color(0xFF1E40AF),
                                               fontWeight: FontWeight.w700,
@@ -1108,7 +1265,7 @@ class _BookingViewState extends State<BookingView> {
                                           ),
                                           const SizedBox(height: 2),
                                           const Text(
-                                            'For patients with documented prior complete rabies PEP: only 2 intradermal doses (Day 0 and Day 3) are required. Rabies Immunoglobulin (RIG) is withheld. Day 3 will be automatically scheduled.',
+                                            'For patients with documented prior complete rabies PEP: submit a bite incident intake form so the Doctor can assess your new exposure and determine the appropriate treatment plan.',
                                             style: TextStyle(
                                               color: Color(0xFF1E3A8A),
                                               fontSize: 11.5,
@@ -1123,7 +1280,7 @@ class _BookingViewState extends State<BookingView> {
                                               AppRoutes.boosterGuidance,
                                             ),
                                             child: const Text(
-                                              'Learn more about the booster protocol →',
+                                              'Learn more about re-exposure protocol →',
                                               style: TextStyle(
                                                 color: Color(0xFF2563EB),
                                                 fontSize: 11.5,
@@ -1150,10 +1307,10 @@ class _BookingViewState extends State<BookingView> {
                                 crossAxisAlignment: CrossAxisAlignment.stretch,
                                 children: [
                                   IgnorePointer(
-                                    ignoring: isConsultationBlocked,
+                                    ignoring: isBookingBlocked,
                                     child: Opacity(
                                       opacity:
-                                          isConsultationBlocked ? 0.45 : 1.0,
+                                          isBookingBlocked ? 0.45 : 1.0,
                                       child: Column(
                                         crossAxisAlignment:
                                             CrossAxisAlignment.stretch,
@@ -1222,17 +1379,16 @@ class _BookingViewState extends State<BookingView> {
                                   BookingSummary(
                                     onConfirm: _continueBooking,
                                     isLoading: _booking,
-                                    isDisabled: isConsultationBlocked,
-                                    confirmLabel: isConsultationBlocked
-                                        ? 'Bite consultation already booked'
-                                        : _service ==
-                                                BookingService.consultation
-                                            ? 'Continue to intake'
-                                            : (_selectedPatient != null &&
-                                                    !_selectedPatient!
-                                                        .hasCompletedPrimary
-                                                ? 'Primary PEP incomplete'
-                                                : 'Confirm booster booking'),
+                                    isDisabled: isBookingBlocked,
+                                    confirmLabel: hasOngoingCourse
+                                        ? 'Ongoing treatment course'
+                                        : isConsultationBlocked
+                                            ? 'Bite consultation already booked'
+                                            : isConsultationLockedForCompletedPrimary
+                                                ? 'Use Re-exposure instead'
+                                                : isReExposureBlocked
+                                                    ? 'Primary 3-dose series incomplete'
+                                                    : 'Continue to intake',
                                   ),
                                 ],
                               ),

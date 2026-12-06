@@ -1,11 +1,11 @@
 import 'package:flutter/foundation.dart';
 
-enum BookingService { consultation, booster }
+enum BookingService { consultation, reExposure }
 
 extension BookingServiceLabel on BookingService {
   String get label => switch (this) {
     BookingService.consultation => 'Bite consultation',
-    BookingService.booster => 'Rabies booster (re-exposure)',
+    BookingService.reExposure => 'Re-exposure',
   };
 }
 

@@ -131,8 +131,28 @@ class MobileAppointmentService
             );
         }
 
-        // 2. Option A Consultation Check: Block duplicate active/upcoming bite consultation
+        // 2. Block legacy self-booked booster appointments — re-exposure requires consultation + intake + Doctor assessment
+        if ($validated['appointment_type'] === 'booster') {
+            throw new HttpResponseException(
+                response()->json([
+                    'code'    => 'booster_requires_doctor_assessment',
+                    'message' => 'Re-exposure visits must be booked as a bite consultation with an incident intake form so the Doctor can assess the exposure and order the appropriate treatment plan.',
+                ], 422)
+            );
+        }
+
+        // 3. Consultation Checks: Ongoing unfinished course & duplicate active/upcoming consultation
         if ($validated['appointment_type'] === 'consultation') {
+            if ($course = $patient->ongoing_course) {
+                throw new HttpResponseException(
+                    response()->json([
+                        'code'           => 'ongoing_treatment_course',
+                        'message'        => $course['message'],
+                        'ongoing_course' => $course,
+                    ], 422)
+                );
+            }
+
             $today = Carbon::today()->toDateString();
             $existingConsultation = Appointment::where('patient_id', $patient->patient_id)
                 ->where('appointment_type', 'consultation')
@@ -172,44 +192,6 @@ class MobileAppointmentService
             }
         }
 
-        // 3. Option A Booster Checks: Completed primary PEP series & no active booster series
-        if ($validated['appointment_type'] === 'booster') {
-            if (!$patient->has_completed_primary) {
-                throw new HttpResponseException(
-                    response()->json([
-                        'message'               => 'Booster booking requires completion of the primary 3-dose vaccine series (Day 0, Day 3, Day 7) first.',
-                        'has_completed_primary' => false,
-                    ], 422)
-                );
-            }
-
-            $existingBooster = Appointment::where('patient_id', $patient->patient_id)
-                ->whereIn('status', ['pending', 'scheduled', 'confirmed'])
-                ->where('appointment_type', 'booster')
-                ->where(function ($q) {
-                    $today = Carbon::today()->toDateString();
-                    $q->whereDate('scheduled_date', '>=', $today)
-                      ->orWhereDate('appointment_date', '>=', $today);
-                })
-                ->first();
-
-            if ($existingBooster) {
-                $rawDate = $existingBooster->scheduled_date ?? $existingBooster->appointment_date;
-                $dateStr = Carbon::parse($rawDate)->format('F j, Y');
-                $timeSlot = ucfirst($existingBooster->time_slot ?? 'morning');
-                throw new HttpResponseException(
-                    response()->json([
-                        'message'              => "This patient profile already has an active rabies booster series scheduled starting on {$dateStr} ({$timeSlot}). Please reschedule or cancel the existing booster appointment if needed.",
-                        'existing_appointment' => [
-                            'appointment_id' => $existingBooster->appointment_id,
-                            'scheduled_date' => Carbon::parse($rawDate)->format('Y-m-d'),
-                            'time_slot'      => $existingBooster->time_slot ?? 'morning',
-                        ],
-                    ], 422)
-                );
-            }
-        }
-
         // 4. Same-Day Conflict Check: No two active appointments on the same calendar day
         $targetDate = Carbon::parse($validated['scheduled_date'])->toDateString();
         $sameDayAppointment = Appointment::where('patient_id', $patient->patient_id)
@@ -235,71 +217,23 @@ class MobileAppointmentService
             );
         }
 
-        if ($validated['appointment_type'] === 'booster') {
-            $day3Target = Carbon::parse($validated['scheduled_date'])->addDays(3)->toDateString();
-            $sameDayDay3 = Appointment::where('patient_id', $patient->patient_id)
-                ->whereIn('status', ['pending', 'scheduled', 'confirmed'])
-                ->where(function ($q) use ($day3Target) {
-                    $q->whereDate('scheduled_date', $day3Target)
-                      ->orWhereDate('appointment_date', $day3Target);
-                })
-                ->first();
-
-            if ($sameDayDay3) {
-                $rawDate = $sameDayDay3->scheduled_date ?? $sameDayDay3->appointment_date;
-                $dateStr = Carbon::parse($rawDate)->format('F j, Y');
-                throw new HttpResponseException(
-                    response()->json([
-                        'message'              => "This patient already has an appointment scheduled on {$dateStr} (conflicts with booster Day 3). Please select a different starting date.",
-                        'existing_appointment' => [
-                            'appointment_id' => $sameDayDay3->appointment_id,
-                            'scheduled_date' => $day3Target,
-                            'time_slot'      => $sameDayDay3->time_slot ?? 'morning',
-                        ],
-                    ], 422)
-                );
-            }
-        }
-
         DB::beginTransaction();
         try {
-            $isBooster = $validated['appointment_type'] === 'booster';
-
             $appointment = Appointment::create([
                 'clinic_id'            => $patient->clinic_id,
                 'patient_id'           => $validated['patient_id'],
                 'appointment_type'     => $validated['appointment_type'],
-                'dose_number'          => $isBooster ? 90 : null,
+                'dose_number'          => null,
                 'scheduled_date'       => $validated['scheduled_date'],
                 'appointment_date'     => $validated['scheduled_date'],
                 'ideal_date'           => $validated['scheduled_date'],
                 'time_slot'            => $validated['time_slot'] ?? 'morning',
-                'notes'                => $isBooster
-                    ? trim(($validated['notes'] ?? '') . ' [BOOSTER RE-EXPOSURE: Day 0]')
-                    : ($validated['notes'] ?? null),
+                'notes'                => $validated['notes'] ?? null,
                 'booked_by_account_id' => $account->id,
                 'status'               => 'pending',
             ]);
 
             AppointmentStatusChanged::dispatch(AppointmentStatusChanged::fromModel($appointment, 'pending', (int) $account->id));
-
-            if ($isBooster) {
-                $day3Date = Carbon::parse($validated['scheduled_date'])->addDays(3)->format('Y-m-d');
-                $day3Appt = Appointment::create([
-                    'clinic_id'            => $patient->clinic_id,
-                    'patient_id'           => $validated['patient_id'],
-                    'appointment_type'     => 'booster',
-                    'dose_number'          => 365,
-                    'scheduled_date'       => $day3Date,
-                    'appointment_date'     => $day3Date,
-                    'ideal_date'           => $day3Date,
-                    'time_slot'            => $validated['time_slot'] ?? 'morning',
-                    'notes'                => trim(($validated['notes'] ?? '') . ' [BOOSTER RE-EXPOSURE: Day 3 follow-up]'),
-                    'booked_by_account_id' => $account->id,
-                    'status'               => 'pending',
-                ]);
-                AppointmentStatusChanged::dispatch(AppointmentStatusChanged::fromModel($day3Appt, 'pending', (int) $account->id));
-            }
 
             if ($appointment->appointment_type === 'consultation') {
                 $intakeData = BiteIntakeContract::storagePayload($validated['intake'] ?? []);

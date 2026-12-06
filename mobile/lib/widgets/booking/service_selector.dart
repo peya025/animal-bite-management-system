@@ -6,12 +6,13 @@ import '../../models/booking_draft.dart';
 extension BookingServiceDetails on BookingService {
   String get description => switch (this) {
     BookingService.consultation => 'Assessment for a new bite or exposure',
-    BookingService.booster => '2-dose booster for previously vaccinated patients',
+    BookingService.reExposure =>
+      'New bite or exposure for previously vaccinated patients',
   };
 
   IconData get icon => switch (this) {
     BookingService.consultation => Icons.medical_information_outlined,
-    BookingService.booster => Icons.shield_outlined,
+    BookingService.reExposure => Icons.shield_outlined,
   };
 }
 
@@ -21,11 +22,13 @@ class ServiceSelector extends StatelessWidget {
     required this.selected,
     required this.onSelected,
     this.blockedBadges = const {},
+    this.blockedDescriptions = const {},
   });
 
   final BookingService selected;
   final ValueChanged<BookingService> onSelected;
   final Map<BookingService, String> blockedBadges;
+  final Map<BookingService, String> blockedDescriptions;
 
   @override
   Widget build(BuildContext context) {
@@ -49,6 +52,7 @@ class ServiceSelector extends StatelessWidget {
             service: service,
             isSelected: selected == service,
             blockedBadge: blockedBadges[service],
+            blockedDescription: blockedDescriptions[service],
             onTap: () => onSelected(service),
           ),
           const SizedBox(height: 8),
@@ -75,7 +79,7 @@ class ServiceSelector extends StatelessWidget {
                   child: Text(
                     selected == BookingService.consultation
                         ? 'Consultation bookings require a bite incident intake form before submission.'
-                        : 'Rabies booster is strictly for patients with verified prior complete rabies PEP. Per DOH NRPCP guidelines, only 2 doses (Day 0 and Day 3) are scheduled and RIG is withheld.',
+                        : 'Re-exposure visits require a bite incident intake form and Doctor assessment. After verifying your completed 3-dose primary series, the Doctor will determine your treatment plan.',
                     style: const TextStyle(
                       color: Color(0xFF085041),
                       fontSize: 11,
@@ -98,12 +102,14 @@ class _ServiceCard extends StatelessWidget {
     required this.isSelected,
     required this.onTap,
     this.blockedBadge,
+    this.blockedDescription,
   });
 
   final BookingService service;
   final bool isSelected;
   final VoidCallback onTap;
   final String? blockedBadge;
+  final String? blockedDescription;
 
   @override
   Widget build(BuildContext context) {
@@ -217,7 +223,8 @@ class _ServiceCard extends StatelessWidget {
                   const SizedBox(height: 2),
                   Text(
                     isBlocked
-                        ? 'Blocked — active booking already exists'
+                        ? (blockedDescription ??
+                              'Blocked — active booking already exists')
                         : service.description,
                     style: TextStyle(
                       color: isBlocked

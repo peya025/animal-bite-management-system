@@ -461,16 +461,21 @@ class MobileApi {
     int? configRevision,
   }) async {
     final resolvedIntake = intakePayload ?? intake?.toJson();
+    final trimmedNotes = booking.notes?.trim() ?? '';
+    final resolvedNotes = booking.service == BookingService.reExposure
+        ? (trimmedNotes.isEmpty
+              ? '[Re-exposure]'
+              : '[Re-exposure] $trimmedNotes')
+        : trimmedNotes;
     await _send(
       'POST',
       '/appointments',
       body: {
         'patient_id': patient.id,
-        'appointment_type': booking.service.name,
+        'appointment_type': 'consultation',
         'scheduled_date': booking.date.toIso8601String().split('T').first,
         'time_slot': booking.timeSlot.name,
-        if (booking.notes != null && booking.notes!.trim().isNotEmpty)
-          'notes': booking.notes!.trim(),
+        if (resolvedNotes.isNotEmpty) 'notes': resolvedNotes,
         'config_revision': ?configRevision,
         'intake': ?resolvedIntake,
       },

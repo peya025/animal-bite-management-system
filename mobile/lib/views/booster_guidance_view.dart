@@ -21,7 +21,7 @@ class BoosterGuidanceView extends StatelessWidget {
           onPressed: () => Navigator.of(context).pop(),
         ),
         title: const Text(
-          'Booster Protocol Guidance',
+          'Re-exposure Protocol Guidance',
           style: TextStyle(
             color: Color(0xFF111827),
             fontSize: 16,
@@ -104,7 +104,7 @@ class BoosterGuidanceView extends StatelessWidget {
                       ),
                       const SizedBox(height: 12),
                       const Text(
-                        'Under DOH National Rabies Prevention & Control Program (NRPCP) clinical guidelines, patients who previously completed a full primary anti-rabies vaccination course require only a simplified 2-Dose Booster Regimen.',
+                        'Under DOH National Rabies Prevention & Control Program (NRPCP) clinical guidelines, patients who previously completed a full primary anti-rabies vaccination course must still be evaluated by a Doctor for any new exposure to determine the appropriate treatment plan.',
                         style: TextStyle(
                           color: Color(0xFFE6F4EA),
                           fontSize: 12.5,
@@ -140,17 +140,17 @@ class BoosterGuidanceView extends StatelessWidget {
                 ),
                 const SizedBox(height: 12),
 
-                // Step 2: Why Only 2 Doses Are Needed
+                // Step 2: Doctor Assessment & Regimen Decision
                 const _GuidanceStepCard(
                   stepNumber: '2',
                   icon: LucideIcons.syringe,
                   iconColor: Color(0xFF059669),
                   iconBg: Color(0xFFD1FAE5),
-                  title: '2-Dose Booster Regimen (Day 0 & Day 3)',
-                  subtitle: 'Rapid anamnestic immune memory response',
+                  title: 'Doctor Evaluation & Regimen Decision',
+                  subtitle: 'Verified prior vaccination guides your plan',
                   content:
-                      'Because your body already developed rabies antibodies from past vaccination, your memory B-cells rapidly produce protective neutralizing antibodies. You ONLY need two booster doses: Day 0 (consultation day) and Day 3.',
-                  tag: 'No Day 7 or Day 28 Required',
+                      'Because your body already developed rabies antibodies from past vaccination, the Doctor will verify your completed 3-dose series and assess your new exposure to determine whether a shortened re-exposure schedule or observation applies.',
+                  tag: 'Doctor-Assessed',
                 ),
                 const SizedBox(height: 12),
 
@@ -177,7 +177,7 @@ class BoosterGuidanceView extends StatelessWidget {
                   title: 'Consult Within 24 Hours',
                   subtitle: 'Visit Animal Bite Treatment Center promptly',
                   content:
-                      'Present to the clinic as soon as possible after re-exposure so the nurse or physician can inspect the wound, verify your digital card records, and administer your Booster Day 0 dose.',
+                      'Present to the clinic as soon as possible after re-exposure so the Doctor can inspect the wound, verify your digital card records, and order the appropriate treatment.',
                 ),
                 const SizedBox(height: 20),
 
@@ -248,7 +248,7 @@ class BoosterGuidanceView extends StatelessWidget {
                       SizedBox(width: 8),
                       Expanded(
                         child: Text(
-                          'Important Requirement: You must have completed all 3 primary doses (Day 0, Day 3, and Day 7). If any primary dose was missed, booster booking will be blocked and a full consultation is required.',
+                          'Important Requirement: You must have completed all 3 primary doses (Day 0, Day 3, and Day 7). If any primary dose was missed, re-exposure booking will be blocked and a standard bite consultation or follow-up completion is required.',
                           style: TextStyle(
                             color: Color(0xFF92400E),
                             fontSize: 11,
@@ -279,12 +279,12 @@ class BoosterGuidanceView extends StatelessWidget {
                 onPressed: () {
                   Navigator.of(context).pushNamed(
                     AppRoutes.booking,
-                    arguments: BookingService.booster,
+                    arguments: BookingService.reExposure,
                   );
                 },
                 icon: const Icon(LucideIcons.calendarPlus, size: 18),
                 label: const Text(
-                  'Book 2-Dose Booster Appointment',
+                  'Book Re-exposure Consultation',
                   style: TextStyle(fontSize: 14, fontWeight: FontWeight.w700),
                 ),
                 style: ElevatedButton.styleFrom(

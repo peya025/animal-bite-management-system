@@ -73,7 +73,7 @@ class ReExposureProtocolCard extends StatelessWidget {
                   ),
                   SizedBox(height: 1),
                   Text(
-                    'Bitten again? DOH booster guidance applies',
+                    'Bitten again? DOH re-exposure guidance applies',
                     style: TextStyle(fontSize: 11, color: Color(0xFF9CA3AF)),
                   ),
                 ],

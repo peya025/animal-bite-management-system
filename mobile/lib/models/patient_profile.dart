@@ -146,6 +146,7 @@ class PatientProfile {
     this.memberships = const [],
     this.isActive = true,
     this.hasCompletedPrimary = false,
+    this.ongoingCourse,
   });
 
   final int id;
@@ -168,8 +169,11 @@ class PatientProfile {
   final List<PatientMembership> memberships;
   final bool isActive;
   final bool hasCompletedPrimary;
+  final Map<String, dynamic>? ongoingCourse;
 
   bool get isVerified => status == 'verified';
+  bool get hasOngoingCourse => ongoingCourse != null;
+  String? get ongoingCourseMessage => ongoingCourse?['message'] as String?;
 
   PatientProfile copyWith({
     int? id,
@@ -192,6 +196,7 @@ class PatientProfile {
     List<PatientMembership>? memberships,
     bool? isActive,
     bool? hasCompletedPrimary,
+    Map<String, dynamic>? ongoingCourse,
   }) {
     return PatientProfile(
       id: id ?? this.id,
@@ -215,6 +220,7 @@ class PatientProfile {
       memberships: memberships ?? this.memberships,
       isActive: isActive ?? this.isActive,
       hasCompletedPrimary: hasCompletedPrimary ?? this.hasCompletedPrimary,
+      ongoingCourse: ongoingCourse ?? this.ongoingCourse,
     );
   }
 
@@ -248,6 +254,11 @@ class PatientProfile {
               rawHasCompleted == '1' ||
               rawHasCompleted == 'true');
 
+    final rawOngoingCourse = json['ongoing_course'];
+    final Map<String, dynamic>? parsedOngoingCourse = rawOngoingCourse is Map
+        ? Map<String, dynamic>.from(rawOngoingCourse)
+        : null;
+
     return PatientProfile(
       id: (json['patient_id'] ?? json['id']) as int,
       name: resolvedName,
@@ -276,6 +287,7 @@ class PatientProfile {
           .toList(),
       isActive: parsedIsActive,
       hasCompletedPrimary: parsedHasCompleted,
+      ongoingCourse: parsedOngoingCourse,
     );
   }
 }

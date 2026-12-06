@@ -7,6 +7,7 @@ use App\Http\Controllers\Controller;
 use App\Services\Clinic\StationCapabilityPolicy;
 
 use App\Http\Requests\Clinical\StoreTagoloanTreatmentCardRequest;
+use App\Models\AuditLog;
 use App\Services\Clinical\TagoloanTreatmentCardService;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -75,5 +76,54 @@ class TagoloanTreatmentCardController extends Controller
         $card = $this->cardService->getCard($request->user()->clinic_id, $id);
 
         return $this->json($card);
+    }
+
+    /**
+     * Record an explicit audit log entry when staff print or download a treatment card.
+     */
+    public function logPrint(Request $request): JsonResponse
+    {
+        $validated = $request->validate([
+            'copy_type' => 'required|in:clinic,patient',
+            'print_mode' => 'nullable|in:filled,blank',
+            'output' => 'required|in:print,pdf,batch_print',
+            'patient_id' => 'nullable|integer',
+            'patient_ids' => 'nullable|array',
+            'patient_ids.*' => 'integer',
+            'bite_id' => 'nullable|integer',
+            'paper' => 'nullable|string|max:20',
+        ]);
+
+        $patientIds = $validated['patient_ids']
+            ?? (isset($validated['patient_id']) ? [(int) $validated['patient_id']] : []);
+        $cardCount = max(1, count($patientIds));
+        $copyLabel = $validated['copy_type'] === 'patient' ? 'Patient Copy' : 'Clinic Copy';
+        $modeLabel = ($validated['print_mode'] ?? 'filled') === 'blank' ? 'Blank' : 'Filled';
+        $action = $validated['output'] === 'pdf' ? 'downloaded' : 'printed';
+        $outputLabel = match ($validated['output']) {
+            'pdf' => 'PDF download',
+            'batch_print' => "Batch print ({$cardCount} cards)",
+            default => 'Print',
+        };
+
+        AuditLog::log(
+            $action,
+            'TagoloanTreatmentCard',
+            $cardCount === 1 && isset($patientIds[0]) ? (int) $patientIds[0] : null,
+            [
+                'description' => "Treatment Card {$outputLabel} ({$copyLabel} · {$modeLabel})",
+                'metadata' => [
+                    'copy_type' => $validated['copy_type'],
+                    'print_mode' => $validated['print_mode'] ?? 'filled',
+                    'output' => $validated['output'],
+                    'patient_ids' => $patientIds,
+                    'bite_id' => $validated['bite_id'] ?? null,
+                    'card_count' => $cardCount,
+                    'paper' => $validated['paper'] ?? null,
+                ],
+            ]
+        );
+
+        return $this->json(['logged' => true]);
     }
 }

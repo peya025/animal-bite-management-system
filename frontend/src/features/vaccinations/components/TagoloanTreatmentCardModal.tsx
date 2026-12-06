@@ -58,11 +58,30 @@ export default function TagoloanTreatmentCardModal({ open, onClose, patientId, b
   const [icd10Code, setIcd10Code] = useState('Z20.3');
   const [cardDate, setCardDate] = useState(new Date().toISOString().split('T')[0]);
 
+  const resetFormState = () => {
+    setCardData(null);
+    setRegistryNo('');
+    setHospitalNo('');
+    setReferredBy('');
+    setModeOfExposure('transdermal_bite');
+    setBodyPartExposed('other_parts');
+    setAnimalType('Dog');
+    setAnimalTypeOthers('');
+    setPastBiteHistory(false);
+    setPastBiteDates('');
+    setPastPepCompleted(false);
+    setIcd10Code('Z20.3');
+    setCardDate(new Date().toISOString().split('T')[0]);
+  };
+
   useEffect(() => {
-    if (open && patientId) {
-      loadCardData();
+    if (!open || !patientId) {
+      resetFormState();
+      return;
     }
-  }, [open, patientId, biteId]);
+    resetFormState();
+    loadCardData(treatmentId ?? null);
+  }, [open, patientId, biteId, treatmentId]);
 
   // Reset scroll to top whenever modal opens, data loads, or mode changes
   useEffect(() => {
@@ -71,12 +90,13 @@ export default function TagoloanTreatmentCardModal({ open, onClose, patientId, b
     }
   }, [open, cardData, printMode, copyType]);
 
-  const loadCardData = async () => {
+  const loadCardData = async (overrideTreatmentId?: number | null) => {
     setLoading(true);
     try {
+      const effectiveTreatmentId = overrideTreatmentId !== undefined ? overrideTreatmentId : selectedTreatmentId;
       const params = new URLSearchParams();
       if (biteId) params.append('bite_id', String(biteId));
-      if (selectedTreatmentId) params.append('treatment_id', String(selectedTreatmentId));
+      if (effectiveTreatmentId) params.append('treatment_id', String(effectiveTreatmentId));
       const episodeQuery = params.toString() ? `?${params.toString()}` : '';
       const res = await api.get(`/tagoloan-treatment-cards/patient/${patientId}${episodeQuery}`);
       setCardData(res.data);
@@ -155,7 +175,20 @@ export default function TagoloanTreatmentCardModal({ open, onClose, patientId, b
     }
   };
 
+  const logCardPrint = (output: 'print' | 'pdf') => {
+    void api
+      .post('/tagoloan-treatment-cards/log-print', {
+        copy_type: copyType,
+        print_mode: printMode,
+        output,
+        patient_id: patientId ?? undefined,
+        bite_id: biteId ?? cardData?.bite_incident?.bite_id ?? undefined,
+      })
+      .catch(() => {});
+  };
+
   const handlePrint = () => {
+    logCardPrint('print');
     void printWhenReady(window);
   };
 
@@ -183,6 +216,7 @@ export default function TagoloanTreatmentCardModal({ open, onClose, patientId, b
         format: 'a4',
         marginMm: 10,
       });
+      logCardPrint('pdf');
     } catch (err) {
       console.error('Failed to generate PDF', err);
     } finally {
@@ -423,12 +457,12 @@ export default function TagoloanTreatmentCardModal({ open, onClose, patientId, b
                       padding: '4px 12px',
                       fontSize: '0.75rem',
                       fontWeight: copyType === 'clinic' ? 700 : 500,
-                      color: copyType === 'clinic' ? '#0f172a' : '#64748b',
-                      background: copyType === 'clinic' ? '#ffffff' : 'transparent',
+                      color: copyType === 'clinic' ? '#ffffff' : '#475569',
+                      background: copyType === 'clinic' ? '#0f172a' : 'transparent',
                       border: 'none',
                       borderRadius: '4px',
                       cursor: 'pointer',
-                      boxShadow: copyType === 'clinic' ? '0 1px 3px rgba(0,0,0,0.1)' : 'none',
+                      boxShadow: copyType === 'clinic' ? '0 1px 3px rgba(0,0,0,0.12)' : 'none',
                       transition: 'all 0.15s ease',
                     }}
                   >
@@ -441,12 +475,12 @@ export default function TagoloanTreatmentCardModal({ open, onClose, patientId, b
                       padding: '4px 12px',
                       fontSize: '0.75rem',
                       fontWeight: copyType === 'patient' ? 700 : 500,
-                      color: copyType === 'patient' ? '#0f172a' : '#64748b',
-                      background: copyType === 'patient' ? '#ffffff' : 'transparent',
+                      color: copyType === 'patient' ? '#ffffff' : '#475569',
+                      background: copyType === 'patient' ? '#0f172a' : 'transparent',
                       border: 'none',
                       borderRadius: '4px',
                       cursor: 'pointer',
-                      boxShadow: copyType === 'patient' ? '0 1px 3px rgba(0,0,0,0.1)' : 'none',
+                      boxShadow: copyType === 'patient' ? '0 1px 3px rgba(0,0,0,0.12)' : 'none',
                       transition: 'all 0.15s ease',
                     }}
                   >
@@ -467,12 +501,12 @@ export default function TagoloanTreatmentCardModal({ open, onClose, patientId, b
                       padding: '4px 14px',
                       fontSize: '0.75rem',
                       fontWeight: printMode === 'filled' ? 700 : 500,
-                      color: printMode === 'filled' ? '#0f172a' : '#64748b',
-                      background: printMode === 'filled' ? '#ffffff' : 'transparent',
+                      color: printMode === 'filled' ? '#ffffff' : '#475569',
+                      background: printMode === 'filled' ? '#0f172a' : 'transparent',
                       border: 'none',
                       borderRadius: '4px',
                       cursor: 'pointer',
-                      boxShadow: printMode === 'filled' ? '0 1px 3px rgba(0,0,0,0.1)' : 'none',
+                      boxShadow: printMode === 'filled' ? '0 1px 3px rgba(0,0,0,0.12)' : 'none',
                       transition: 'all 0.15s ease',
                     }}
                   >
@@ -485,12 +519,12 @@ export default function TagoloanTreatmentCardModal({ open, onClose, patientId, b
                       padding: '4px 14px',
                       fontSize: '0.75rem',
                       fontWeight: printMode === 'blank' ? 700 : 500,
-                      color: printMode === 'blank' ? '#0f172a' : '#64748b',
-                      background: printMode === 'blank' ? '#ffffff' : 'transparent',
+                      color: printMode === 'blank' ? '#ffffff' : '#475569',
+                      background: printMode === 'blank' ? '#0f172a' : 'transparent',
                       border: 'none',
                       borderRadius: '4px',
                       cursor: 'pointer',
-                      boxShadow: printMode === 'blank' ? '0 1px 3px rgba(0,0,0,0.1)' : 'none',
+                      boxShadow: printMode === 'blank' ? '0 1px 3px rgba(0,0,0,0.12)' : 'none',
                       transition: 'all 0.15s ease',
                     }}
                   >

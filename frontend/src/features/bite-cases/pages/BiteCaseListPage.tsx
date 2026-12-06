@@ -50,6 +50,7 @@ export default function BiteCaseListPage() {
   // Modals
   const [patientModalOpen, setPatientModalOpen] = useState(false);
   const [cardPatientId, setCardPatientId] = useState<number | null>(null);
+  const [cardBiteId, setCardBiteId] = useState<number | null>(null);
   const [cardModalOpen, setCardModalOpen] = useState(false);
 
   const loadIntakes = useCallback(async () => {
@@ -165,6 +166,7 @@ export default function BiteCaseListPage() {
             variant="contained"
             onClick={() => {
               setCardPatientId(r.patient?.patient_id || r.patient_id);
+              setCardBiteId(r.bite_id ?? r.bite_incident?.bite_id ?? null);
               setCardModalOpen(true);
             }}
             startIcon={<DescriptionIcon />}
@@ -448,8 +450,13 @@ export default function BiteCaseListPage() {
       {/* Tagoloan Treatment Card Modal (Form 3) */}
       <TagoloanTreatmentCardModal
         open={cardModalOpen}
-        onClose={() => setCardModalOpen(false)}
+        onClose={() => {
+          setCardModalOpen(false);
+          setCardPatientId(null);
+          setCardBiteId(null);
+        }}
         patientId={cardPatientId}
+        biteId={cardBiteId}
         onSaved={loadIntakes}
       />
     </Box>

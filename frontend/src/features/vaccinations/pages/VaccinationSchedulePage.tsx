@@ -198,6 +198,7 @@ export default function VaccinationSchedulePage() {
   // Treatment Card Modal
   const [cardModalOpen, setCardModalOpen] = useState(false);
   const [selectedPatientId, setSelectedPatientId] = useState<number | null>(null);
+  const [selectedBiteId, setSelectedBiteId] = useState<number | null>(null);
 
   // Batch Treatment Card Print Modal (2 cards per bondpaper)
   const [selectedPatientsForPrint, setSelectedPatientsForPrint] = useState<BatchCardItem[]>([]);
@@ -1514,6 +1515,7 @@ export default function VaccinationSchedulePage() {
                             variant="outlined"
                             onClick={() => {
                               setSelectedPatientId(patient.patient_id);
+                              setSelectedBiteId(patient.bite_incident?.bite_id ?? null);
                               setCardModalOpen(true);
                             }}
                             sx={{
@@ -1612,9 +1614,11 @@ export default function VaccinationSchedulePage() {
         <TagoloanTreatmentCardModal
           open={cardModalOpen}
           patientId={selectedPatientId}
+          biteId={selectedBiteId}
           onClose={() => {
             setCardModalOpen(false);
             setSelectedPatientId(null);
+            setSelectedBiteId(null);
             fetchJourneyData();
           }}
           onSaved={() => {

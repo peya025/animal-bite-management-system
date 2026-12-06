@@ -105,6 +105,7 @@ export default function NursePatientListPage() {
   const [selectedPatient, setSelectedPatient] = useState<Patient | null>(null);
   const [showForm3, setShowForm3] = useState(false);
   const [selectedCardPatientId, setSelectedCardPatientId] = useState<number | null>(null);
+  const [selectedCardBiteId, setSelectedCardBiteId] = useState<number | null>(null);
   const [showTreatmentCardModal, setShowTreatmentCardModal] = useState(false);
   const [checkingInId, setCheckingInId] = useState<number | null>(null);
   const [checkInTarget, setCheckInTarget] = useState<{ patient: Patient; endpoint: string } | null>(null);
@@ -759,6 +760,7 @@ export default function NursePatientListPage() {
                   size="small"
                   onClick={() => {
                     setSelectedCardPatientId(patient.patient_id);
+                    setSelectedCardBiteId((patient as any).bite_id ?? (patient as any).latest_bite_incident?.bite_id ?? (patient as any).bite_incidents?.[0]?.bite_id ?? null);
                     setShowTreatmentCardModal(true);
                   }}
                   sx={{
@@ -792,6 +794,7 @@ export default function NursePatientListPage() {
                 variant="outlined"
                 onClick={() => {
                   setSelectedCardPatientId(patient.patient_id);
+                  setSelectedCardBiteId((patient as any).bite_id ?? (patient as any).latest_bite_incident?.bite_id ?? (patient as any).bite_incidents?.[0]?.bite_id ?? null);
                   setShowTreatmentCardModal(true);
                 }}
                 startIcon={<HugeiconsIcon icon={ViewIcon} size={15} />}
@@ -901,6 +904,7 @@ export default function NursePatientListPage() {
                 size="small"
                 onClick={() => {
                   setSelectedCardPatientId(patient.patient_id);
+                  setSelectedCardBiteId((patient as any).bite_id ?? (patient as any).latest_bite_incident?.bite_id ?? (patient as any).bite_incidents?.[0]?.bite_id ?? null);
                   setShowTreatmentCardModal(true);
                 }}
                 sx={{
@@ -1277,9 +1281,11 @@ export default function NursePatientListPage() {
         <TagoloanTreatmentCardModal
           open={showTreatmentCardModal}
           patientId={selectedCardPatientId}
+          biteId={selectedCardBiteId}
           onClose={() => {
             setShowTreatmentCardModal(false);
             setSelectedCardPatientId(null);
+            setSelectedCardBiteId(null);
           }}
         />
       )}

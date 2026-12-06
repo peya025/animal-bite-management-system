@@ -49,6 +49,7 @@ import { CompleteDialog } from './CompleteDialog';
 import { getMembershipByType, getPatientMemberships } from '../../patients/utils/memberships';
 import StockLevelIndicator from '../../inventory/components/StockLevelIndicator/StockLevelIndicator';
 import EpisodeHistoryFolderTree, { type EpisodeSummary, type HistoricalOpenMeta } from './EpisodeHistoryFolderTree';
+import TagoloanTreatmentCardModal from '../../vaccinations/components/TagoloanTreatmentCardModal';
 
 export interface QueuePatientDetailModalProps {
   open: boolean;
@@ -598,6 +599,8 @@ export default function QueuePatientDetailModal({
   const [activeTab, setActiveTab] = useState(() => getDefaultTabForRole(getStoredUserRole()));
   const [historicalEpisode, setHistoricalEpisode] = useState<EpisodeSummary | null>(null);
   const [historicalMeta, setHistoricalMeta] = useState<HistoricalOpenMeta | null>(null);
+  const [showTreatmentCardModal, setShowTreatmentCardModal] = useState(false);
+  const [cardBiteId, setCardBiteId] = useState<number | null>(null);
 
   useEffect(() => {
     if (entry?.visit_type) {
@@ -958,6 +961,10 @@ export default function QueuePatientDetailModal({
               patientId={entry.patient?.patient_id}
               patient={entry.patient}
               currentBiteId={(entry as any).bite_id || (entry as any).incident?.bite_id || entry.biteIncident?.bite_id}
+              onPrintCard={(episode) => {
+                setCardBiteId(episode.bite_id);
+                setShowTreatmentCardModal(true);
+              }}
               onOpenEpisode={(episode, form, meta) => {
                 setHistoricalEpisode(episode);
                 setHistoricalMeta(meta ?? null);
@@ -1195,6 +1202,18 @@ export default function QueuePatientDetailModal({
             }}
             mode={userRole === 'triage' ? 'transfer' : userRole === 'treatment' ? 'treatment' : 'complete'}
           />
+
+          {showTreatmentCardModal && entry.patient?.patient_id && (
+            <TagoloanTreatmentCardModal
+              open={showTreatmentCardModal}
+              onClose={() => {
+                setShowTreatmentCardModal(false);
+                setCardBiteId(null);
+              }}
+              patientId={entry.patient.patient_id}
+              biteId={cardBiteId}
+            />
+          )}
 
           {/* Success Feedback Modal */}
           {successModal && (

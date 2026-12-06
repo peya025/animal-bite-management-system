@@ -6,6 +6,7 @@ import api from '../../../services/api';
 import { useAuth } from '../../../shared/contexts/AuthContext';
 import { printWhenReady } from '../../../components/print/printReady';
 import CompactTreatmentCard from './CompactTreatmentCard';
+import PrintablePatientCopyCard from './PrintablePatientCopyCard';
 import type { PrintableFormRecord } from './PrintableForm';
 import { buildPrintableRecord, isRecordGiven } from '../utils/treatmentCardData';
 
@@ -31,6 +32,9 @@ const PAPER_SIZES: Record<PaperKey, { label: string; width: number; height: numb
 };
 
 const PAPER_STORAGE_KEY = 'batchTreatmentCardPaper';
+const COPY_TYPE_STORAGE_KEY = 'batchTreatmentCardCopyType';
+
+type CopyType = 'clinic' | 'patient';
 
 interface LoadedCard {
   item: BatchCardItem;
@@ -55,10 +59,18 @@ export default function BatchTreatmentCardPrintModal({ open, onClose, items }: P
     const saved = typeof window !== 'undefined' ? window.localStorage.getItem(PAPER_STORAGE_KEY) : null;
     return saved === 'letter' || saved === 'long' || saved === 'a4' ? saved : 'a4';
   });
+  const [copyType, setCopyType] = useState<CopyType>(() => {
+    const saved = typeof window !== 'undefined' ? window.localStorage.getItem(COPY_TYPE_STORAGE_KEY) : null;
+    return saved === 'patient' || saved === 'clinic' ? saved : 'patient';
+  });
 
   useEffect(() => {
     window.localStorage.setItem(PAPER_STORAGE_KEY, paper);
   }, [paper]);
+
+  useEffect(() => {
+    window.localStorage.setItem(COPY_TYPE_STORAGE_KEY, copyType);
+  }, [copyType]);
 
   useEffect(() => {
     if (!open || items.length === 0) return;
@@ -124,7 +136,7 @@ export default function BatchTreatmentCardPrintModal({ open, onClose, items }: P
       className="batch-card-half"
       style={{
         height: `${halfHeight - 0.3}mm`,
-        padding: '7mm 10mm',
+        padding: '6mm 10mm',
         boxSizing: 'border-box',
         overflow: 'hidden',
         position: 'relative',
@@ -132,7 +144,11 @@ export default function BatchTreatmentCardPrintModal({ open, onClose, items }: P
       }}
     >
       {card?.record ? (
-        <CompactTreatmentCard record={card.record} signatures={signatures} />
+        copyType === 'patient' ? (
+          <PrintablePatientCopyCard record={card.record} mode="filled" compact={true} />
+        ) : (
+          <CompactTreatmentCard record={card.record} signatures={signatures} />
+        )
       ) : card ? (
         <div style={{ fontSize: '9pt', color: '#b91c1c', fontFamily: 'Arial, sans-serif' }}>
           {card.item.name}: {card.error}
@@ -236,7 +252,7 @@ export default function BatchTreatmentCardPrintModal({ open, onClose, items }: P
           <div>
             <div style={{ fontWeight: 700, fontSize: '1rem', color: '#0f172a' }}>Print Treatment Cards — 2 per page</div>
             <div style={{ fontSize: '0.78rem', color: '#64748b' }}>
-              {items.length} card{items.length === 1 ? '' : 's'} · {Math.ceil(items.length / 2)} sheet{Math.ceil(items.length / 2) === 1 ? '' : 's'} of bond paper
+              {copyType === 'patient' ? 'Patient Copy' : 'Clinic Copy'} · {items.length} card{items.length === 1 ? '' : 's'} · {Math.ceil(items.length / 2)} sheet{Math.ceil(items.length / 2) === 1 ? '' : 's'} of bond paper
             </div>
           </div>
           <button
@@ -249,28 +265,69 @@ export default function BatchTreatmentCardPrintModal({ open, onClose, items }: P
           </button>
         </div>
 
-        {/* Paper size selector */}
-        <div className="no-print" style={{ padding: '10px 20px', borderBottom: '1px solid #e2e8f0', display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap', background: '#f8fafc' }}>
-          <span style={{ fontSize: '0.72rem', fontWeight: 700, color: '#475569', textTransform: 'uppercase', letterSpacing: '0.04em' }}>Paper:</span>
-          {(Object.keys(PAPER_SIZES) as PaperKey[]).map((key) => (
-            <button
-              key={key}
-              type="button"
-              onClick={() => setPaper(key)}
-              style={{
-                border: paper === key ? '1px solid #10b981' : '1px solid #cbd5e1',
-                background: paper === key ? '#ecfdf5' : '#fff',
-                color: paper === key ? '#047857' : '#475569',
-                fontWeight: 600,
-                fontSize: '0.78rem',
-                padding: '5px 12px',
-                borderRadius: '8px',
-                cursor: 'pointer',
-              }}
-            >
-              {PAPER_SIZES[key].label}
-            </button>
-          ))}
+        {/* Copy type & paper size selector */}
+        <div className="no-print" style={{ padding: '10px 20px', borderBottom: '1px solid #e2e8f0', display: 'flex', alignItems: 'center', gap: '12px', flexWrap: 'wrap', background: '#f8fafc' }}>
+          <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
+            <span style={{ fontSize: '0.72rem', fontWeight: 700, color: '#475569', textTransform: 'uppercase', letterSpacing: '0.04em' }}>Card Copy:</span>
+            <div style={{ display: 'inline-flex', background: '#e2e8f0', borderRadius: '8px', padding: '2px' }}>
+              <button
+                type="button"
+                onClick={() => setCopyType('clinic')}
+                style={{
+                  border: 'none',
+                  background: copyType === 'clinic' ? '#0f172a' : 'transparent',
+                  color: copyType === 'clinic' ? '#ffffff' : '#475569',
+                  fontWeight: 600,
+                  fontSize: '0.76rem',
+                  padding: '4px 12px',
+                  borderRadius: '6px',
+                  cursor: 'pointer',
+                }}
+              >
+                Clinic Copy
+              </button>
+              <button
+                type="button"
+                onClick={() => setCopyType('patient')}
+                style={{
+                  border: 'none',
+                  background: copyType === 'patient' ? '#0f172a' : 'transparent',
+                  color: copyType === 'patient' ? '#ffffff' : '#475569',
+                  fontWeight: 600,
+                  fontSize: '0.76rem',
+                  padding: '4px 12px',
+                  borderRadius: '6px',
+                  cursor: 'pointer',
+                }}
+              >
+                Patient Copy
+              </button>
+            </div>
+          </div>
+
+          <div style={{ display: 'flex', alignItems: 'center', gap: '6px', flexWrap: 'wrap' }}>
+            <span style={{ fontSize: '0.72rem', fontWeight: 700, color: '#475569', textTransform: 'uppercase', letterSpacing: '0.04em' }}>Paper:</span>
+            {(Object.keys(PAPER_SIZES) as PaperKey[]).map((key) => (
+              <button
+                key={key}
+                type="button"
+                onClick={() => setPaper(key)}
+                style={{
+                  border: paper === key ? '1px solid #10b981' : '1px solid #cbd5e1',
+                  background: paper === key ? '#ecfdf5' : '#fff',
+                  color: paper === key ? '#047857' : '#475569',
+                  fontWeight: 600,
+                  fontSize: '0.76rem',
+                  padding: '4px 10px',
+                  borderRadius: '8px',
+                  cursor: 'pointer',
+                }}
+              >
+                {PAPER_SIZES[key].label}
+              </button>
+            ))}
+          </div>
+
           <span style={{ marginLeft: 'auto', fontSize: '0.72rem', color: '#64748b' }}>
             Set the printer to this paper size, scale 100% / "Actual size".
           </span>
@@ -344,7 +401,18 @@ export default function BatchTreatmentCardPrintModal({ open, onClose, items }: P
             <button
               type="button"
               disabled={loading || cards.length === 0}
-              onClick={() => { void printWhenReady(window); }}
+              onClick={() => {
+                void api
+                  .post('/tagoloan-treatment-cards/log-print', {
+                    copy_type: copyType,
+                    print_mode: 'filled',
+                    output: 'batch_print',
+                    patient_ids: items.map((i) => i.patientId),
+                    paper,
+                  })
+                  .catch(() => {});
+                void printWhenReady(window);
+              }}
               style={{
                 background: loading || cards.length === 0 ? '#94a3b8' : '#16a34a',
                 border: 'none',

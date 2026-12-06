@@ -32,6 +32,30 @@ export const getStaffName = (rec?: PrintableTreatmentRecord) => {
   return 'Treatment Nurse';
 };
 
+/**
+ * Formats a dose date + remarks string into clean middot-separated parts
+ * (e.g. "06 Dec 2026 · Vial V-107 · Dose 1 of 1 (New Vial)") without stray pipes or dashes.
+ */
+export const formatCardRemark = (dateText?: string | null, rawRemarks?: string | null): string => {
+  const parts: string[] = [];
+  const d = (dateText || '').trim();
+  if (d && d !== '—') parts.push(d);
+
+  if (rawRemarks) {
+    const tokens = String(rawRemarks)
+      .split(/\s*(?:\||—|·)\s*/)
+      .map((t) => t.replace(/^[-–—|·:\s]+|[-–—|·:\s]+$/g, '').trim())
+      .filter((t) => Boolean(t) && t !== '—');
+    for (const token of tokens) {
+      if (!parts.some((p) => p.toLowerCase() === token.toLowerCase())) {
+        parts.push(token);
+      }
+    }
+  }
+
+  return parts.join(' · ');
+};
+
 export function deriveTreatmentCard(record?: PrintableFormRecord | null) {
   const clinic = record?.clinic;
   const patient = record?.patient;
@@ -105,11 +129,11 @@ export function deriveTreatmentCard(record?: PrintableFormRecord | null) {
   };
 
   const chosenModes: string[] = [];
-  if (isMode('nibbling_uncovered')) chosenModes.push('Saliva or licking on intact skin');
-  if (isMode('nibbling_wounded')) chosenModes.push('Saliva or licking on broken skin');
-  if (isMode('scratch_abrasion')) chosenModes.push('Scratch or abrasion');
-  if (isMode('transdermal_bite')) chosenModes.push('Transdermal bite');
-  if (isMode('handling_ingestion')) chosenModes.push('Handling or ingestion of raw animal tissue');
+  if (isMode('nibbling_uncovered')) chosenModes.push('Nibbling/Licking of uncovered skin');
+  if (isMode('nibbling_wounded')) chosenModes.push('Nibbling/Licking of wounded/broken skin');
+  if (isMode('scratch_abrasion')) chosenModes.push('Scratch / Abrasion');
+  if (isMode('transdermal_bite')) chosenModes.push('Transdermal Bite');
+  if (isMode('handling_ingestion')) chosenModes.push('Handling / Ingestion of raw infected meat');
 
   // Body Part Affected Exposed
   const rawPart = (record?.bodyPartExposed || bite?.body_part_exposed || '').toLowerCase();
@@ -236,8 +260,16 @@ export function deriveTreatmentCard(record?: PrintableFormRecord | null) {
   const extraProphylaxisGiven = records.filter(
     (r) => !primarySlots.has(r) && isRecordGiven(r) && isProphylaxisRecord(r),
   );
+  // Exclude Day 28 (and legacy Day 14/30 equivalents) from extra vaccine doses so Day 28 never renders on cards
   const extraVaccineDosesGiven = records.filter(
-    (r) => !primarySlots.has(r) && isRecordGiven(r) && !isProphylaxisRecord(r) && r.dose_number !== null && r.dose_number !== undefined,
+    (r) =>
+      !primarySlots.has(r) &&
+      isRecordGiven(r) &&
+      !isProphylaxisRecord(r) &&
+      r.dose_number !== null &&
+      r.dose_number !== undefined &&
+      ![14, 28, 30].includes(Number(r.dose_number)) &&
+      !/day\s*(14|28|30)/i.test(String(r.period || '')),
   );
 
   const allGiven = [d0Rec, d3Rec, d7Rec, d28Rec, b1Rec, b2Rec, rigRec, ttRec, atsRec].filter((r): r is PrintableTreatmentRecord => isRecordGiven(r));
@@ -269,8 +301,8 @@ export function deriveTreatmentCard(record?: PrintableFormRecord | null) {
     rigCalculatedMl = (patientWeight * 40 / 200).toFixed(1);
   }
 
-  // Treatment plan determinations for omitting unchosen rows in Filled mode
-  const hasD28 = isRecordGiven(d28Rec) || Boolean(apt28) || planType === 'full_pep_essen';
+  // Treatment plan determinations for omitting unchosen rows in Filled mode (Day 28 removed from cards)
+  const hasD28 = false;
   const hasB1 = isRecordGiven(b1Rec) || isBoosterPlan;
   const hasB2 = isRecordGiven(b2Rec) || planType === 'two_dose_booster';
   const hasRig = rigGiven || Boolean(orderedRigProduct);
@@ -309,14 +341,19 @@ export function buildPrintableRecord(data: any, authClinic?: any, selectedTreatm
     ? consultList.find((c: any) => c.treatment_id === selectedTreatmentId)
     : null) || data?.latest_consultation || (consultList.length > 0 ? consultList[consultList.length - 1] : null);
 
-  const storedAnimal = String((existing ? existing.animal_type : bite?.animal_type) || '').toLowerCase();
+  const storedAnimal = String((bite?.animal_type || existing?.animal_type) || '').toLowerCase();
+  const storedAnimalOther = bite?.animal_type
+    ? (storedAnimal === 'other' ? (bite.animal_type_others || '') : '')
+    : (existing?.animal_type_others || '');
   let animalType = 'Dog';
   let animalTypeOthers = '';
-  if (storedAnimal === 'cat') {
+  if (storedAnimal === 'dog') {
+    animalType = 'Dog';
+  } else if (storedAnimal === 'cat') {
     animalType = 'Cat';
-  } else if (storedAnimal && storedAnimal !== 'dog') {
+  } else if (storedAnimal && storedAnimal !== 'unknown') {
     animalType = 'Others';
-    animalTypeOthers = (existing ? existing.animal_type_others : bite?.animal_type_others) || storedAnimal;
+    animalTypeOthers = storedAnimalOther || (storedAnimal !== 'other' ? storedAnimal : '');
   }
 
   const today = new Date().toISOString().split('T')[0];
@@ -345,7 +382,11 @@ export function buildPrintableRecord(data: any, authClinic?: any, selectedTreatm
     pastBiteHistory: Boolean(existing?.past_bite_history || data?.prior_bite_summary?.has_past_bite),
     pastBiteDates: existing?.past_bite_dates || data?.prior_bite_summary?.past_bite_dates || '',
     pastPepCompleted: Boolean(existing?.past_pep_completed || data?.prior_bite_summary?.pep_completed),
-    icd10Code: existing?.icd10_code || 'Z20.3',
+    icd10Code:
+      bite?.icd_code ||
+      activeConsultation?.prophylaxis_orders?.icd_code ||
+      existing?.icd10_code ||
+      'Z20.3',
     treatment_records: data?.treatment_records || [],
     prophylaxis_records: data?.prophylaxis_records || [],
     latest_consultation: activeConsultation,

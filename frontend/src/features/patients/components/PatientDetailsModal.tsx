@@ -1451,6 +1451,7 @@ export default function PatientDetailsModal({
                   <MenuItem
                     onClick={() => {
                       setPrintMenuAnchor(null);
+                      setSelectedTreatmentIdForCard(null);
                       setShowTreatmentCardModal(true);
                     }}
                     sx={{ fontSize: 13, fontWeight: 600, gap: 1.25, py: 1, color: '#0369a1' }}

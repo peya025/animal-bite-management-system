@@ -541,6 +541,7 @@ Route::middleware(['auth:sanctum', 'staff.account', 'active.user'])->group(funct
     Route::prefix('tagoloan-treatment-cards')->middleware('role:admin,registration,triage,treatment,doctor,nurse,staff')->group(function () {
         Route::get('/', [TagoloanTreatmentCardController::class, 'index']);
         Route::get('/patient/{patientId}', [TagoloanTreatmentCardController::class, 'getPatientCardData']);
+        Route::post('/log-print', [TagoloanTreatmentCardController::class, 'logPrint']);
         Route::get('/{id}', [TagoloanTreatmentCardController::class, 'show']);
     });
     Route::post('/tagoloan-treatment-cards', [TagoloanTreatmentCardController::class, 'store'])

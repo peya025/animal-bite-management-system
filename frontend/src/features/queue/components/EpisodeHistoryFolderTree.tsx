@@ -427,8 +427,9 @@ function normalizeEpisodeTree(episode: EpisodeSummary): {
       const doseNum = Number(a.dose_number);
       if (doseByNumber.has(doseNum)) return;
       const statusRaw = String(a.status || 'scheduled').toLowerCase();
+      // An appointment with no matching TreatmentRecord is never a verified administration.
       const status: DoseItem['status'] =
-        statusRaw === 'completed' ? 'completed' : statusRaw === 'missed' ? 'missed' : 'scheduled';
+        statusRaw === 'missed' ? 'missed' : 'scheduled';
       const item: DoseItem = {
         key: `appt-${a.appointment_id || doseNum}`,
         doseNumber: doseNum,

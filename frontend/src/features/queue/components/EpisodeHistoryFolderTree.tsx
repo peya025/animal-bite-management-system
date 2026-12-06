@@ -53,6 +53,7 @@ export interface HistoricalOpenMeta {
 
 interface EpisodeHistoryFolderTreeProps {
   patientId?: number;
+  patient?: any;
   currentBiteId?: number | null;
   initialEpisodes?: EpisodeSummary[];
   onOpenEpisode: (episode: EpisodeSummary, form: 'form2' | 'form3', meta?: HistoricalOpenMeta) => void;
@@ -516,6 +517,7 @@ function normalizeEpisodeTree(episode: EpisodeSummary): {
 
 export default function EpisodeHistoryFolderTree({
   patientId,
+  patient,
   currentBiteId,
   initialEpisodes,
   onOpenEpisode,
@@ -1323,18 +1325,33 @@ export default function EpisodeHistoryFolderTree({
         })}
       </Stack>
 
-      {reprintEpisode && (
-        <DohTransferSlipModal
-          open={Boolean(reprintEpisode)}
-          onClose={() => setReprintEpisode(null)}
-          patient={{ patient_id: patientId }}
-          incident={reprintEpisode}
-          treatmentRecords={reprintEpisode.treatment_records || reprintEpisode.treatmentRecords || []}
-          transferredToFacility={reprintEpisode.transferred_to_facility}
-          transferReason={reprintEpisode.transfer_reason}
-          transferDate={reprintEpisode.transferred_at}
-        />
-      )}
+      {reprintEpisode && (() => {
+        const epRecords = reprintEpisode.treatment_records || reprintEpisode.treatmentRecords || [];
+        const isExtFac = (val: unknown) => {
+          const s = String(val || '').trim();
+          return Boolean(s && !s.toLowerCase().includes('tagoloan rural health unit'));
+        };
+        const referredRec = epRecords.find(
+          (r: any) => isExtFac(r?.referred_to) || String(r?.outcome || '').toLowerCase().includes('transferred')
+        ) || epRecords[0];
+        return (
+          <DohTransferSlipModal
+            open={Boolean(reprintEpisode)}
+            onClose={() => setReprintEpisode(null)}
+            patient={patient || { patient_id: patientId }}
+            incident={reprintEpisode}
+            treatmentRecords={epRecords}
+            transferredToFacility={
+              (isExtFac(reprintEpisode.transferred_to_facility) ? reprintEpisode.transferred_to_facility : '') ||
+              (isExtFac(referredRec?.referred_to) ? referredRec?.referred_to : '')
+            }
+            transferReason={reprintEpisode.transfer_reason || referredRec?.reason_for_referral}
+            transferDate={reprintEpisode.transferred_at || referredRec?.consultation_date}
+            diagnosis={reprintEpisode.diagnosis || referredRec?.diagnosis}
+            attendingProvider={referredRec?.provider_name || referredRec?.attending_provider}
+          />
+        );
+      })()}
     </Box>
   );
 }

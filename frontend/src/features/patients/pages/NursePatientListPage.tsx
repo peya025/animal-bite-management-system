@@ -51,8 +51,10 @@ import { useEcho } from '../../../shared/hooks/useEcho';
 import api from '../../../shared/services/api';
 import {
   extractDateString,
+  getCurrentEpisodeTreatmentRecord,
   getManilaDateString,
   getStation2RowActionState,
+  hasCompletedCurrentEpisodeTriage,
   isAppointmentDueForCheckIn,
   isFollowUpAppointment,
   resolveStation2CheckInEndpoint,
@@ -377,18 +379,13 @@ export default function NursePatientListPage() {
       }
     }
 
-    const record = patient.latest_treatment_record;
-    const hasCompletedTriage = Boolean(
-      (patient as any).bite_incidents?.length ||
-      (patient as any).biteIncidents?.length ||
-      (patient as any).bite_intakes?.length ||
-      (patient as any).biteIntakes?.length ||
-      record
-    );
+    const hasCompletedTriage = hasCompletedCurrentEpisodeTriage(patient);
 
     if (!hasCompletedTriage) {
       return { label: 'Awaiting Triage (Form 2)', color: '#b45309', bg: '#fef3c7', border: '#fde68a', subtext: 'Needs Consultation' };
     }
+
+    const record = getCurrentEpisodeTreatmentRecord(patient);
 
     if (!record || record.dose_number === null || record.dose_number === undefined) {
       const apptDate = parseAppointmentDate(appt);

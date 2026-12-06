@@ -114,6 +114,8 @@ export default function GeneralTreatmentForm(props: GeneralTreatmentFormProps) {
     isAnimalConditionRequired,
   } = useGeneralTreatmentForm(props);
 
+  const [selectedPrevReferral, setSelectedPrevReferral] = useState<any | null>(null);
+
   const selectedIncident = entry?.incident || entry?.bite_incident || entry?.biteIncident;
 
   useLayoutEffect(() => {
@@ -256,119 +258,209 @@ export default function GeneralTreatmentForm(props: GeneralTreatmentFormProps) {
           <div
             className="fm-section"
             style={{
-              backgroundColor: 'var(--bg-secondary, #f8fafc)',
-              border: '1px solid #cbd5e1',
-              borderLeft: '4px solid #d97706',
-              borderRadius: 10,
-              padding: '14px 16px',
+              backgroundColor: 'var(--bg-primary, #ffffff)',
+              border: '1px solid var(--border, #e5e7eb)',
+              borderRadius: 8,
               marginBottom: 18,
+              overflow: 'hidden',
             }}
           >
-            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 10, flexWrap: 'wrap', gap: 8 }}>
-              <div style={{ fontWeight: 700, fontSize: 13.5, color: '#92400e', display: 'flex', alignItems: 'center', gap: 8 }}>
-                <span>📋 Previous Consultation Record (Read-Only)</span>
+            <div
+              style={{
+                display: 'flex',
+                justifyContent: 'space-between',
+                alignItems: 'center',
+                padding: '10px 16px',
+                borderBottom: '1px solid var(--border, #f1f5f9)',
+                gap: 8,
+              }}
+            >
+              <div style={{ fontWeight: 600, fontSize: 13, color: 'var(--text-h, #0f172a)', display: 'flex', alignItems: 'center', gap: 8 }}>
+                <span>{previousConsultations.length > 1 ? `Previous consultations (${previousConsultations.length})` : 'Previous consultation'}</span>
                 {isPendingTreatmentReassessment && (
-                  <span style={{
-                    fontSize: 11,
-                    fontWeight: 700,
-                    backgroundColor: '#fef3c7',
-                    color: '#b45309',
-                    border: '1px solid #fde68a',
-                    padding: '2px 8px',
-                    borderRadius: 999,
-                  }}>
-                    Returned for Reassessment — Pending Administration
+                  <span style={{ fontSize: 12, fontWeight: 400, color: 'var(--text-secondary, #64748b)' }}>
+                    &middot; Reassessment pending
                   </span>
                 )}
               </div>
-              <span style={{ fontSize: 11.5, color: '#64748b' }}>
-                Preserved Medical History ({previousConsultations.length} consultation{previousConsultations.length > 1 ? 's' : ''})
-              </span>
+              <span style={{ fontSize: 12, color: 'var(--text-secondary, #64748b)' }}>Read-only</span>
             </div>
 
-            {previousConsultations.map((prev: any, idx: number) => (
-              <div
-                key={prev.treatment_id || idx}
-                style={{
-                  backgroundColor: 'var(--bg-primary, #ffffff)',
-                  border: '1px solid #e2e8f0',
-                  borderRadius: 8,
-                  padding: '12px 14px',
-                  marginBottom: idx < previousConsultations.length - 1 ? 10 : 0,
-                  fontSize: 12.5,
-                }}
-              >
-                <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(180px, 1fr))', gap: '8px 14px', marginBottom: 8 }}>
-                  <div>
-                    <span style={{ color: '#64748b', fontSize: 11 }}>Previous Consultation Date:</span>
-                    <div style={{ fontWeight: 600 }}>{prev.consultation_date || '—'} {prev.consultation_time ? `(${prev.consultation_time})` : ''}</div>
-                  </div>
-                  <div>
-                    <span style={{ color: '#64748b', fontSize: 11 }}>Original Exposure Category:</span>
-                    <div style={{ fontWeight: 700, color: '#0f172a' }}>Category {prev.exposure_category || '—'}</div>
-                  </div>
-                  <div>
-                    <span style={{ color: '#64748b', fontSize: 11 }}>Previous Vital Signs:</span>
-                    <div style={{ fontWeight: 500 }}>
-                      BP: {prev.blood_pressure || '—'} • Temp: {prev.temperature ? `${prev.temperature}°C` : '—'} • Wt: {prev.weight ? `${prev.weight}kg` : '—'} • Ht: {prev.height ? `${prev.height}cm` : '—'}
-                    </div>
-                  </div>
-                  <div>
-                    <span style={{ color: '#64748b', fontSize: 11 }}>Attending Physician / Provider:</span>
-                    <div style={{ fontWeight: 500 }}>{prev.provider_name || prev.attending_provider || '—'}</div>
-                  </div>
-                </div>
+            {previousConsultations.map((prev: any, idx: number) => {
+              const outcomeStr = String(prev.outcome || '').toLowerCase();
+              const medStr = String(prev.medication_treatment || '').toLowerCase();
+              const rawReferredTo = String(prev.referred_to || '').trim();
+              const isExternalReferredTo = Boolean(
+                rawReferredTo &&
+                  !rawReferredTo.toLowerCase().includes('tagoloan rural health unit')
+              );
+              const isPrevReferred = Boolean(
+                isExternalReferredTo ||
+                  outcomeStr.includes('transferred') ||
+                  outcomeStr.includes('referred') ||
+                  medStr.includes('transferred/referred')
+              );
 
-                <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))', gap: '8px 14px', borderTop: '1px dashed #e2e8f0', paddingTop: 8 }}>
-                  <div>
-                    <span style={{ color: '#64748b', fontSize: 11 }}>Previous Diagnosis & Assessment:</span>
-                    <div style={{ fontWeight: 500 }}>{prev.diagnosis || prev.chief_complaints || '—'}</div>
-                  </div>
-                  <div>
-                    <span style={{ color: '#64748b', fontSize: 11 }}>Previous Prescribed Treatment:</span>
-                    <div style={{ fontWeight: 600, color: '#1e293b' }}>
-                      {[
-                        prev.prescribed_vaccine_type ? `PEP: ${prev.prescribed_vaccine_type}` : (prev.exposure_category === 'I' ? 'PEP: Not Indicated' : null),
-                        prev.prescribed_tt ? `TT: ${prev.prescribed_tt}` : null,
-                        prev.prescribed_ats ? `ATS: ${prev.prescribed_ats}` : null,
-                        prev.prescribed_rig ? `ERIG: ${prev.prescribed_rig}` : null,
-                      ].filter(Boolean).join(' • ') || prev.medication_treatment || 'No injection prescribed'}
-                    </div>
-                  </div>
-                  <div>
-                    <span style={{ color: '#64748b', fontSize: 11 }}>Administration Status:</span>
-                    <div
-                      style={{
-                        fontWeight: 600,
-                        color: hasAdministeredVaccine
-                          ? '#15803d'
-                          : prev.outcome === 'Transferred/Referred'
-                            ? '#1d4ed8'
-                            : '#b45309',
-                      }}
-                    >
-                      {hasAdministeredVaccine
-                        ? 'Administered'
-                        : prev.outcome === 'Transferred/Referred'
-                          ? 'Transferred / Referred Out (Form 3 Skipped)'
-                          : (pendingTreatmentSummary?.not_administered_reasons && Object.keys(pendingTreatmentSummary.not_administered_reasons).length > 0
-                              ? `Not Administered (${Object.values(pendingTreatmentSummary.not_administered_reasons).join('; ')})`
-                              : 'Pending / Not Administered (No doses given on previous visit)')}
-                    </div>
-                  </div>
-                  {(prev.prophylaxis_orders?.notes || prev.reassessment_notes || prev.actions_taken || prev.referred_to) && (
-                    <div>
-                      <span style={{ color: '#64748b', fontSize: 11 }}>Previous Doctor Remarks / Referral:</span>
-                      <div style={{ fontWeight: 500 }}>
-                        {prev.referred_to ? `Referred to ${prev.referred_to}` : ''}
-                        {prev.reason_for_referral ? ` (${prev.reason_for_referral})` : ''}
-                        {(prev.reassessment_notes || prev.prophylaxis_orders?.notes || prev.actions_taken) ? ` · ${prev.reassessment_notes || prev.prophylaxis_orders?.notes || prev.actions_taken}` : ''}
-                      </div>
-                    </div>
+              const referredFacility =
+                (isExternalReferredTo ? rawReferredTo : '') ||
+                (medStr.includes('transferred/referred to ')
+                  ? String(prev.medication_treatment).replace(/^transferred\/referred to\s*/i, '').trim()
+                  : '');
+              const referralReason = String(prev.reason_for_referral || '').trim();
+
+              const rawRemark = String(
+                prev.reassessment_notes || prev.prophylaxis_orders?.notes || prev.actions_taken || ''
+              ).trim();
+              const cleanedRemark = (() => {
+                if (!rawRemark) return '';
+                if (!isPrevReferred) return rawRemark;
+                const lowerRemark = rawRemark.toLowerCase();
+                const lowerFac = referredFacility.toLowerCase();
+                const lowerReason = referralReason.toLowerCase();
+                if (
+                  (lowerFac && lowerRemark.includes(lowerFac) && (lowerRemark.startsWith('transferred/referred') || lowerRemark.startsWith('referred to'))) ||
+                  (lowerReason && lowerRemark === lowerReason)
+                ) {
+                  return '';
+                }
+                return rawRemark;
+              })();
+
+              // Format date & time cleanly (e.g., "Dec 6, 2026, 5:10 PM")
+              const formattedDateTime = (() => {
+                if (!prev.consultation_date) return '';
+                const datePart = String(prev.consultation_date).slice(0, 10);
+                const timePart = prev.consultation_time ? String(prev.consultation_time).slice(0, 8) : '';
+                const parsed = new Date(timePart ? `${datePart}T${timePart}` : `${datePart}T00:00:00`);
+                if (Number.isNaN(parsed.getTime())) {
+                  return [prev.consultation_date, prev.consultation_time].filter(Boolean).join(' ');
+                }
+                const dStr = parsed.toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' });
+                if (!timePart) return dStr;
+                const tStr = parsed.toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' });
+                return `${dStr}, ${tStr}`;
+              })();
+
+              const providerLabel = String(prev.provider_name || prev.attending_provider || '').trim();
+              const categoryLabel = prev.exposure_category ? `Category ${String(prev.exposure_category).replace(/^category\s*/i, '')}` : '';
+              const dateSummaryLine = [formattedDateTime, categoryLabel, providerLabel].filter(Boolean).join(' · ') || '—';
+
+              const vitalsParts = [
+                prev.blood_pressure ? `BP ${prev.blood_pressure}` : null,
+                prev.temperature ? `Temp ${prev.temperature}°C` : null,
+                prev.weight ? `Wt ${prev.weight}kg` : null,
+                prev.height ? `Ht ${prev.height}cm` : null,
+              ].filter(Boolean);
+
+              const prescribedSummary = [
+                prev.prescribed_vaccine_type ? `PEP: ${prev.prescribed_vaccine_type}` : (prev.exposure_category === 'I' ? 'PEP not indicated' : null),
+                prev.prescribed_tt ? `TT: ${prev.prescribed_tt}` : null,
+                prev.prescribed_ats ? `ATS: ${prev.prescribed_ats}` : null,
+                prev.prescribed_rig ? `ERIG: ${prev.prescribed_rig}` : null,
+              ].filter(Boolean).join(' · ');
+
+              const referralSummary = [
+                referredFacility ? (referredFacility.endsWith('.') ? referredFacility : `${referredFacility}.`) : '',
+                referralReason ? (referralReason.endsWith('.') ? referralReason : `${referralReason}.`) : '',
+              ].filter(Boolean).join(' ');
+
+              const notAdminReasons =
+                pendingTreatmentSummary?.not_administered_reasons &&
+                Object.keys(pendingTreatmentSummary.not_administered_reasons).length > 0
+                  ? Object.values(pendingTreatmentSummary.not_administered_reasons).join('; ')
+                  : '';
+
+              return (
+                <div
+                  key={prev.treatment_id || idx}
+                  style={{
+                    padding: '12px 16px',
+                    borderTop: idx > 0 ? '1px solid var(--border, #f1f5f9)' : 'none',
+                    display: 'grid',
+                    gridTemplateColumns: '88px minmax(0, 1fr)',
+                    rowGap: 6,
+                    columnGap: 14,
+                    fontSize: 13,
+                    lineHeight: 1.5,
+                  }}
+                >
+                  <span style={{ color: 'var(--text-secondary, #64748b)' }}>Date</span>
+                  <span style={{ color: 'var(--text-h, #0f172a)', fontWeight: 500 }}>{dateSummaryLine}</span>
+
+                  {vitalsParts.length > 0 && (
+                    <>
+                      <span style={{ color: 'var(--text-secondary, #64748b)' }}>Vitals</span>
+                      <span style={{ color: 'var(--text-h, #0f172a)' }}>{vitalsParts.join(' · ')}</span>
+                    </>
+                  )}
+
+                  <span style={{ color: 'var(--text-secondary, #64748b)' }}>Diagnosis</span>
+                  <span style={{ color: 'var(--text-h, #0f172a)' }}>{prev.diagnosis || prev.chief_complaints || '—'}</span>
+
+                  <span style={{ color: 'var(--text-secondary, #64748b)' }}>Outcome</span>
+                  <span style={{ color: 'var(--text-h, #0f172a)', display: 'flex', alignItems: 'baseline', flexWrap: 'wrap', gap: '4px 10px' }}>
+                    {hasAdministeredVaccine ? (
+                      <>
+                        <span>Administered</span>
+                        {prescribedSummary && (
+                          <span style={{ color: 'var(--text-secondary, #64748b)', fontSize: 12.5 }}>({prescribedSummary})</span>
+                        )}
+                      </>
+                    ) : isPrevReferred ? (
+                      <>
+                        <span>
+                          Referred out{' '}
+                          <span style={{ color: 'var(--text-secondary, #64748b)' }}>(Form 3 skipped)</span>
+                        </span>
+                        <button
+                          type="button"
+                          onClick={() => setSelectedPrevReferral(prev)}
+                          style={{
+                            border: 'none',
+                            background: 'none',
+                            padding: 0,
+                            color: 'var(--text-secondary, #64748b)',
+                            fontSize: 12,
+                            fontWeight: 500,
+                            cursor: 'pointer',
+                            textDecoration: 'underline',
+                            textUnderlineOffset: '2px',
+                          }}
+                        >
+                          View slip
+                        </button>
+                      </>
+                    ) : notAdminReasons ? (
+                      <span>
+                        Not administered{' '}
+                        <span style={{ color: 'var(--text-secondary, #64748b)' }}>({notAdminReasons})</span>
+                      </span>
+                    ) : (
+                      <span>
+                        Pending administration
+                        {prescribedSummary ? (
+                          <span style={{ color: 'var(--text-secondary, #64748b)' }}> ({prescribedSummary})</span>
+                        ) : null}
+                      </span>
+                    )}
+                  </span>
+
+                  {isPrevReferred && referralSummary && (
+                    <>
+                      <span style={{ color: 'var(--text-secondary, #64748b)' }}>Referral</span>
+                      <span style={{ color: 'var(--text-h, #0f172a)' }}>{referralSummary}</span>
+                    </>
+                  )}
+
+                  {cleanedRemark && (
+                    <>
+                      <span style={{ color: 'var(--text-secondary, #64748b)' }}>Remarks</span>
+                      <span style={{ color: 'var(--text-h, #0f172a)' }}>{cleanedRemark}</span>
+                    </>
                   )}
                 </div>
-              </div>
-            ))}
+              );
+            })}
           </div>
         )}
 
@@ -673,17 +765,44 @@ export default function GeneralTreatmentForm(props: GeneralTreatmentFormProps) {
     </ConsultationErrors.Provider>
   );
 
+  const activeSlipSource = selectedPrevReferral;
   const transferModalComponent = (
     <DohTransferSlipModal
-      open={transferSlipOpen}
-      onClose={() => setTransferSlipOpen(false)}
+      open={transferSlipOpen || Boolean(activeSlipSource)}
+      onClose={() => {
+        setTransferSlipOpen(false);
+        setSelectedPrevReferral(null);
+      }}
       patient={entry?.patient}
-      incident={selectedIncident || entry?.incident || entry?.biteIncident}
-      treatmentRecords={previousConsultations}
-      transferredToFacility={formData.transferred_to_facility}
-      transferReason={formData.transfer_reason}
-      transferDate={formData.transfer_date}
-      diagnosis={formData.diagnosis}
+      incident={
+        activeSlipSource
+          ? {
+              ...(selectedIncident || entry?.incident || entry?.biteIncident || {}),
+              case_number:
+                activeSlipSource.registry_no ||
+                activeSlipSource.case_number ||
+                (selectedIncident || entry?.incident || entry?.biteIncident)?.case_number,
+              exposure_category:
+                activeSlipSource.exposure_category ||
+                (selectedIncident || entry?.incident || entry?.biteIncident)?.exposure_category,
+            }
+          : (selectedIncident || entry?.incident || entry?.biteIncident)
+      }
+      treatmentRecords={[]}
+      transferredToFacility={
+        activeSlipSource
+          ? (activeSlipSource.referred_to ||
+              String(activeSlipSource.medication_treatment || '').replace(/^transferred\/referred to\s*/i, '').trim())
+          : formData.transferred_to_facility
+      }
+      transferReason={activeSlipSource ? activeSlipSource.reason_for_referral : formData.transfer_reason}
+      transferDate={activeSlipSource ? activeSlipSource.consultation_date : formData.transfer_date}
+      diagnosis={activeSlipSource ? activeSlipSource.diagnosis : formData.diagnosis}
+      attendingProvider={
+        activeSlipSource
+          ? (activeSlipSource.provider_name || activeSlipSource.attending_provider)
+          : (formData.name_of_provider || formData.name_of_attending_provider)
+      }
     />
   );
 

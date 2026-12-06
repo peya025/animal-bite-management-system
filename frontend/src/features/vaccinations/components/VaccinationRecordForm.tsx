@@ -2528,6 +2528,10 @@ export default function VaccinationRecordForm({ open, entry, onClose, onSave, re
         patient={entry?.patient}
         incident={currentIncident || entry?.incident}
         treatmentRecords={existingRecordsData}
+        transferredToFacility={(currentIncident as any)?.transferred_to_facility || (entry?.incident as any)?.transferred_to_facility}
+        transferReason={(currentIncident as any)?.transfer_reason || (entry?.incident as any)?.transfer_reason}
+        transferDate={(currentIncident as any)?.transferred_at || (entry?.incident as any)?.transferred_at}
+        diagnosis={(currentIncident as any)?.diagnosis || (entry?.incident as any)?.diagnosis}
       />
     </div>
   );

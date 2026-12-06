@@ -22,12 +22,27 @@ export interface Station2QueueEntry {
   consultation_notes?: string | null;
 }
 
+export interface Station2BiteIncident {
+  bite_id?: number;
+  episode_number?: number | null;
+  episode_type?: string | null;
+  status?: string | null;
+  confirmed_at?: string | null;
+  created_at?: string | null;
+}
+
 export interface Station2PatientLike {
   patient_id: number;
   status?: string | null;
   appointments?: Station2Appointment[];
   queues?: Station2QueueEntry[];
-  latest_treatment_record?: { dose_number?: number | null; treatment_date?: string | null } | null;
+  bite_incidents?: Station2BiteIncident[];
+  biteIncidents?: Station2BiteIncident[];
+  latest_treatment_record?: {
+    bite_id?: number | null;
+    dose_number?: number | null;
+    treatment_date?: string | null;
+  } | null;
 }
 
 export type Station2ActionState =
@@ -141,6 +156,88 @@ export function resolveStation2CheckInEndpoint(
   return `/appointments/patient/${patientId}/check-in`;
 }
 
+export function getLatestBiteIncident(
+  patient?: Station2PatientLike | null,
+): Station2BiteIncident | null {
+  const incidents = patient?.bite_incidents ?? patient?.biteIncidents ?? [];
+  if (!Array.isArray(incidents) || incidents.length === 0) {
+    return null;
+  }
+
+  return [...incidents].sort((a, b) => {
+    const epDiff = Number(b.episode_number ?? 0) - Number(a.episode_number ?? 0);
+    if (epDiff !== 0) return epDiff;
+    const idDiff = Number(b.bite_id ?? 0) - Number(a.bite_id ?? 0);
+    if (idDiff !== 0) return idDiff;
+    return String(b.created_at ?? '').localeCompare(String(a.created_at ?? ''));
+  })[0] ?? null;
+}
+
+export function isBiteIncidentTriageCompleted(
+  incident?: Station2BiteIncident | null,
+): boolean {
+  if (!incident) return false;
+  if (incident.confirmed_at) return true;
+  if (
+    incident.episode_type === 'pending_assessment' ||
+    incident.status === 'awaiting_assessment'
+  ) {
+    return false;
+  }
+
+  return Boolean(
+    incident.status === 'active' ||
+    incident.status === 'completed' ||
+    incident.episode_type === 'primary' ||
+    incident.episode_type === 're_exposure',
+  );
+}
+
+/**
+ * Determine whether the patient's latest/current episode has completed Form 2 triage.
+ * Online/mobile pre-intakes (bite_intakes) and unassessed placeholder incidents
+ * (episode_type === 'pending_assessment' or status === 'awaiting_assessment') do NOT
+ * count as completed triage.
+ */
+export function hasCompletedCurrentEpisodeTriage(
+  patient?: Station2PatientLike | null,
+): boolean {
+  if (!patient) return false;
+
+  const latestIncident = getLatestBiteIncident(patient);
+  if (latestIncident) {
+    return isBiteIncidentTriageCompleted(latestIncident);
+  }
+
+  const record = patient.latest_treatment_record;
+  return Boolean(record && record.dose_number !== null && record.dose_number !== undefined);
+}
+
+/**
+ * Return the patient's latest treatment record only if it belongs to the current/latest episode
+ * (or when no episode list is attached). Prevents a prior completed episode's doses from masking
+ * a new episode that has not yet started or finished triage.
+ */
+export function getCurrentEpisodeTreatmentRecord(
+  patient?: Station2PatientLike | null,
+): Station2PatientLike['latest_treatment_record'] {
+  const record = patient?.latest_treatment_record ?? null;
+  if (!record) return null;
+
+  const latestIncident = getLatestBiteIncident(patient);
+  if (
+    latestIncident?.bite_id !== undefined &&
+    latestIncident?.bite_id !== null &&
+    record.bite_id !== undefined &&
+    record.bite_id !== null &&
+    Number(record.bite_id) !== Number(latestIncident.bite_id)
+  ) {
+    return null;
+  }
+
+  return record;
+}
+
 export function getStation2RowActionState(
   patient: Station2PatientLike,
   treatmentEnabled: boolean,
@@ -156,18 +253,23 @@ export function getStation2RowActionState(
     return 'consultation_requires_registration';
   }
 
-  const record = patient.latest_treatment_record;
+  const hasCompletedTriage = hasCompletedCurrentEpisodeTriage(patient);
+  const record = getCurrentEpisodeTreatmentRecord(patient);
   const isPrimaryComplete = Boolean(
+    hasCompletedTriage &&
     record && record.dose_number !== null && record.dose_number !== undefined &&
     record.dose_number >= 7 && record.dose_number < 90,
   );
   const isBoosterComplete = Boolean(
+    hasCompletedTriage &&
     record && record.dose_number !== null && record.dose_number !== undefined &&
     (record.dose_number >= 365 || (record.dose_number >= 90 && !appt)),
   );
   const isSeriesCompleted = Boolean(
-    patient.status?.toLowerCase() === 'completed' ||
-    ((isPrimaryComplete || isBoosterComplete) && !appt),
+    hasCompletedTriage && (
+      patient.status?.toLowerCase() === 'completed' ||
+      ((isPrimaryComplete || isBoosterComplete) && !appt)
+    ),
   );
 
   if (isSeriesCompleted) {

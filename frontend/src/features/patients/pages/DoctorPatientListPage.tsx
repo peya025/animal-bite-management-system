@@ -282,9 +282,20 @@ export default function DoctorPatientListPage() {
       render: (patient) => {
         const record = getLastConsultation(patient);
         const activeQueue = (patient as any).queues?.[0];
+        const biteIncidents: any[] = (patient as any).bite_incidents || (patient as any).biteIncidents || [];
+        const latestIncident = biteIncidents.length <= 1
+          ? (biteIncidents[0] || null)
+          : [...biteIncidents].sort((a: any, b: any) => {
+              const epDiff = Number(b?.episode_number ?? 0) - Number(a?.episode_number ?? 0);
+              if (epDiff !== 0) return epDiff;
+              return Number(b?.bite_id ?? 0) - Number(a?.bite_id ?? 0);
+            })[0];
+        const isRecordForLatestEpisode = Boolean(
+          record && (!latestIncident || !record.bite_id || Number(record.bite_id) === Number(latestIncident.bite_id))
+        );
 
         const hasTodayConsultation = Boolean(
-          record && (
+          isRecordForLatestEpisode && record && (
             (record.consultation_date && new Date(record.consultation_date).toDateString() === new Date().toDateString()) ||
             (record.created_at && new Date(record.created_at).toDateString() === new Date().toDateString())
           )
@@ -293,8 +304,10 @@ export default function DoctorPatientListPage() {
         if (hasTodayConsultation || (patient as any).is_category1_no_treatment) {
           const isReferred = (patient as any).treatment_status === 'transferred_referred'
             || (patient as any).case_status === 'transferred_out'
-            || record?.outcome === 'Transferred/Referred'
-            || (record?.referred_to && !String(record.referred_to).toLowerCase().includes('tagoloan rural health unit'));
+            || (isRecordForLatestEpisode && (
+              record?.outcome === 'Transferred/Referred'
+              || (record?.referred_to && !String(record.referred_to).toLowerCase().includes('tagoloan rural health unit'))
+            ));
           if (isReferred) {
             return <Box sx={{ display: 'flex', justifyContent: 'center' }}><Chip label="Transferred/Referred" size="small" sx={{ bgcolor: '#eff6ff', color: '#1d4ed8', fontSize: 11, fontWeight: 600 }} /></Box>;
           }

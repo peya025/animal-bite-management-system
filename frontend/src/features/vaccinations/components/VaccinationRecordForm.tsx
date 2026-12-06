@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { useSavedExposureCategory } from '../hooks/useSavedExposureCategory';
+import { useSavedForm2Assessment } from '../hooks/useSavedExposureCategory';
 import ProphylaxisAdministrationSection from './ProphylaxisAdministrationSection';
 import { buildIcd10Options, suggestIcd10FromExposure } from '../../../shared/constants/icd10Codes';
 import { SearchableSelect } from '../../../components/forms/SearchableSelect';
@@ -396,15 +396,15 @@ const hasAnyProphylaxisOrder = (orders: any): boolean => {
 
 export default function VaccinationRecordForm({ open, entry, onClose, onSave, readOnly = false, inline = false }: VaccinationRecordFormProps) {
   const { isFieldVisible, isFieldRequired, isSectionEnabled, getFieldRule, clinicalOptions } = useClinicModuleConfig();
-  const isAnimalTypeRequired = true; // Locked required for Bite Map & Bite Cases analytics
   const showAnimalStatus = getFieldRule('animal_status') !== 'hidden';
   const showAnimalAvailable = getFieldRule('animal_available') !== 'hidden';
-  const showAnimalCondition = getFieldRule('animal_condition_reported') !== 'hidden';
+  const showAnimalCondition =
+    getFieldRule('animal_condition_reported') !== 'hidden' &&
+    getFieldRule('animal_observation_status') !== 'hidden';
   const showPastBiteHistory = getFieldRule('past_bite_history') !== 'hidden';
   const showPriorPepStatus = getFieldRule('prior_pep_status') !== 'hidden';
   const isAnimalStatusRequired = showAnimalStatus && isFieldRequired('animal_status');
   const isAnimalAvailableRequired = showAnimalAvailable && (isFieldRequired('animal_available') || isFieldRequired('animal_captured'));
-  const isAnimalConditionRequired = showAnimalCondition && (isFieldRequired('animal_condition_reported') || isFieldRequired('animal_observation_status'));
   const isPastBiteHistoryRequired = showPastBiteHistory && isFieldRequired('past_bite_history');
   const isPriorPepRequired = showPriorPepStatus && isFieldRequired('prior_pep_status');
 
@@ -448,13 +448,30 @@ export default function VaccinationRecordForm({ open, entry, onClose, onSave, re
   // For new incidents, all doses are is_completed=false, so form stays unlocked.
   const hasCompletedDoseInCurrentIncident = doses.some(dose => dose.is_completed || dose.inventory_linked);
   const isFormLocked = readOnly || hasCompletedDoseInCurrentIncident;
-  // The nurse owns the remaining exposure and anatomical details; category is from Form 2.
-  // They lock only after a dose has been administered or in read-only mode.
+  // The nurse owns the remaining exposure and anatomical details; category, place of exposure,
+  // animal species, and animal condition are reflected read-only from Form 2 (Doctor).
+  // Nurse fields lock only after a dose has been administered or in read-only mode.
   const clinicalAssessmentLocked = isFormLocked;
-  const savedExposureCategory = useSavedExposureCategory(open,
+  const savedForm2Assessment = useSavedForm2Assessment(
+    open,
     entry?.patient?.patient_id || entry?.patient?.id,
-    entry?.bite_id || entry?.incident?.bite_id || entry?.bite_incident?.bite_id || entry?.biteIncident?.bite_id);
-  const exposureCategory = savedExposureCategory ?? '';
+    entry?.bite_id || entry?.incident?.bite_id || entry?.bite_incident?.bite_id || entry?.biteIncident?.bite_id
+  );
+  const exposureCategory = savedForm2Assessment.exposureCategory ?? '';
+  const reflectedAnimalType =
+    savedForm2Assessment.animalType !== undefined ? savedForm2Assessment.animalType : formData.animal_type;
+  const reflectedAnimalTypeOther =
+    savedForm2Assessment.animalType !== undefined
+      ? (savedForm2Assessment.animalTypeOther ?? '')
+      : formData.animal_type_other;
+  const reflectedAnimalCondition =
+    savedForm2Assessment.animalCondition !== undefined
+      ? savedForm2Assessment.animalCondition
+      : formData.animal_condition;
+  const reflectedPlaceOfExposure =
+    (savedForm2Assessment.placeOfExposure !== undefined && savedForm2Assessment.placeOfExposure !== ''
+      ? savedForm2Assessment.placeOfExposure
+      : formData.place_of_exposure) || '';
   
   const [showFullSchedule, setShowFullSchedule] = useState(false); // 8.1: expand to show Day 28 + Boosters
   const [prophylaxisAdministrations, setProphylaxisAdministrations] = useState<ProphylaxisAdministration[]>([]);
@@ -471,11 +488,11 @@ export default function VaccinationRecordForm({ open, entry, onClose, onSave, re
   useEffect(() => {
     if (icdManuallyEditedRef.current) return;
     const mode = formData.mode_of_exposure.scratch_abrasion ? 'scratch_abrasion' : '';
-    const suggested = suggestIcd10FromExposure(formData.animal_type, formData.animal_type_other, mode);
+    const suggested = suggestIcd10FromExposure(reflectedAnimalType, reflectedAnimalTypeOther, mode);
     if (suggested) {
       setIcdCode(suggested);
     }
-  }, [formData.animal_type, formData.animal_type_other, formData.mode_of_exposure.scratch_abrasion]);
+  }, [reflectedAnimalType, reflectedAnimalTypeOther, formData.mode_of_exposure.scratch_abrasion]);
   const [saving, setSaving] = useState(false);
   const [signatureVersion, setSignatureVersion] = useState<string | null>(null);
   const [signatureReady, setSignatureReady] = useState(false);
@@ -687,8 +704,10 @@ export default function VaccinationRecordForm({ open, entry, onClose, onSave, re
       const bodyPartRaw = card?.body_part_exposed || bite?.body_part_exposed || intake?.body_part_group || intake?.body_part_exposed || '';
       const bodyPartKeys = parseMultiKeys(bodyPartRaw);
       const bodyPartDetail = bite?.body_part_detail || bite?.site_number || intake?.body_part_detail || intake?.wound_location || '';
-      const animal = card?.animal_type || bite?.animal_type || intake?.animal_species || intake?.animal_type || '';
-      const animalOther = card?.animal_type_others || bite?.animal_type_others || intake?.animal_species_other || intake?.animal_type_others || '';
+      const animal = bite?.animal_type || card?.animal_type || intake?.animal_species || intake?.animal_type || '';
+      const animalOther = bite?.animal_type
+        ? (String(bite.animal_type).toLowerCase() === 'other' ? (bite?.animal_type_others || '') : '')
+        : (card?.animal_type_others || intake?.animal_species_other || intake?.animal_type_others || '');
       const resolvedReferredBy = consultation?.referred_by || consultation?.referred_from || card?.referred_by || bite?.referred_from || '';
       const savedIcd = card?.icd10_code || bite?.icd_code || consultation?.icd_code || '';
       if (savedIcd) {
@@ -744,12 +763,17 @@ export default function VaccinationRecordForm({ open, entry, onClose, onSave, re
           ...customBodyPartFlags,
         },
         body_part_affected_text: bodyPartDetail || '',
-        animal_type: FORM3_ANIMAL_SPECIES_OPTIONS.some((option) => option.value === animal.toLowerCase())
-          ? animal.toLowerCase()
-          : animal
-            ? 'other'
-            : prev.animal_type,
-        animal_type_other: animalOther || (animal && !FORM3_ANIMAL_SPECIES_OPTIONS.some((option) => option.value === animal.toLowerCase()) ? animal : ''),
+        animal_type: (() => {
+          const low = animal.trim().toLowerCase();
+          if (!low || low === 'unknown' || low === 'unassessed') return prev.animal_type;
+          return FORM3_ANIMAL_SPECIES_OPTIONS.some((option) => option.value === low) ? low : 'other';
+        })(),
+        animal_type_other: (() => {
+          const low = animal.trim().toLowerCase();
+          if (!low || low === 'unknown' || low === 'unassessed') return '';
+          if (low === 'dog' || low === 'cat') return '';
+          return animalOther || (low !== 'other' ? animal : '');
+        })(),
         animal_status: (() => {
           const validOwnership = (val: unknown) =>
             typeof val === 'string' && ['owned', 'stray', 'unknown'].includes(val.trim().toLowerCase())
@@ -1282,20 +1306,11 @@ export default function VaccinationRecordForm({ open, entry, onClose, onSave, re
       if (!Object.values(formData.body_part_affected).some(Boolean) && !formData.body_part_affected_text.trim()) {
         newFieldErrors.body_part_affected = 'Please select an option.';
       }
-      if (isAnimalTypeRequired && !formData.animal_type) {
-        newFieldErrors.animal_type = 'Animal species is required.';
-      }
-      if (formData.animal_type === 'other' && !formData.animal_type_other.trim()) {
-        newFieldErrors.animal_type_other = 'This field is required.';
-      }
       if (isAnimalStatusRequired && !formData.animal_status) {
         newFieldErrors.animal_status = 'Animal ownership is required.';
       }
       if (isAnimalAvailableRequired && !formData.animal_available) {
         newFieldErrors.animal_available = 'Please indicate if the animal is available for observation.';
-      }
-      if (isAnimalConditionRequired && !formData.animal_condition) {
-        newFieldErrors.animal_condition = 'Animal condition is required.';
       }
       if (isPastBiteHistoryRequired && !formData.past_history_bite) {
         newFieldErrors.past_history_bite = 'Past animal-bite history is required.';
@@ -1472,7 +1487,13 @@ export default function VaccinationRecordForm({ open, entry, onClose, onSave, re
     setError('');
     setSaving(true);
 
-    const { place_of_exposure: _readOnlyPlaceOfExposure, ...submittableFormData } = formData;
+    const {
+      place_of_exposure: _readOnlyPlaceOfExposure,
+      animal_type: _readOnlyAnimalType,
+      animal_type_other: _readOnlyAnimalTypeOther,
+      animal_condition: _readOnlyAnimalCondition,
+      ...submittableFormData
+    } = formData;
 
     try {
       await api.post('/vaccination-records', {
@@ -1488,11 +1509,8 @@ export default function VaccinationRecordForm({ open, entry, onClose, onSave, re
           key => formData.body_part_affected[key as keyof typeof formData.body_part_affected]
         ),
         body_part_detail: formData.body_part_affected_text || null,
-        animal_type: formData.animal_type || null,
-        animal_type_other: formData.animal_type === 'other' ? (formData.animal_type_other || null) : null,
         animal_status: showAnimalStatus ? (formData.animal_status || null) : null,
         animal_available: showAnimalAvailable ? (formData.animal_available || null) : null,
-        animal_condition: showAnimalCondition ? (formData.animal_condition || null) : null,
         past_history_bite: showPastBiteHistory ? (formData.past_history_bite || null) : null,
         past_bite_dates: showPastBiteHistory ? (formData.past_bite_dates || null) : null,
         pep_completed: showPriorPepStatus ? (formData.pep_completed || null) : null,
@@ -1978,7 +1996,7 @@ export default function VaccinationRecordForm({ open, entry, onClose, onSave, re
             disabled
             aria-readonly="true"
             value={
-              (formData.place_of_exposure ||
+              (reflectedPlaceOfExposure ||
                 currentIncident?.bite_place ||
                 entry?.incident?.bite_place ||
                 entry?.bite_incident?.bite_place ||
@@ -2025,77 +2043,81 @@ export default function VaccinationRecordForm({ open, entry, onClose, onSave, re
             }}
           >
             <div id="field-animal_type">
+              <div
+                style={{
+                  display: 'flex',
+                  alignItems: 'center',
+                  gap: 6,
+                  fontSize: 13,
+                  fontWeight: 600,
+                  color: 'var(--text-h, #374151)',
+                  marginBottom: 6,
+                }}
+              >
+                <span>Species</span>
+                <span
+                  style={{
+                    display: 'inline-flex',
+                    alignItems: 'center',
+                    gap: 4,
+                    fontSize: 11,
+                    fontWeight: 600,
+                    color: '#475569',
+                    backgroundColor: '#f1f5f9',
+                    border: '1px solid #cbd5e1',
+                    borderRadius: 999,
+                    padding: '1px 8px',
+                  }}
+                >
+                  <HugeiconsIcon icon={LockIcon} size={11} color="#475569" />
+                  Read-only
+                </span>
+              </div>
               <SegmentedControl
-                label="Species"
-                required={isAnimalTypeRequired}
+                ariaLabel="Species (read-only from Form 2)"
                 options={[
                   { value: 'dog', label: 'Dog' },
                   { value: 'cat', label: 'Cat' },
                   { value: 'other', label: 'Other' },
                 ]}
-                value={formData.animal_type || ''}
-                disabled={clinicalAssessmentLocked}
-                error={fieldErrors.animal_type}
-                onChange={(val) => {
-                  icdManuallyEditedRef.current = false;
-                  setFormData(prev => ({
-                    ...prev,
-                    animal_type: val,
-                    animal_type_other: val !== 'other' ? '' : prev.animal_type_other,
-                  }));
-                  setFieldErrors(fe => {
-                    const next = { ...fe };
-                    delete next.animal_type;
-                    if (val !== 'other') delete next.animal_type_other;
-                    return next;
-                  });
-                }}
+                value={reflectedAnimalType || ''}
+                disabled={true}
+                onChange={() => {}}
               />
-              {formData.animal_type === 'other' && (
+              {reflectedAnimalType === 'other' && (
                 <div id="field-animal_type_other" style={{ marginTop: 8 }}>
-                  <label style={{ display: 'block', fontSize: 12, fontWeight: 600, color: fieldErrors.animal_type_other ? '#dc2626' : 'var(--text-secondary, #475569)', marginBottom: 4 }}>
-                    Specify other animal <span style={{ color: '#dc2626' }}>*</span>
+                  <label
+                    htmlFor="nurse-animal-type-other"
+                    style={{ display: 'block', fontSize: 12, fontWeight: 600, color: 'var(--text-secondary, #475569)', marginBottom: 4 }}
+                  >
+                    Specify other animal
                   </label>
                   <input
+                    id="nurse-animal-type-other"
                     type="text"
-                    aria-label="Other species"
-                    placeholder="Specify other animal"
-                    value={formData.animal_type_other || ''}
-                    disabled={clinicalAssessmentLocked}
-                    autoFocus={!formData.animal_type_other}
-                    onChange={(e) => {
-                      const val = e.target.value;
-                      icdManuallyEditedRef.current = false;
-                      setFormData(prev => ({ ...prev, animal_type_other: val }));
-                      if (val.trim()) {
-                        setFieldErrors(fe => {
-                          const next = { ...fe };
-                          delete next.animal_type_other;
-                          return next;
-                        });
-                      }
-                    }}
+                    readOnly
+                    disabled
+                    aria-readonly="true"
+                    value={reflectedAnimalTypeOther.trim() || 'Not specified'}
                     style={{
                       width: '100%',
                       padding: '8px 12px',
                       font: 'inherit',
-                      border: fieldErrors.animal_type_other ? '1.5px solid #ef4444' : '1px solid var(--border-color, #d1d5db)',
+                      border: '1px solid var(--border-color, #d1d5db)',
                       borderRadius: BORDER_RADIUS,
                       fontSize: 13,
-                      backgroundColor: clinicalAssessmentLocked ? 'var(--bg-secondary, #f9fafb)' : 'var(--card-bg-solid, #ffffff)',
-                      color: clinicalAssessmentLocked ? 'var(--text-secondary, #64748b)' : 'var(--input-text, #111827)',
-                      cursor: clinicalAssessmentLocked ? 'not-allowed' : undefined,
+                      backgroundColor: 'var(--bg-secondary, #f8fafc)',
+                      color: 'var(--text-secondary, #475569)',
+                      cursor: 'not-allowed',
                       boxSizing: 'border-box',
                       outline: 'none',
                     }}
                   />
-                  {fieldErrors.animal_type_other && (
-                    <span style={{ color: '#ef4444', fontSize: 12, fontWeight: 500, marginTop: 4, display: 'block' }}>
-                      {fieldErrors.animal_type_other}
-                    </span>
-                  )}
                 </div>
               )}
+              <span style={{ display: 'block', fontSize: 11.5, color: 'var(--text-secondary, #64748b)', marginTop: 4 }}>
+                Reflected from Form 2 (Doctor) and cannot be edited in Form 3.
+              </span>
             </div>
 
             <div id="field-icd_code">
@@ -2169,27 +2191,51 @@ export default function VaccinationRecordForm({ open, entry, onClose, onSave, re
 
             {showAnimalCondition && (
             <div id="field-animal_condition">
+              <div
+                style={{
+                  display: 'flex',
+                  alignItems: 'center',
+                  gap: 6,
+                  fontSize: 13,
+                  fontWeight: 600,
+                  color: 'var(--text-h, #374151)',
+                  marginBottom: 6,
+                }}
+              >
+                <span>Condition</span>
+                <span
+                  style={{
+                    display: 'inline-flex',
+                    alignItems: 'center',
+                    gap: 4,
+                    fontSize: 11,
+                    fontWeight: 600,
+                    color: '#475569',
+                    backgroundColor: '#f1f5f9',
+                    border: '1px solid #cbd5e1',
+                    borderRadius: 999,
+                    padding: '1px 8px',
+                  }}
+                >
+                  <HugeiconsIcon icon={LockIcon} size={11} color="#475569" />
+                  Read-only
+                </span>
+              </div>
               <SegmentedControl
-                label="Condition"
-                required={isAnimalConditionRequired}
+                ariaLabel="Condition (read-only from Form 2)"
                 options={[
                   { value: 'healthy', label: 'Healthy' },
                   { value: 'sick', label: 'Sick' },
                   { value: 'died', label: 'Dead' },
                   { value: 'unknown', label: 'Unknown' },
                 ]}
-                value={formData.animal_condition || ''}
-                disabled={clinicalAssessmentLocked}
-                error={fieldErrors.animal_condition}
-                onChange={(val) => {
-                  setFormData(prev => ({ ...prev, animal_condition: val as any }));
-                  setFieldErrors(fe => {
-                    const next = { ...fe };
-                    delete next.animal_condition;
-                    return next;
-                  });
-                }}
+                value={reflectedAnimalCondition || ''}
+                disabled={true}
+                onChange={() => {}}
               />
+              <span style={{ display: 'block', fontSize: 11.5, color: 'var(--text-secondary, #64748b)', marginTop: 4 }}>
+                Reflected from Form 2 (Doctor) and cannot be edited in Form 3.
+              </span>
             </div>
             )}
           </div>

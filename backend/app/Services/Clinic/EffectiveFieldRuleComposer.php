@@ -363,6 +363,20 @@ class EffectiveFieldRuleComposer
             $rules['place_of_exposure'] = 'nullable|string|max:255';
         }
 
+        // Animal species (locked required for Bite Map & Bite Cases surveillance) & Animal condition (Form 2 owned)
+        $rules['animal_type'] = 'sometimes|required|in:dog,cat,other';
+        $rules['animal_type_other'] = 'nullable|required_if:animal_type,other|string|max:255';
+        $rules['animal_type_others'] = 'nullable|required_if:animal_type,other|string|max:255';
+        $showAnimalCondition = $this->getFieldRule($clinicId, 'animal_condition_reported') !== 'hidden'
+            && $this->getFieldRule($clinicId, 'animal_observation_status') !== 'hidden';
+        $animalConditionRequired = $showAnimalCondition && (
+            $this->isFieldRequired($clinicId, 'animal_condition_reported', $input)
+            || $this->isFieldRequired($clinicId, 'animal_observation_status', $input)
+        );
+        $rules['animal_condition'] = $animalConditionRequired
+            ? 'sometimes|required|in:apparently_healthy,healthy,sick,dead,died,unknown'
+            : 'nullable|in:apparently_healthy,healthy,sick,dead,died,unknown';
+
         // Bite Incident Intake rules if bite update is present
         if (!empty($input['new_bite_date']) || !empty($input['new_animal_type']) || !empty($input['new_exposure_type'])) {
             if ($this->isFieldRequired($clinicId, 'bite_date', $input)) {
@@ -439,11 +453,8 @@ class EffectiveFieldRuleComposer
     {
         $rules = [];
 
-        if ($this->isFieldRequired($clinicId, 'animal_type', $input)) {
-            $rules['animal_type'] = 'sometimes|required|string|max:100';
-        } else {
-            $rules['animal_type'] = 'nullable|string|max:100';
-        }
+        // Species (animal_type) and Condition are owned by Registration / Doctor Form 2 and are read-only in Form 3.
+        $rules['animal_type'] = 'nullable|string|max:100';
 
         if ($this->isFieldRequired($clinicId, 'animal_status', $input)) {
             $rules['animal_status'] = 'sometimes|required|in:owned,stray,unknown';

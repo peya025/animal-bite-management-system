@@ -1,12 +1,64 @@
 import { useEffect, useState } from 'react';
 import api from '../../../services/api';
 
-// Refresh only the informational category, preserving the nurse's unsaved fields.
-export function useSavedExposureCategory(open: boolean, patientId?: number | string | null, biteId?: number | string | null) {
-  const [category, setCategory] = useState<string | undefined>();
+export interface SavedForm2Assessment {
+  exposureCategory: string | undefined;
+  animalType: 'dog' | 'cat' | 'other' | '' | undefined;
+  animalTypeOther: string | undefined;
+  animalCondition: 'healthy' | 'sick' | 'died' | 'unknown' | '' | undefined;
+  placeOfExposure: string | undefined;
+}
+
+const EMPTY_ASSESSMENT: SavedForm2Assessment = {
+  exposureCategory: undefined,
+  animalType: undefined,
+  animalTypeOther: undefined,
+  animalCondition: undefined,
+  placeOfExposure: undefined,
+};
+
+function normalizeReflectedAnimalSpecies(
+  rawType?: unknown,
+  rawOther?: unknown
+): { animalType: 'dog' | 'cat' | 'other' | ''; animalTypeOther: string } {
+  const typeStr = typeof rawType === 'string' ? rawType.trim() : '';
+  const low = typeStr.toLowerCase();
+  const otherStr = typeof rawOther === 'string' ? rawOther.trim() : '';
+
+  if (!typeStr || low === 'unknown' || low === 'unassessed') {
+    return { animalType: '', animalTypeOther: '' };
+  }
+  if (low === 'dog' || low === 'cat') {
+    return { animalType: low, animalTypeOther: '' };
+  }
+  if (low === 'other') {
+    return { animalType: 'other', animalTypeOther: otherStr };
+  }
+  return { animalType: 'other', animalTypeOther: otherStr || typeStr };
+}
+
+function normalizeReflectedAnimalCondition(
+  rawCond?: unknown
+): 'healthy' | 'sick' | 'died' | 'unknown' | '' {
+  if (typeof rawCond !== 'string' || !rawCond.trim()) return '';
+  const low = rawCond.trim().toLowerCase();
+  if (low === 'apparently_healthy' || low === 'healthy') return 'healthy';
+  if (low === 'dead' || low === 'died') return 'died';
+  if (low === 'sick' || low === 'unknown') return low;
+  return '';
+}
+
+// Refresh only the Form 2 read-only clinical fields (category, animal species/condition, place of exposure),
+// preserving the nurse's unsaved fields in Form 3.
+export function useSavedForm2Assessment(
+  open: boolean,
+  patientId?: number | string | null,
+  biteId?: number | string | null
+): SavedForm2Assessment {
+  const [assessment, setAssessment] = useState<SavedForm2Assessment>(EMPTY_ASSESSMENT);
 
   useEffect(() => {
-    setCategory(undefined);
+    setAssessment(EMPTY_ASSESSMENT);
     if (!open || !patientId) return;
     let cancelled = false;
     let inFlight = false;
@@ -16,9 +68,31 @@ export function useSavedExposureCategory(open: boolean, patientId?: number | str
       try {
         const query = biteId ? `?bite_id=${biteId}` : '';
         const { data } = await api.get(`/tagoloan-treatment-cards/patient/${patientId}${query}`);
-        if (!cancelled) setCategory(data.bite_incident?.exposure_category || data.existing_card?.exposure_category || '');
+        if (cancelled) return;
+        const bite = data?.bite_incident;
+        const card = data?.existing_card;
+        const intake = data?.patient_reported_intake;
+
+        const exposureCategory = bite?.exposure_category || card?.exposure_category || '';
+        const rawAnimal = bite?.animal_type || card?.animal_type || intake?.animal_species || intake?.animal_type || '';
+        const rawAnimalOther = bite?.animal_type
+          ? (String(bite.animal_type).toLowerCase() === 'other' ? (bite?.animal_type_others || '') : '')
+          : (card?.animal_type_others || intake?.animal_species_other || intake?.animal_type_others || '');
+        const { animalType, animalTypeOther } = normalizeReflectedAnimalSpecies(rawAnimal, rawAnimalOther);
+        const animalCondition = normalizeReflectedAnimalCondition(
+          bite?.animal_observation_status || bite?.animal_condition_reported || intake?.animal_condition_reported || ''
+        );
+        const placeOfExposure = String(bite?.bite_place || intake?.place_of_exposure || intake?.bite_place || '').trim();
+
+        setAssessment({
+          exposureCategory,
+          animalType,
+          animalTypeOther,
+          animalCondition,
+          placeOfExposure,
+        });
       } catch {
-        // Keep the last saved value during a temporary connection failure.
+        // Keep the last saved values during a temporary connection failure.
       } finally {
         inFlight = false;
       }
@@ -37,5 +111,10 @@ export function useSavedExposureCategory(open: boolean, patientId?: number | str
     };
   }, [open, patientId, biteId]);
 
-  return category;
+  return assessment;
+}
+
+// Backwards-compatible wrapper for callers reading only exposure category.
+export function useSavedExposureCategory(open: boolean, patientId?: number | string | null, biteId?: number | string | null) {
+  return useSavedForm2Assessment(open, patientId, biteId).exposureCategory;
 }

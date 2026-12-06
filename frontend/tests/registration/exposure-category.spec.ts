@@ -6,7 +6,7 @@ test('Form 2 saves category and an open Form 3 refreshes without an editable cat
   await page.addInitScript(() => localStorage.setItem('userData', JSON.stringify({ name: 'Test Doctor', role: 'triage' })));
   await page.route('**/api/**', async route => {
     const path = new URL(route.request().url()).pathname;
-    const incident = { bite_id: 1, severity: category === 'III' ? 'severe' : 'moderate', exposure_category: category, bite_date: '2026-10-01', episode_type: 'primary' };
+    const incident = { bite_id: 1, severity: category === 'III' ? 'severe' : 'moderate', exposure_category: category, bite_date: '2026-10-01', animal_type: 'dog', animal_observation_status: 'healthy', episode_type: 'primary' };
     const record = { treatment_id: 1, nature_of_visit: 'new_consultation', consultation_types: ['injury'], chief_complaints: 'Animal bite', diagnosis: 'Exposure', status: 'completed' };
     let data: unknown = { data: [] };
     if (path.endsWith('/treatment-records') && route.request().method() === 'POST') {

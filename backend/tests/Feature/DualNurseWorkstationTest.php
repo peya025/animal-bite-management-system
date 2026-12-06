@@ -204,8 +204,8 @@ class DualNurseWorkstationTest extends TestCase
             'exposure_type' => 'scratch',
             'body_part_exposed' => 'upper_extremities',
             'site_number' => 'Right hand',
-            'animal_type' => 'other',
-            'animal_type_others' => 'Monkey',
+            'animal_type' => 'dog', // Form 3 cannot overwrite animal species (read-only from Form 2).
+            'animal_type_others' => null,
         ]);
     }
 

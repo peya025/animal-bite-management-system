@@ -179,11 +179,11 @@ export const FIELD_SURFACES: Record<keyof FieldRules, FieldPolicySurface[]> = {
   bite_place: ['mobile_intake', 'web_form1'],
   site_washed: ['mobile_intake', 'web_form1'],
   exposure_type: ['mobile_intake', 'web_form1'],
-  animal_type: ['mobile_intake', 'web_form1', 'web_form3'],
+  animal_type: ['mobile_intake', 'web_form1', 'web_form2'],
   animal_status: ['mobile_intake', 'web_form1', 'web_form3'],
   animal_captured: ['mobile_intake', 'web_form1', 'web_form3'],
   animal_available: ['mobile_intake', 'web_form3'],
-  animal_condition_reported: ['mobile_intake', 'web_form3'],
+  animal_condition_reported: ['mobile_intake', 'web_form2'],
   wound_location: ['mobile_intake', 'web_form1'],
   patient_description: ['mobile_intake', 'web_form1'],
   past_bite_history: ['mobile_intake', 'web_form3'],
@@ -191,7 +191,7 @@ export const FIELD_SURFACES: Record<keyof FieldRules, FieldPolicySurface[]> = {
 
   exposure_category: ['web_form2'],
   bite_site: ['web_form2'],
-  animal_observation_status: ['web_form2', 'web_form3'],
+  animal_observation_status: ['web_form2'],
 
   treatment_given: ['web_form2'],
   protocol_type: ['web_form3'],

@@ -71,6 +71,11 @@ export interface TreatmentFormData {
   // Place of Exposure
   place_of_exposure?: string;
 
+  // Animal Assessment (Form 2 Doctor owned; read-only in Form 3)
+  animal_type: 'dog' | 'cat' | 'other' | '';
+  animal_type_other: string;
+  animal_condition: 'healthy' | 'sick' | 'died' | 'unknown' | '';
+
   // Transfer Out / Referral Slip (Form 2 Doctor Referral)
   is_referral?: boolean;
   transferred_to_facility?: string;
@@ -189,4 +194,9 @@ export interface TreatmentRecordPayload {
   place_of_exposure?: string | null;
   bite_place?: string | null;
   new_bite_place?: string | null;
+  // Animal Assessment (Form 2 owned)
+  animal_type?: string | null;
+  animal_type_other?: string | null;
+  animal_type_others?: string | null;
+  animal_condition?: string | null;
 }

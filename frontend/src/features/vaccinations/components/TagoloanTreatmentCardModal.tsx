@@ -93,16 +93,19 @@ export default function TagoloanTreatmentCardModal({ open, onClose, patientId, b
         setReferredBy(existing.referred_by || res.data.bite_incident?.referred_from || '');
         setModeOfExposure(existing.mode_of_exposure || 'transdermal_bite');
         setBodyPartExposed(existing.body_part_exposed || 'other_parts');
-        const storedAnimal = (existing.animal_type || '').toLowerCase();
+        const storedAnimal = (res.data.bite_incident?.animal_type || existing.animal_type || '').toLowerCase();
+        const storedAnimalOther = res.data.bite_incident?.animal_type
+          ? (storedAnimal === 'other' ? (res.data.bite_incident.animal_type_others || '') : '')
+          : (existing.animal_type_others || '');
         if (storedAnimal === 'dog') {
           setAnimalType('Dog');
           setAnimalTypeOthers('');
         } else if (storedAnimal === 'cat') {
           setAnimalType('Cat');
           setAnimalTypeOthers('');
-        } else if (storedAnimal) {
+        } else if (storedAnimal && storedAnimal !== 'unknown') {
           setAnimalType('Others');
-          setAnimalTypeOthers(existing.animal_type_others || existing.animal_type || '');
+          setAnimalTypeOthers(storedAnimalOther || (storedAnimal !== 'other' ? storedAnimal : ''));
         } else {
           setAnimalType('Dog');
           setAnimalTypeOthers('');

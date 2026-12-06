@@ -256,7 +256,7 @@ class TriageDoctorAndReExposureTest extends TestCase
             'exposure_category' => 'III',
             'mode_of_exposure' => 'scratch_abrasion',
             'body_part_exposed' => 'right foot',
-            'animal_type' => 'cat',
+            'animal_type' => 'dog', // Form 3 reflects Form 2 / incident species (read-only).
         ]);
         $this->assertDatabaseHas('bite_incidents', [
             'bite_id' => $incident->bite_id,
@@ -266,7 +266,7 @@ class TriageDoctorAndReExposureTest extends TestCase
             'body_part_exposed' => 'right foot',
             'site_number' => 'Right ankle',
             'bite_place' => 'Poblacion, Tagoloan', // Form 3 cannot overwrite place of exposure (read-only for nurse).
-            'animal_type' => 'cat',
+            'animal_type' => 'dog', // Form 3 cannot overwrite animal species (read-only from Form 2).
         ]);
     }
 

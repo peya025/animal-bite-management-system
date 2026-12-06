@@ -285,8 +285,10 @@
 
         $modeOfExposure = $card?->mode_of_exposure ?: ($inc?->exposure_mode ?: ($inc?->exposure_type ?? ''));
         $bodyPart = $card?->body_part_exposed ?: ($inc?->body_part_exposed ?? '');
-        $animalRaw = $card?->animal_type ?: ($inc?->animal_type ?? '');
-        $animalOther = $card?->animal_type_others ?: ($inc?->animal_type_others ?? '');
+        $animalRaw = $inc?->animal_type ?: ($card?->animal_type ?? '');
+        $animalOther = $inc?->animal_type
+            ? (strtolower((string) $inc->animal_type) === 'other' ? ($inc->animal_type_others ?? '') : '')
+            : ($card?->animal_type_others ?? '');
         $animalLabel = strtolower((string) $animalRaw) === 'other' && $animalOther
             ? $animalOther
             : $fmtLabel($animalRaw);

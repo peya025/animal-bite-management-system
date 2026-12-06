@@ -65,7 +65,7 @@ class StoreTagoloanTreatmentCardRequest extends FormRequest
             'body_part_exposed' => 'nullable|string|max:255',
             'body_part_detail' => 'nullable|string|max:255',
             'animal_type' => 'nullable|string|max:100',
-            'animal_type_others' => 'nullable|required_if:animal_type,other|string|max:255',
+            'animal_type_others' => 'nullable|string|max:255',
             'animal_status' => 'nullable|in:owned,stray,unknown',
             'animal_available' => 'nullable|in:yes,no,unknown,true,false,1,0',
             'animal_condition' => 'nullable|in:apparently_healthy,healthy,sick,dead,died,unknown',

@@ -38,6 +38,20 @@ class StoreTreatmentRecordRequest extends FormRequest
         if (!$this->has('treatment_given') && $this->has('medication_treatment')) {
             $merges['treatment_given'] = $this->input('medication_treatment');
         }
+        if (!$this->has('animal_type_others') && $this->has('animal_type_other')) {
+            $merges['animal_type_others'] = $this->input('animal_type_other');
+        }
+        if (!$this->has('animal_type_other') && $this->has('animal_type_others')) {
+            $merges['animal_type_other'] = $this->input('animal_type_others');
+        }
+        if ($this->has('animal_type') && is_string($this->input('animal_type'))) {
+            $trimmedType = strtolower(trim($this->input('animal_type')));
+            $merges['animal_type'] = $trimmedType !== '' ? $trimmedType : null;
+        }
+        if ($this->has('animal_condition') && is_string($this->input('animal_condition'))) {
+            $trimmedCond = strtolower(trim($this->input('animal_condition')));
+            $merges['animal_condition'] = $trimmedCond !== '' ? $trimmedCond : null;
+        }
         if (!empty($merges)) {
             $this->merge($merges);
         }
@@ -62,9 +76,13 @@ class StoreTreatmentRecordRequest extends FormRequest
             'exposure_category' => 'required|in:I,II,III',
             'treatment_plan' => 'nullable|in:full_pep,single_booster,two_dose_booster,continue_existing_schedule,no_vaccine',
 
-            // Place of Exposure & Optional Bite Incident updates from Doctor Form 2
+            // Place of Exposure, Animal Assessment & Optional Bite Incident updates from Doctor Form 2
             'place_of_exposure' => 'nullable|string|max:255',
             'bite_place' => 'nullable|string|max:255',
+            'animal_type' => 'sometimes|required|in:dog,cat,other',
+            'animal_type_other' => 'nullable|required_if:animal_type,other|string|max:255',
+            'animal_type_others' => 'nullable|required_if:animal_type,other|string|max:255',
+            'animal_condition' => 'nullable|in:apparently_healthy,healthy,sick,dead,died,unknown',
             'new_bite_date' => 'nullable|date',
             'new_bite_place' => 'nullable|string|max:255',
             'new_exposure_type' => 'nullable|in:bite,scratch,lick,other',

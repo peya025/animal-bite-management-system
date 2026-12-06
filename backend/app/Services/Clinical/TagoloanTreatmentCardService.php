@@ -192,7 +192,9 @@ class TagoloanTreatmentCardService
                 'bite_place' => $latestBite->bite_place ?? $latestIntake?->bite_place,
                 'animal_type' => $latestBite->animal_type ?? $existingCard?->animal_type ?? $latestIntake?->animal_species,
                 'animal_status' => $verifiedAnimalStatus ?? $latestIntake?->animal_ownership,
-                'animal_type_others' => $latestBite->animal_type_others ?? $existingCard?->animal_type_others ?? $latestIntake?->animal_species_other,
+                'animal_type_others' => $latestBite->animal_type
+                    ? ($latestBite->animal_type === 'other' ? $latestBite->animal_type_others : null)
+                    : ($existingCard?->animal_type_others ?? $latestIntake?->animal_species_other),
                 'animal_available' => $latestBite->animal_available_answered
                     ? $latestBite->animal_available
                     : ($latestBite->animal_available ?? $latestIntake?->animal_available),
@@ -482,17 +484,14 @@ class TagoloanTreatmentCardService
             'handling_ingestion_raw_meat' => 'other',
             default => null,
         };
-        // Place of exposure is owned by Registration & Doctor (Form 1 / Form 2) and is read-only for Nurse Form 3.
+        // Place of exposure, animal species, and animal condition are owned by Registration & Doctor (Form 1 / Form 2) and are read-only for Nurse Form 3.
         $incidentUpdates = array_filter([
             'bite_date' => $validated['date_of_exposure'] ?? null,
             'exposure_mode' => $validated['mode_of_exposure'] ?? null,
             'exposure_type' => $exposureType,
             'body_part_exposed' => $validated['body_part_exposed'] ?? null,
             'site_number' => $validated['body_part_detail'] ?? null,
-            'animal_type' => $validated['animal_type'] ?? null,
-            'animal_type_others' => ($validated['animal_type'] ?? null) === 'other' ? ($validated['animal_type_others'] ?? null) : null,
             'animal_status' => $validated['animal_status'] ?? null,
-            'animal_observation_status' => isset($validated['animal_condition']) ? match ($validated['animal_condition']) { 'apparently_healthy', 'healthy' => 'healthy', 'dead', 'died' => 'died', 'sick' => 'sick', default => 'unknown' } : null,
         ], fn ($value) => $value !== null && $value !== '');
 
         if (isset($validated['animal_available']) && $validated['animal_available'] !== '') {

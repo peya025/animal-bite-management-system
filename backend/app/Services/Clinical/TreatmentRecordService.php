@@ -226,6 +226,25 @@ class TreatmentRecordService
                 || !empty($pendingSummary['is_returning_from_prior_visit'])
             );
 
+        $latestCard = $activeIncident
+            ? TagoloanTreatmentCard::where('clinic_id', $clinicId)
+                ->where('patient_id', $patientId)
+                ->where('bite_id', $activeIncident->bite_id)
+                ->latest()
+                ->first()
+            : null;
+
+        $resolvedAnimalType = $activeIncident?->animal_type
+            ?? ($latestCard && strtolower((string) $latestCard->getRawOriginal('animal_type')) !== 'unknown'
+                ? $latestCard->getRawOriginal('animal_type')
+                : null)
+            ?? $activeIncident?->intake?->animal_species;
+        $resolvedAnimalTypeOthers = $activeIncident?->animal_type
+            ? ($activeIncident->animal_type === 'other' ? $activeIncident->animal_type_others : null)
+            : ($latestCard?->getRawOriginal('animal_type_others') ?? $activeIncident?->intake?->animal_species_other);
+        $resolvedAnimalCondition = $activeIncident?->animal_observation_status
+            ?? $activeIncident?->intake?->animal_condition_reported;
+
         return [
             'patient' => $patient,
             'latest_treatment' => $latestTreatment,
@@ -241,10 +260,11 @@ class TreatmentRecordService
             'requires_re_exposure_decision' => $requiresReExposureDecision,
             'active_bite_incident' => $activeIncident,
             'place_of_exposure' => $activeIncident?->bite_place ?? $activeIncident?->intake?->bite_place,
+            'animal_type' => $resolvedAnimalType,
+            'animal_type_others' => $resolvedAnimalTypeOthers,
+            'animal_condition' => $resolvedAnimalCondition,
             'exposure_category' => $activeIncident?->exposure_category
-                ?? ($activeIncident ? TagoloanTreatmentCard::where('clinic_id', $clinicId)
-                    ->where('patient_id', $patientId)->where('bite_id', $activeIncident->bite_id)
-                    ->latest()->first()?->exposure_category : null),
+                ?? $latestCard?->exposure_category,
             'episode_history' => $episodeHistory,
         ];
     }
@@ -275,6 +295,27 @@ class TreatmentRecordService
                 : (!empty($validated['new_bite_place'])
                     ? trim((string) $validated['new_bite_place'])
                     : null));
+
+        $animalType = isset($validated['animal_type']) && trim((string) $validated['animal_type']) !== ''
+            ? strtolower(trim((string) $validated['animal_type']))
+            : null;
+        $animalTypeOthers = isset($validated['animal_type_others'])
+            ? trim((string) $validated['animal_type_others'])
+            : (isset($validated['animal_type_other']) ? trim((string) $validated['animal_type_other']) : null);
+        if ($animalType !== null && !in_array($animalType, ['dog', 'cat', 'other'], true)) {
+            $animalTypeOthers = $animalTypeOthers ?: $animalType;
+            $animalType = 'other';
+        }
+        $animalCondition = null;
+        if (isset($validated['animal_condition']) && trim((string) $validated['animal_condition']) !== '') {
+            $rawCond = strtolower(trim((string) $validated['animal_condition']));
+            $animalCondition = match ($rawCond) {
+                'apparently_healthy', 'healthy' => 'healthy',
+                'dead', 'died' => 'died',
+                'sick' => 'sick',
+                default => 'unknown',
+            };
+        }
         if (!$activeBiteId && !empty($validated['queue_id'])) {
             $queueForEpisode = Queue::where('clinic_id', $clinicId)
                 ->where('queue_id', $validated['queue_id'])
@@ -324,9 +365,11 @@ class TreatmentRecordService
                 'exposure_type' => 'unassessed',
                 'exposure_mode' => null,
                 'severity' => 'unassessed',
-                'animal_type' => null,
+                'animal_type' => $animalType,
+                'animal_type_others' => $animalType === 'other' ? ($animalTypeOthers ?: null) : null,
                 'animal_status' => 'unassessed',
                 'animal_available' => null,
+                'animal_observation_status' => $animalCondition,
                 'site_number' => null,
                 'body_part_exposed' => null,
                 'laterality' => null,
@@ -630,6 +673,26 @@ class TreatmentRecordService
         if ($placeOfExposure && $activeIncident) {
             $activeIncident->update(['bite_place' => $placeOfExposure]);
             $activeIncident->intake?->update(['bite_place' => $placeOfExposure]);
+            Cache::forget("web:bite-cases:map-data:clinic:{$clinicId}");
+        }
+
+        if ($activeIncident && ($animalType !== null || $animalCondition !== null)) {
+            $animalUpdates = [];
+            $intakeAnimalUpdates = [];
+            if ($animalType !== null) {
+                $animalUpdates['animal_type'] = $animalType;
+                $animalUpdates['animal_type_others'] = $animalType === 'other' ? ($animalTypeOthers ?: null) : null;
+                $intakeAnimalUpdates['animal_type'] = $animalUpdates['animal_type'];
+                $intakeAnimalUpdates['animal_type_others'] = $animalUpdates['animal_type_others'];
+            }
+            if ($animalCondition !== null) {
+                $animalUpdates['animal_observation_status'] = $animalCondition;
+                $intakeAnimalUpdates['animal_condition_reported'] = $animalCondition;
+            }
+            $activeIncident->update($animalUpdates);
+            if (!empty($intakeAnimalUpdates)) {
+                $activeIncident->intake?->update($intakeAnimalUpdates);
+            }
             Cache::forget("web:bite-cases:map-data:clinic:{$clinicId}");
         }
 

@@ -200,13 +200,6 @@ class VaccinationRecordService
                 ->values();
             $verifiedBodyPart = $selectedBodyParts->count() > 1 ? 'multiple_sites' : $selectedBodyParts->first();
 
-            $animalType = isset($validated['animal_type']) ? strtolower(trim((string) $validated['animal_type'])) : null;
-            $animalTypeOther = isset($validated['animal_type_other']) ? trim((string) $validated['animal_type_other']) : null;
-            if ($animalType !== null && $animalType !== '' && !in_array($animalType, ['dog', 'cat', 'other'], true)) {
-                $animalTypeOther = $animalTypeOther ?: $animalType;
-                $animalType = 'other';
-            }
-
             $animalStatus = isset($validated['animal_status']) && $validated['animal_status'] !== ''
                 ? strtolower(trim((string) $validated['animal_status']))
                 : null;
@@ -226,28 +219,14 @@ class VaccinationRecordService
                 };
             }
 
-            $animalObservationStatus = null;
-            if (isset($validated['animal_condition']) && $validated['animal_condition'] !== '') {
-                $rawCond = strtolower(trim((string) $validated['animal_condition']));
-                $animalObservationStatus = match ($rawCond) {
-                    'apparently_healthy', 'healthy' => 'healthy',
-                    'dead', 'died' => 'died',
-                    'sick' => 'sick',
-                    default => 'unknown',
-                };
-            }
-
-            // Place of exposure is owned by Registration & Doctor (Form 1 / Form 2) and is read-only for Nurse Form 3.
+            // Place of exposure, animal species, and animal condition are owned by Registration & Doctor (Form 1 / Form 2) and are read-only for Nurse Form 3.
             $assessmentUpdates = array_filter([
                 'bite_date'                 => $validated['date_of_exposure'] ?? null,
                 'exposure_mode'             => $verifiedMode,
                 'exposure_type'             => $verifiedMode ? ($exposureTypeMap[$verifiedMode] ?? 'other') : null,
                 'body_part_exposed'         => $verifiedBodyPart,
                 'site_number'               => $validated['body_part_detail'] ?? null,
-                'animal_type'               => $animalType ?: null,
-                'animal_type_others'        => $animalType === 'other' ? ($animalTypeOther ?: null) : null,
                 'animal_status'             => $animalStatus ?: null,
-                'animal_observation_status' => $animalObservationStatus ?: null,
             ], fn($v) => $v !== null && $v !== '');
 
             if (!empty($assessmentUpdates['bite_date']) && BiteIncident::supportsProvisionalBiteDateColumn()) {
@@ -266,18 +245,11 @@ class VaccinationRecordService
                     'clinically_reviewed_by' => $userId,
                     'clinically_reviewed_at' => now(),
                 ];
-                if (isset($assessmentUpdates['animal_type'])) {
-                    $intakeUpdates['animal_type'] = $assessmentUpdates['animal_type'];
-                    $intakeUpdates['animal_type_others'] = $assessmentUpdates['animal_type_others'] ?? null;
-                }
                 if (isset($assessmentUpdates['animal_status'])) {
                     $intakeUpdates['animal_status'] = $assessmentUpdates['animal_status'];
                 }
                 if ($animalAvailableAnswered) {
                     $intakeUpdates['animal_available'] = $animalAvailable;
-                }
-                if ($animalObservationStatus) {
-                    $intakeUpdates['animal_condition_reported'] = $animalObservationStatus;
                 }
                 $treatmentIncident->intake?->update($intakeUpdates);
                 $treatmentIncident->refresh();

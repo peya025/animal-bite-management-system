@@ -113,7 +113,12 @@ export default function TagoloanTreatmentCardModal({ open, onClose, patientId, b
         setPastBiteHistory(Boolean(existing.past_bite_history));
         setPastBiteDates(existing.past_bite_dates || '');
         setPastPepCompleted(Boolean(existing.past_pep_completed));
-        setIcd10Code(existing.icd10_code || 'Z20.3');
+        setIcd10Code(
+          res.data.bite_incident?.icd_code ||
+            res.data.latest_consultation?.prophylaxis_orders?.icd_code ||
+            existing.icd10_code ||
+            'Z20.3'
+        );
         if (existing.card_date) setCardDate(String(existing.card_date).slice(0, 10));
       } else {
         setHospitalNo(clinicHospitalNo || res.data?.patient?.hospital_no || '');
@@ -121,6 +126,9 @@ export default function TagoloanTreatmentCardModal({ open, onClose, patientId, b
         if (res.data.bite_incident?.case_number) setRegistryNo(res.data.bite_incident.case_number);
         if (res.data.bite_incident?.mode_of_exposure) setModeOfExposure(res.data.bite_incident.mode_of_exposure);
         if (res.data.bite_incident?.body_part_exposed) setBodyPartExposed(res.data.bite_incident.body_part_exposed);
+        if (res.data.bite_incident?.icd_code || res.data.latest_consultation?.prophylaxis_orders?.icd_code) {
+          setIcd10Code(res.data.bite_incident?.icd_code || res.data.latest_consultation?.prophylaxis_orders?.icd_code);
+        }
         if (res.data.bite_incident?.animal_type) {
           const biteAnimal = (res.data.bite_incident.animal_type || '').toLowerCase();
           if (biteAnimal === 'dog') {

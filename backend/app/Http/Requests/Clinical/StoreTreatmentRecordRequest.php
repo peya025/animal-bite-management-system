@@ -44,13 +44,33 @@ class StoreTreatmentRecordRequest extends FormRequest
         if (!$this->has('animal_type_other') && $this->has('animal_type_others')) {
             $merges['animal_type_other'] = $this->input('animal_type_others');
         }
+        if (!$this->has('icd_code') && $this->has('icd10_code')) {
+            $merges['icd_code'] = $this->input('icd10_code');
+        }
         if ($this->has('animal_type') && is_string($this->input('animal_type'))) {
             $trimmedType = strtolower(trim($this->input('animal_type')));
             $merges['animal_type'] = $trimmedType !== '' ? $trimmedType : null;
         }
+        if ($this->has('animal_status') && is_string($this->input('animal_status'))) {
+            $trimmedStatus = strtolower(trim($this->input('animal_status')));
+            $merges['animal_status'] = $trimmedStatus !== '' ? $trimmedStatus : null;
+        }
+        if ($this->has('animal_available')) {
+            $rawAvail = $this->input('animal_available');
+            if (is_bool($rawAvail)) {
+                $merges['animal_available'] = $rawAvail ? 'yes' : 'no';
+            } elseif (is_string($rawAvail)) {
+                $trimmedAvail = strtolower(trim($rawAvail));
+                $merges['animal_available'] = $trimmedAvail !== '' ? $trimmedAvail : null;
+            }
+        }
         if ($this->has('animal_condition') && is_string($this->input('animal_condition'))) {
             $trimmedCond = strtolower(trim($this->input('animal_condition')));
             $merges['animal_condition'] = $trimmedCond !== '' ? $trimmedCond : null;
+        }
+        if ($this->has('icd_code') && is_string($this->input('icd_code'))) {
+            $trimmedIcd = trim($this->input('icd_code'));
+            $merges['icd_code'] = $trimmedIcd !== '' ? $trimmedIcd : null;
         }
         if (!empty($merges)) {
             $this->merge($merges);
@@ -82,7 +102,11 @@ class StoreTreatmentRecordRequest extends FormRequest
             'animal_type' => 'sometimes|required|in:dog,cat,other',
             'animal_type_other' => 'nullable|required_if:animal_type,other|string|max:255',
             'animal_type_others' => 'nullable|required_if:animal_type,other|string|max:255',
+            'animal_status' => 'nullable|in:owned,stray,unknown',
+            'animal_available' => 'nullable|in:yes,no,unknown,true,false,1,0',
             'animal_condition' => 'nullable|in:apparently_healthy,healthy,sick,dead,died,unknown',
+            'icd_code' => 'nullable|string|max:50',
+            'icd10_code' => 'nullable|string|max:50',
             'new_bite_date' => 'nullable|date',
             'new_bite_place' => 'nullable|string|max:255',
             'new_exposure_type' => 'nullable|in:bite,scratch,lick,other',

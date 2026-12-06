@@ -242,8 +242,23 @@ class TreatmentRecordService
         $resolvedAnimalTypeOthers = $activeIncident?->animal_type
             ? ($activeIncident->animal_type === 'other' ? $activeIncident->animal_type_others : null)
             : ($latestCard?->getRawOriginal('animal_type_others') ?? $activeIncident?->intake?->animal_species_other);
+        $verifiedAnimalStatus = in_array($activeIncident?->animal_status, ['owned', 'stray', 'unknown'], true)
+            ? $activeIncident->animal_status
+            : null;
+        $resolvedAnimalStatus = $verifiedAnimalStatus ?? $activeIncident?->intake?->animal_ownership;
+        $resolvedAnimalAvailable = $activeIncident?->animal_available_answered
+            ? $activeIncident->animal_available
+            : ($activeIncident?->animal_available ?? $activeIncident?->intake?->animal_available);
+        $resolvedAnimalAvailableAnswered = (bool) ($activeIncident?->animal_available_answered ?? false);
         $resolvedAnimalCondition = $activeIncident?->animal_observation_status
             ?? $activeIncident?->intake?->animal_condition_reported;
+        $latestOrdersIcd = is_array($latestTreatment?->prophylaxis_orders)
+            ? ($latestTreatment->prophylaxis_orders['icd_code'] ?? null)
+            : null;
+        $completedOrdersIcd = is_array($latestCompleted?->prophylaxis_orders)
+            ? ($latestCompleted->prophylaxis_orders['icd_code'] ?? null)
+            : null;
+        $resolvedIcdCode = $latestOrdersIcd ?: ($completedOrdersIcd ?: $latestCard?->icd10_code);
 
         return [
             'patient' => $patient,
@@ -262,7 +277,11 @@ class TreatmentRecordService
             'place_of_exposure' => $activeIncident?->bite_place ?? $activeIncident?->intake?->bite_place,
             'animal_type' => $resolvedAnimalType,
             'animal_type_others' => $resolvedAnimalTypeOthers,
+            'animal_status' => $resolvedAnimalStatus,
+            'animal_available' => $resolvedAnimalAvailable,
+            'animal_available_answered' => $resolvedAnimalAvailableAnswered,
             'animal_condition' => $resolvedAnimalCondition,
+            'icd_code' => $resolvedIcdCode,
             'exposure_category' => $activeIncident?->exposure_category
                 ?? $latestCard?->exposure_category,
             'episode_history' => $episodeHistory,
@@ -306,6 +325,23 @@ class TreatmentRecordService
             $animalTypeOthers = $animalTypeOthers ?: $animalType;
             $animalType = 'other';
         }
+        $animalStatus = isset($validated['animal_status']) && trim((string) $validated['animal_status']) !== ''
+            ? strtolower(trim((string) $validated['animal_status']))
+            : null;
+        if ($animalStatus !== null && !in_array($animalStatus, ['owned', 'stray', 'unknown'], true)) {
+            $animalStatus = 'unknown';
+        }
+        $animalAvailable = null;
+        $animalAvailableAnswered = false;
+        if (isset($validated['animal_available']) && $validated['animal_available'] !== '') {
+            $animalAvailableAnswered = true;
+            $rawAvail = strtolower(trim((string) $validated['animal_available']));
+            $animalAvailable = match ($rawAvail) {
+                'yes', 'true', '1' => true,
+                'no', 'false', '0' => false,
+                default => null,
+            };
+        }
         $animalCondition = null;
         if (isset($validated['animal_condition']) && trim((string) $validated['animal_condition']) !== '') {
             $rawCond = strtolower(trim((string) $validated['animal_condition']));
@@ -316,6 +352,12 @@ class TreatmentRecordService
                 default => 'unknown',
             };
         }
+        $icdCodeSubmitted = array_key_exists('icd_code', $validated) || array_key_exists('icd10_code', $validated);
+        $submittedIcdCode = isset($validated['icd_code']) && trim((string) $validated['icd_code']) !== ''
+            ? trim((string) $validated['icd_code'])
+            : (isset($validated['icd10_code']) && trim((string) $validated['icd10_code']) !== ''
+                ? trim((string) $validated['icd10_code'])
+                : null);
         if (!$activeBiteId && !empty($validated['queue_id'])) {
             $queueForEpisode = Queue::where('clinic_id', $clinicId)
                 ->where('queue_id', $validated['queue_id'])
@@ -367,8 +409,9 @@ class TreatmentRecordService
                 'severity' => 'unassessed',
                 'animal_type' => $animalType,
                 'animal_type_others' => $animalType === 'other' ? ($animalTypeOthers ?: null) : null,
-                'animal_status' => 'unassessed',
-                'animal_available' => null,
+                'animal_status' => $animalStatus ?? 'unassessed',
+                'animal_available' => $animalAvailableAnswered ? $animalAvailable : null,
+                'animal_available_answered' => $animalAvailableAnswered,
                 'animal_observation_status' => $animalCondition,
                 'site_number' => null,
                 'body_part_exposed' => null,
@@ -573,11 +616,17 @@ class TreatmentRecordService
             ($planType === 'no_vaccine' && !$hasTetanusOrder && !$hasRigOrder) || $noInjectionDecision
         );
 
+        $existingIcdCode = is_array($latestPriorCompleted?->prophylaxis_orders)
+            ? ($latestPriorCompleted->prophylaxis_orders['icd_code'] ?? null)
+            : null;
+        $resolvedIcdCode = $icdCodeSubmitted ? $submittedIcdCode : $existingIcdCode;
+
         $enrichedProphylaxisOrders = array_merge($pOrders, array_filter([
             'consultation_exposure_category' => $effectiveCategory,
             'consultation_treatment_plan' => $planType,
             'reassessment_decision' => $reassessmentDecision,
             'reassessment_notes' => $reassessmentNotes,
+            'icd_code' => $resolvedIcdCode,
         ], fn ($v) => $v !== null));
 
         $actionsTakenText = $validated['actions_taken'] ?? null;
@@ -676,7 +725,7 @@ class TreatmentRecordService
             Cache::forget("web:bite-cases:map-data:clinic:{$clinicId}");
         }
 
-        if ($activeIncident && ($animalType !== null || $animalCondition !== null)) {
+        if ($activeIncident && ($animalType !== null || $animalStatus !== null || $animalAvailableAnswered || $animalCondition !== null)) {
             $animalUpdates = [];
             $intakeAnimalUpdates = [];
             if ($animalType !== null) {
@@ -684,6 +733,15 @@ class TreatmentRecordService
                 $animalUpdates['animal_type_others'] = $animalType === 'other' ? ($animalTypeOthers ?: null) : null;
                 $intakeAnimalUpdates['animal_type'] = $animalUpdates['animal_type'];
                 $intakeAnimalUpdates['animal_type_others'] = $animalUpdates['animal_type_others'];
+            }
+            if ($animalStatus !== null) {
+                $animalUpdates['animal_status'] = $animalStatus;
+                $intakeAnimalUpdates['animal_status'] = $animalStatus;
+            }
+            if ($animalAvailableAnswered) {
+                $animalUpdates['animal_available'] = $animalAvailable;
+                $animalUpdates['animal_available_answered'] = true;
+                $intakeAnimalUpdates['animal_available'] = $animalAvailable;
             }
             if ($animalCondition !== null) {
                 $animalUpdates['animal_observation_status'] = $animalCondition;
@@ -694,6 +752,13 @@ class TreatmentRecordService
                 $activeIncident->intake?->update($intakeAnimalUpdates);
             }
             Cache::forget("web:bite-cases:map-data:clinic:{$clinicId}");
+        }
+
+        if ($activeIncident && $icdCodeSubmitted) {
+            TagoloanTreatmentCard::where('clinic_id', $clinicId)
+                ->where('patient_id', $validated['patient_id'])
+                ->where('bite_id', $activeIncident->bite_id)
+                ->update(['icd10_code' => $resolvedIcdCode]);
         }
 
         if (isset($validated['exposure_category'])) {
@@ -775,6 +840,7 @@ class TreatmentRecordService
                         'body_part_exposed' => $activeIncident->body_part_exposed ?? $activeIncident->site_number ?? $intakeSite,
                         'animal_type' => $activeIncident->animal_type ?? $intake?->animal_species ?? 'other',
                         'animal_type_others' => $activeIncident->animal_type_others ?? $intake?->animal_species_other,
+                        'icd10_code' => $resolvedIcdCode,
                         'referred_by' => $validated['referred_by'] ?? $validated['referred_from'] ?? $activeIncident->referred_from,
                         'created_by' => $user->id,
                     ]

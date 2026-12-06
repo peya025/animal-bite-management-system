@@ -74,7 +74,10 @@ export interface TreatmentFormData {
   // Animal Assessment (Form 2 Doctor owned; read-only in Form 3)
   animal_type: 'dog' | 'cat' | 'other' | '';
   animal_type_other: string;
+  animal_status: 'owned' | 'stray' | 'unknown' | '';
+  animal_available: 'yes' | 'no' | 'unknown' | '';
   animal_condition: 'healthy' | 'sick' | 'died' | 'unknown' | '';
+  icd_code: string;
 
   // Transfer Out / Referral Slip (Form 2 Doctor Referral)
   is_referral?: boolean;
@@ -198,5 +201,8 @@ export interface TreatmentRecordPayload {
   animal_type?: string | null;
   animal_type_other?: string | null;
   animal_type_others?: string | null;
+  animal_status?: string | null;
+  animal_available?: string | null;
   animal_condition?: string | null;
+  icd_code?: string | null;
 }

@@ -106,34 +106,47 @@ class Form2AnimalSpeciesAndConditionTest extends TestCase
     {
         Sanctum::actingAs($this->doctor);
 
-        // Save "other" species + "died" condition from Form 2
+        // Save full Animal section from Form 2 (species + other, ICD-10, ownership, observation availability, condition)
         $this->postJson('/api/treatment-records', $this->baseForm2Payload([
             'animal_type' => 'other',
             'animal_type_other' => 'Monkey',
+            'animal_status' => 'stray',
+            'animal_available' => 'no',
             'animal_condition' => 'died',
+            'icd_code' => 'W55.81',
         ]))->assertCreated();
 
         $this->incident->refresh();
         $this->assertSame('other', $this->incident->animal_type);
         $this->assertSame('Monkey', $this->incident->animal_type_others);
+        $this->assertSame('stray', $this->incident->animal_status);
+        $this->assertFalse($this->incident->animal_available);
+        $this->assertTrue($this->incident->animal_available_answered);
         $this->assertSame('died', $this->incident->animal_observation_status);
 
-        // Form 2 read endpoint returns the saved species and condition
+        // Form 2 read endpoint returns the saved Animal section + ICD-10
         $this->getJson("/api/treatment-records/patient/{$this->patient->patient_id}?bite_id={$this->incident->bite_id}")
             ->assertOk()
             ->assertJsonPath('animal_type', 'other')
             ->assertJsonPath('animal_type_others', 'Monkey')
-            ->assertJsonPath('animal_condition', 'died');
+            ->assertJsonPath('animal_status', 'stray')
+            ->assertJsonPath('animal_available', false)
+            ->assertJsonPath('animal_available_answered', true)
+            ->assertJsonPath('animal_condition', 'died')
+            ->assertJsonPath('icd_code', 'W55.81');
 
-        // Form 3 read endpoint reflects Form 2's species and condition
+        // Form 3 read endpoint reflects Form 2's full Animal section + ICD-10
         Sanctum::actingAs($this->nurse);
         $this->getJson("/api/tagoloan-treatment-cards/patient/{$this->patient->patient_id}?bite_id={$this->incident->bite_id}")
             ->assertOk()
             ->assertJsonPath('bite_incident.animal_type', 'other')
             ->assertJsonPath('bite_incident.animal_type_others', 'Monkey')
-            ->assertJsonPath('bite_incident.animal_observation_status', 'died');
+            ->assertJsonPath('bite_incident.animal_status', 'stray')
+            ->assertJsonPath('bite_incident.animal_available', false)
+            ->assertJsonPath('bite_incident.animal_observation_status', 'died')
+            ->assertJsonPath('bite_incident.icd_code', 'W55.81');
 
-        // Form 3 treatment card save CANNOT overwrite species or condition, but CAN save ownership & availability
+        // Form 3 treatment card save CANNOT overwrite any Animal field or ICD-10, while still saving exposure mode/body part
         $this->postJson('/api/tagoloan-treatment-cards', [
             'patient_id' => $this->patient->patient_id,
             'bite_id' => $this->incident->bite_id,
@@ -142,27 +155,34 @@ class Form2AnimalSpeciesAndConditionTest extends TestCase
             'body_part_exposed' => 'upper_extremities',
             'animal_type' => 'dog',
             'animal_condition' => 'healthy',
-            'animal_status' => 'stray',
-            'animal_available' => 'no',
+            'animal_status' => 'owned',
+            'animal_available' => 'yes',
+            'icd10_code' => 'W54.0',
         ])->assertOk();
 
         $this->incident->refresh();
         $this->assertSame('other', $this->incident->animal_type);
         $this->assertSame('Monkey', $this->incident->animal_type_others);
-        $this->assertSame('died', $this->incident->animal_observation_status);
         $this->assertSame('stray', $this->incident->animal_status);
         $this->assertFalse($this->incident->animal_available);
+        $this->assertSame('died', $this->incident->animal_observation_status);
+        $this->assertSame('transdermal_bite', $this->incident->exposure_mode);
+        $this->assertDatabaseHas('tagoloan_treatment_cards', [
+            'bite_id' => $this->incident->bite_id,
+            'icd10_code' => 'W55.81',
+        ]);
 
-        // Form 3 vaccination record save ALSO cannot overwrite species or condition
+        // Form 3 vaccination record save ALSO cannot overwrite any Animal field or ICD-10
         $this->postJson('/api/vaccination-records', [
             'patient_id' => $this->patient->patient_id,
             'bite_id' => $this->incident->bite_id,
-            'mode_of_exposure' => ['transdermal_bite'],
+            'mode_of_exposure' => ['scratch_abrasion'],
             'body_part_affected' => ['upper_extremities'],
             'animal_type' => 'cat',
             'animal_condition' => 'healthy',
             'animal_status' => 'owned',
             'animal_available' => 'yes',
+            'icd_code' => 'W55.03',
             'doses' => [[
                 'period' => 'Day 0',
                 'date' => '2026-11-07',
@@ -174,9 +194,14 @@ class Form2AnimalSpeciesAndConditionTest extends TestCase
         $this->incident->refresh();
         $this->assertSame('other', $this->incident->animal_type);
         $this->assertSame('Monkey', $this->incident->animal_type_others);
+        $this->assertSame('stray', $this->incident->animal_status);
+        $this->assertFalse($this->incident->animal_available);
         $this->assertSame('died', $this->incident->animal_observation_status);
-        $this->assertSame('owned', $this->incident->animal_status);
-        $this->assertTrue($this->incident->animal_available);
+        $this->assertSame('scratch_abrasion', $this->incident->exposure_mode);
+        $this->assertDatabaseHas('tagoloan_treatment_cards', [
+            'bite_id' => $this->incident->bite_id,
+            'icd10_code' => 'W55.81',
+        ]);
     }
 
     public function test_form2_switching_from_other_to_dog_clears_other_text_and_overrides_stale_card(): void
@@ -262,15 +287,31 @@ class Form2AnimalSpeciesAndConditionTest extends TestCase
             'animal_condition' => 'invalid_cond',
         ]))->assertUnprocessable()->assertJsonValidationErrors('animal_condition');
 
+        // Invalid ownership & availability
+        $this->postJson('/api/treatment-records', $this->baseForm2Payload([
+            'animal_status' => 'wild_invalid',
+        ]))->assertUnprocessable()->assertJsonValidationErrors('animal_status');
+        $this->postJson('/api/treatment-records', $this->baseForm2Payload([
+            'animal_available' => 'maybe',
+        ]))->assertUnprocessable()->assertJsonValidationErrors('animal_available');
+
         // Valid update syncs both incident and intake
         $this->postJson('/api/treatment-records', $this->baseForm2Payload([
             'animal_type' => 'cat',
+            'animal_status' => 'stray',
+            'animal_available' => 'unknown',
             'animal_condition' => 'healthy',
+            'icd_code' => 'W55.01',
         ]))->assertCreated();
 
         $intake->refresh();
         $this->assertSame('cat', $intake->animal_type);
+        $this->assertSame('stray', $intake->animal_status);
+        $this->assertNull($intake->animal_available);
         $this->assertSame('healthy', $intake->animal_condition_reported);
+        $this->incident->refresh();
+        $this->assertTrue($this->incident->animal_available_answered);
+        $this->assertNull($this->incident->animal_available);
     }
 
     public function test_category_1_transfer_out_backwards_compat_and_post_vaccination_lock(): void

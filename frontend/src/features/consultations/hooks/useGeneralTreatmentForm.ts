@@ -37,6 +37,7 @@ import {
 import { useFormDraft } from '../../../shared/hooks/useFormDraft';
 import { getManilaCurrentDateTime } from '../../../shared/utils';
 import { useClinicModuleConfig } from '../../../hooks/useClinicModuleConfig';
+import { suggestIcd10FromExposure } from '../../../shared/constants/icd10Codes';
 
 const LOCAL_RECEIVING_FACILITY = 'tagoloan rural health unit (rhu) / abtc';
 
@@ -76,6 +77,31 @@ function normalizeForm2AnimalCondition(
   return '';
 }
 
+function normalizeForm2AnimalStatus(
+  rawStatus?: unknown
+): 'owned' | 'stray' | 'unknown' | '' {
+  if (typeof rawStatus !== 'string' || !rawStatus.trim()) return '';
+  const low = rawStatus.trim().toLowerCase();
+  if (low === 'owned' || low === 'stray' || low === 'unknown') return low;
+  return '';
+}
+
+function normalizeForm2AnimalAvailable(
+  rawAvail?: unknown,
+  answered?: boolean
+): 'yes' | 'no' | 'unknown' | '' {
+  if (rawAvail === true || rawAvail === 1 || rawAvail === '1' || rawAvail === 'yes' || rawAvail === 'true') {
+    return 'yes';
+  }
+  if (rawAvail === false || rawAvail === 0 || rawAvail === '0' || rawAvail === 'no' || rawAvail === 'false') {
+    return 'no';
+  }
+  if (rawAvail === 'unknown' || answered) {
+    return 'unknown';
+  }
+  return '';
+}
+
 export function useGeneralTreatmentForm({
   open,
   entry,
@@ -87,12 +113,19 @@ export function useGeneralTreatmentForm({
   historicalTreatmentId = null,
 }: GeneralTreatmentFormProps) {
   const { isFieldVisible, isFieldRequired, isSectionEnabled, getFieldRule } = useClinicModuleConfig();
+  const showAnimalStatus = getFieldRule('animal_status') !== 'hidden';
+  const isAnimalStatusRequired = showAnimalStatus && isFieldRequired('animal_status');
+  const showAnimalAvailable = getFieldRule('animal_available') !== 'hidden';
+  const isAnimalAvailableRequired =
+    showAnimalAvailable && (isFieldRequired('animal_available') || isFieldRequired('animal_captured'));
   const showAnimalCondition =
     getFieldRule('animal_condition_reported') !== 'hidden' &&
     getFieldRule('animal_observation_status') !== 'hidden';
   const isAnimalConditionRequired =
     showAnimalCondition &&
     (isFieldRequired('animal_condition_reported') || isFieldRequired('animal_observation_status'));
+  const icdManuallyEditedRef = useRef(false);
+  const exposureModeHintRef = useRef('');
   const userRole = getCurrentUserRole();
   const shouldHideConsultationType =
     hideConsultationType ?? (userRole === 'triage' || userRole === 'doctor');
@@ -239,19 +272,37 @@ export function useGeneralTreatmentForm({
         const hasRecSpecies =
           'animal_type' in record ||
           Boolean(record.bite_incident && 'animal_type' in record.bite_incident);
+        const hasRecStatus =
+          'animal_status' in record ||
+          Boolean(record.bite_incident && 'animal_status' in record.bite_incident);
+        const hasRecAvailable =
+          'animal_available' in record ||
+          Boolean(record.bite_incident && ('animal_available' in record.bite_incident || 'animal_available_answered' in record.bite_incident));
         const hasRecCondition =
           'animal_condition' in record ||
           Boolean(record.bite_incident && ('animal_observation_status' in record.bite_incident || 'animal_condition_reported' in record.bite_incident));
+        const hasRecIcd =
+          'icd_code' in record ||
+          Boolean(record.prophylaxis_orders && 'icd_code' in record.prophylaxis_orders);
         const recType = record.animal_type ?? record.bite_incident?.animal_type;
         const recOther = record.animal_type_other ?? record.animal_type_others ?? record.bite_incident?.animal_type_others;
         const normalizedSpecies = normalizeForm2AnimalSpecies(recType, recOther);
+        const recStatus = normalizeForm2AnimalStatus(record.animal_status ?? record.bite_incident?.animal_status);
+        const recAvail = normalizeForm2AnimalAvailable(
+          record.animal_available ?? record.bite_incident?.animal_available,
+          Boolean(record.animal_available_answered ?? record.bite_incident?.animal_available_answered)
+        );
         const recCond = normalizeForm2AnimalCondition(
           record.animal_condition ?? record.bite_incident?.animal_observation_status ?? record.bite_incident?.animal_condition_reported
         );
+        const recIcd = String(record.icd_code ?? record.prophylaxis_orders?.icd_code ?? '').trim();
         return {
           animal_type: hasRecSpecies ? normalizedSpecies.animal_type : prev.animal_type,
           animal_type_other: hasRecSpecies ? normalizedSpecies.animal_type_other : prev.animal_type_other,
+          animal_status: hasRecStatus ? recStatus : prev.animal_status,
+          animal_available: hasRecAvailable ? recAvail : prev.animal_available,
           animal_condition: hasRecCondition ? recCond : prev.animal_condition,
+          icd_code: hasRecIcd ? recIcd : prev.icd_code,
         };
       })(),
       reason_for_referral: record.reason_for_referral || 'For further evaluation and management.',
@@ -346,6 +397,8 @@ export function useGeneralTreatmentForm({
     setPreviousConsultations([]);
     setIsPendingTreatmentReassessment(false);
     setPendingTreatmentSummary(null);
+    icdManuallyEditedRef.current = false;
+    exposureModeHintRef.current = '';
 
     const initialIncident = selectedIncident;
     if (initialIncident) {
@@ -380,13 +433,52 @@ export function useGeneralTreatmentForm({
         const effectiveRecordCategory = targetOrders.consultation_exposure_category || category;
         const activeInc = data?.active_bite_incident || initialIncident;
         const serverIntake = activeInc?.intake || null;
+        const resolvedExposureMode = String(
+          activeInc?.exposure_mode || serverIntake?.reported_mode_of_exposure || serverIntake?.exposure_type || ''
+        ).toLowerCase();
+        exposureModeHintRef.current = resolvedExposureMode.includes('scratch') ? 'scratch_abrasion' : '';
+
         const resolvedSpecies = normalizeForm2AnimalSpecies(
           data?.animal_type ?? activeInc?.animal_type ?? serverIntake?.animal_species ?? serverIntake?.animal_type ?? initialIncident?.animal_type,
           data?.animal_type_others ?? activeInc?.animal_type_others ?? serverIntake?.animal_species_other ?? serverIntake?.animal_type_others ?? initialIncident?.animal_type_others
         );
+        const resolvedStatus = normalizeForm2AnimalStatus(
+          data?.animal_status ?? activeInc?.animal_status ?? serverIntake?.animal_ownership ?? serverIntake?.animal_status ?? initialIncident?.animal_status
+        );
+        const resolvedAvailable = (() => {
+          if (data?.animal_available !== null && data?.animal_available !== undefined) {
+            return normalizeForm2AnimalAvailable(data.animal_available, Boolean(data?.animal_available_answered));
+          }
+          if (data?.animal_available_answered) return 'unknown' as const;
+          if (activeInc?.animal_available !== null && activeInc?.animal_available !== undefined) {
+            return normalizeForm2AnimalAvailable(activeInc.animal_available, Boolean(activeInc?.animal_available_answered));
+          }
+          if (activeInc?.animal_available_answered) return 'unknown' as const;
+          if (serverIntake?.animal_available !== null && serverIntake?.animal_available !== undefined) {
+            return normalizeForm2AnimalAvailable(serverIntake.animal_available, false);
+          }
+          if (initialIncident?.animal_available !== null && initialIncident?.animal_available !== undefined) {
+            return normalizeForm2AnimalAvailable(initialIncident.animal_available, Boolean(initialIncident?.animal_available_answered));
+          }
+          return '' as const;
+        })();
         const resolvedCondition = normalizeForm2AnimalCondition(
           data?.animal_condition ?? activeInc?.animal_observation_status ?? activeInc?.animal_condition_reported ?? serverIntake?.animal_condition_reported ?? initialIncident?.animal_observation_status
         );
+        const savedIcd = String(
+          data?.icd_code || targetOrders?.icd_code || activeInc?.icd_code || ''
+        ).trim();
+        let resolvedIcd = savedIcd;
+        if (savedIcd) {
+          icdManuallyEditedRef.current = true;
+        } else {
+          icdManuallyEditedRef.current = false;
+          resolvedIcd = suggestIcd10FromExposure(
+            resolvedSpecies.animal_type,
+            resolvedSpecies.animal_type_other,
+            exposureModeHintRef.current
+          );
+        }
         const savedPlace = data?.place_of_exposure
           || activeInc?.bite_place
           || serverIntake?.place_of_exposure
@@ -402,7 +494,10 @@ export function useGeneralTreatmentForm({
               place_of_exposure: targetRecord.place_of_exposure || savedPlace,
               animal_type: resolvedSpecies.animal_type,
               animal_type_other: resolvedSpecies.animal_type_other,
+              animal_status: resolvedStatus,
+              animal_available: resolvedAvailable,
               animal_condition: resolvedCondition,
+              icd_code: resolvedIcd,
             }
           : null;
         const isReassessment = matchedHistorical ? false : Boolean(data?.is_pending_treatment_reassessment);
@@ -416,7 +511,10 @@ export function useGeneralTreatmentForm({
           place_of_exposure: prev.place_of_exposure || savedPlace,
           animal_type: prev.animal_type || resolvedSpecies.animal_type,
           animal_type_other: prev.animal_type ? prev.animal_type_other : resolvedSpecies.animal_type_other,
+          animal_status: prev.animal_status || resolvedStatus,
+          animal_available: prev.animal_available || resolvedAvailable,
           animal_condition: prev.animal_condition || resolvedCondition,
+          icd_code: prev.icd_code || resolvedIcd,
           ...(effectiveRecordCategory === 'I' ? { prescribed_vaccine_type: '', medication_treatment: 'No PEP vaccine prescribed' } : {}),
         }));
         const isVaccinated = Boolean(data?.has_administered_vaccine);
@@ -508,7 +606,10 @@ export function useGeneralTreatmentForm({
               animal_type_other: savedDraft.formData.animal_type
                 ? (savedDraft.formData.animal_type === 'other' ? (savedDraft.formData.animal_type_other || '') : '')
                 : resolvedSpecies.animal_type_other,
+              animal_status: savedDraft.formData.animal_status || resolvedStatus,
+              animal_available: savedDraft.formData.animal_available || resolvedAvailable,
               animal_condition: savedDraft.formData.animal_condition || resolvedCondition,
+              icd_code: savedDraft.formData.icd_code || resolvedIcd,
               ...((savedDraft.formData.exposure_category ?? category) === 'I' ? {
                 prescribed_vaccine_type: '',
                 medication_treatment: 'No PEP vaccine prescribed',
@@ -715,6 +816,17 @@ export function useGeneralTreatmentForm({
       if (key === 'animal_type' && val !== 'other') {
         next = { ...next, animal_type_other: '' };
       }
+      if (key === 'animal_type' || key === 'animal_type_other') {
+        icdManuallyEditedRef.current = false;
+        const suggested = suggestIcd10FromExposure(
+          next.animal_type,
+          next.animal_type_other,
+          exposureModeHintRef.current
+        );
+        if (suggested) {
+          next = { ...next, icd_code: suggested };
+        }
+      }
       saveDraftSnapshot(next);
       return next;
     });
@@ -740,6 +852,15 @@ export function useGeneralTreatmentForm({
         });
       }
     }
+  };
+
+  const handleIcdCodeChange = (val: string) => {
+    icdManuallyEditedRef.current = true;
+    setFormData((prev) => {
+      const next = { ...prev, icd_code: val };
+      saveDraftSnapshot(next);
+      return next;
+    });
   };
 
   const handleCheckboxChange = (key: keyof ConsultationTypesMap) => (
@@ -1146,6 +1267,12 @@ export function useGeneralTreatmentForm({
     } else if (formData.animal_type === 'other' && !formData.animal_type_other.trim()) {
       newFieldErrors.animal_type_other = 'Please specify the other animal.';
     }
+    if (showAnimalStatus && isAnimalStatusRequired && !formData.animal_status) {
+      newFieldErrors.animal_status = 'Please select Animal Ownership.';
+    }
+    if (showAnimalAvailable && isAnimalAvailableRequired && !formData.animal_available) {
+      newFieldErrors.animal_available = 'Please indicate if the animal is available for observation.';
+    }
     if (showAnimalCondition && isAnimalConditionRequired && !formData.animal_condition) {
       newFieldErrors.animal_condition = 'Please select Animal Condition.';
     }
@@ -1153,16 +1280,20 @@ export function useGeneralTreatmentForm({
     if (Object.keys(newFieldErrors).length > 0) {
       setFieldErrors((prev) => ({ ...prev, ...newFieldErrors }));
       setError(`Required: ${Object.values(newFieldErrors).join(' • ')}`);
-      if (newFieldErrors.transferred_to_facility) {
-        scrollToFirstError('field-transferred_to_facility');
-      } else if (newFieldErrors.place_of_exposure) {
-        scrollToFirstError('place_of_exposure');
-      } else if (newFieldErrors.animal_type) {
+      if (newFieldErrors.animal_type) {
         scrollToFirstError('animal_type');
       } else if (newFieldErrors.animal_type_other) {
         scrollToFirstError('animal_type_other');
+      } else if (newFieldErrors.animal_status) {
+        scrollToFirstError('animal_status');
+      } else if (newFieldErrors.animal_available) {
+        scrollToFirstError('animal_available');
       } else if (newFieldErrors.animal_condition) {
         scrollToFirstError('animal_condition');
+      } else if (newFieldErrors.place_of_exposure) {
+        scrollToFirstError('place_of_exposure');
+      } else if (newFieldErrors.transferred_to_facility) {
+        scrollToFirstError('transferred_to_facility');
       }
       return;
     }
@@ -1200,7 +1331,10 @@ export function useGeneralTreatmentForm({
         animal_type: formData.animal_type || null,
         animal_type_other: formData.animal_type === 'other' ? (formData.animal_type_other.trim() || null) : null,
         animal_type_others: formData.animal_type === 'other' ? (formData.animal_type_other.trim() || null) : null,
+        ...(showAnimalStatus ? { animal_status: formData.animal_status || null } : {}),
+        ...(showAnimalAvailable ? { animal_available: formData.animal_available || null } : {}),
         ...(showAnimalCondition ? { animal_condition: formData.animal_condition || null } : {}),
+        icd_code: formData.icd_code.trim() || null,
         treatment_plan: 'no_vaccine',
         prescribed_vaccine_type: null,
         medication_treatment: `Transferred/Referred to ${facilityName}`,
@@ -1243,7 +1377,10 @@ export function useGeneralTreatmentForm({
           exposure_category: effectiveCategory,
           animal_type: formData.animal_type,
           animal_type_other: formData.animal_type === 'other' ? formData.animal_type_other.trim() : '',
+          animal_status: formData.animal_status,
+          animal_available: formData.animal_available,
           animal_condition: formData.animal_condition,
+          icd_code: formData.icd_code.trim(),
         });
       }
 
@@ -1315,6 +1452,12 @@ export function useGeneralTreatmentForm({
       newFieldErrors.animal_type = 'Please select Animal Species.';
     } else if (formData.animal_type === 'other' && !formData.animal_type_other.trim()) {
       newFieldErrors.animal_type_other = 'Please specify the other animal.';
+    }
+    if (showAnimalStatus && isAnimalStatusRequired && !formData.animal_status) {
+      newFieldErrors.animal_status = 'Please select Animal Ownership.';
+    }
+    if (showAnimalAvailable && isAnimalAvailableRequired && !formData.animal_available) {
+      newFieldErrors.animal_available = 'Please indicate if the animal is available for observation.';
     }
     if (showAnimalCondition && isAnimalConditionRequired && !formData.animal_condition) {
       newFieldErrors.animal_condition = 'Please select Animal Condition.';
@@ -1442,8 +1585,8 @@ export function useGeneralTreatmentForm({
       setError(`Required: ${errorList.join(' • ')}`);
 
       const fieldOrder = shouldHideConsultationType
-        ? ['animal_type', 'animal_type_other', 'animal_condition', 'exposure_category', 'chief_complaints', 'transferred_to_facility', 'reassessment_decision', 'reassessment_notes', 'treatment_plan', 'place_of_exposure', 'prescribed_vaccine_type', 'tetanus_category', 'tetanus_passive', 'tetanus_notes', 'tetanus_vaccine', 'rig_weight_kg', 'tetanus_last_dose']
-        : ['consultation_types', 'animal_type', 'animal_type_other', 'animal_condition', 'exposure_category', 'chief_complaints', 'transferred_to_facility', 'reassessment_decision', 'reassessment_notes', 'treatment_plan', 'place_of_exposure', 'prescribed_vaccine_type', 'tetanus_category', 'tetanus_passive', 'tetanus_notes', 'tetanus_vaccine', 'rig_weight_kg', 'tetanus_last_dose'];
+        ? ['animal_type', 'animal_type_other', 'animal_status', 'animal_available', 'animal_condition', 'exposure_category', 'chief_complaints', 'transferred_to_facility', 'reassessment_decision', 'reassessment_notes', 'treatment_plan', 'place_of_exposure', 'prescribed_vaccine_type', 'tetanus_category', 'tetanus_passive', 'tetanus_notes', 'tetanus_vaccine', 'rig_weight_kg', 'tetanus_last_dose']
+        : ['consultation_types', 'animal_type', 'animal_type_other', 'animal_status', 'animal_available', 'animal_condition', 'exposure_category', 'chief_complaints', 'transferred_to_facility', 'reassessment_decision', 'reassessment_notes', 'treatment_plan', 'place_of_exposure', 'prescribed_vaccine_type', 'tetanus_category', 'tetanus_passive', 'tetanus_notes', 'tetanus_vaccine', 'rig_weight_kg', 'tetanus_last_dose'];
       const firstErrorKey = fieldOrder.find((key) => newFieldErrors[key]);
 
       if (firstErrorKey) {
@@ -1468,7 +1611,10 @@ export function useGeneralTreatmentForm({
         animal_type: formData.animal_type || null,
         animal_type_other: formData.animal_type === 'other' ? (formData.animal_type_other.trim() || null) : null,
         animal_type_others: formData.animal_type === 'other' ? (formData.animal_type_other.trim() || null) : null,
+        ...(showAnimalStatus ? { animal_status: formData.animal_status || null } : {}),
+        ...(showAnimalAvailable ? { animal_available: formData.animal_available || null } : {}),
         ...(showAnimalCondition ? { animal_condition: formData.animal_condition || null } : {}),
+        icd_code: formData.icd_code.trim() || null,
         treatment_plan: (formData.exposure_category === 'I' || skipPrescriptionOrders) ? 'no_vaccine' : (treatmentPlan || null),
         reassessment_decision: formData.reassessment_decision || null,
         reassessment_notes: formData.reassessment_notes?.trim() || null,
@@ -1533,7 +1679,10 @@ export function useGeneralTreatmentForm({
           exposure_category: formData.exposure_category,
           animal_type: formData.animal_type,
           animal_type_other: formData.animal_type === 'other' ? formData.animal_type_other.trim() : '',
+          animal_status: formData.animal_status,
+          animal_available: formData.animal_available,
           animal_condition: formData.animal_condition,
+          icd_code: formData.icd_code.trim(),
         });
       }
 
@@ -1615,6 +1764,7 @@ export function useGeneralTreatmentForm({
       existingRecord?.status === 'scheduled' &&
       !existingRecord?.chief_complaints,
     handleFieldChange,
+    handleIcdCodeChange,
     handleCheckboxChange,
     handleFieldBlur,
     toggleDiagnosis,
@@ -1647,6 +1797,10 @@ export function useGeneralTreatmentForm({
     isFieldVisible,
     isFieldRequired,
     isSectionEnabled,
+    showAnimalStatus,
+    isAnimalStatusRequired,
+    showAnimalAvailable,
+    isAnimalAvailableRequired,
     showAnimalCondition,
     isAnimalConditionRequired,
   };

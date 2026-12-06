@@ -76,6 +76,7 @@ export default function GeneralTreatmentForm(props: GeneralTreatmentFormProps) {
     isFormDisabled,
     shouldHideConsultationType,
     handleFieldChange,
+    handleIcdCodeChange,
     handleCheckboxChange,
     handleFieldBlur,
     toggleDiagnosis,
@@ -105,6 +106,10 @@ export default function GeneralTreatmentForm(props: GeneralTreatmentFormProps) {
     isFieldVisible,
     isFieldRequired,
     isSectionEnabled,
+    showAnimalStatus,
+    isAnimalStatusRequired,
+    showAnimalAvailable,
+    isAnimalAvailableRequired,
     showAnimalCondition,
     isAnimalConditionRequired,
   } = useGeneralTreatmentForm(props);
@@ -115,8 +120,8 @@ export default function GeneralTreatmentForm(props: GeneralTreatmentFormProps) {
     if (formRef.current && focusErrorsRef.current && Object.keys(fieldErrors).length) {
       focusErrorsRef.current = false;
       const fieldOrder = shouldHideConsultationType
-        ? ['animal_type', 'animal_type_other', 'animal_condition', 'exposure_category', 'chief_complaints', 'transferred_to_facility', 'reassessment_decision', 'reassessment_notes', 'treatment_plan', 'place_of_exposure', 'prescribed_vaccine_type', 'tetanus_category', 'tetanus_passive', 'tetanus_notes', 'tetanus_vaccine', 'rig_weight_kg', 'tetanus_last_dose']
-        : ['consultation_types', 'animal_type', 'animal_type_other', 'animal_condition', 'exposure_category', 'chief_complaints', 'transferred_to_facility', 'reassessment_decision', 'reassessment_notes', 'treatment_plan', 'place_of_exposure', 'prescribed_vaccine_type', 'tetanus_category', 'tetanus_passive', 'tetanus_notes', 'tetanus_vaccine', 'rig_weight_kg', 'tetanus_last_dose'];
+        ? ['animal_type', 'animal_type_other', 'animal_status', 'animal_available', 'animal_condition', 'exposure_category', 'chief_complaints', 'transferred_to_facility', 'reassessment_decision', 'reassessment_notes', 'treatment_plan', 'place_of_exposure', 'prescribed_vaccine_type', 'tetanus_category', 'tetanus_passive', 'tetanus_notes', 'tetanus_vaccine', 'rig_weight_kg', 'tetanus_last_dose']
+        : ['consultation_types', 'animal_type', 'animal_type_other', 'animal_status', 'animal_available', 'animal_condition', 'exposure_category', 'chief_complaints', 'transferred_to_facility', 'reassessment_decision', 'reassessment_notes', 'treatment_plan', 'place_of_exposure', 'prescribed_vaccine_type', 'tetanus_category', 'tetanus_passive', 'tetanus_notes', 'tetanus_vaccine', 'rig_weight_kg', 'tetanus_last_dose'];
       const firstKey = fieldOrder.find((key) => fieldErrors[key]);
       focusFirstError(formRef.current, firstKey, summaryRef.current);
     }
@@ -380,16 +385,24 @@ export default function GeneralTreatmentForm(props: GeneralTreatmentFormProps) {
           />
         )}
 
-        {/* Animal Assessment (Species & Condition — right before Exposure Category; read-only in Form 3) */}
+        {/* Animal Assessment (Species, ICD-10, Ownership, Observation & Condition — right before Exposure Category; read-only in Form 3) */}
         <AnimalAssessmentSection
           animalType={formData.animal_type}
           animalTypeOther={formData.animal_type_other}
+          animalStatus={formData.animal_status}
+          animalAvailable={formData.animal_available}
           animalCondition={formData.animal_condition}
+          icdCode={formData.icd_code}
           disabled={isFormDisabled}
+          showStatus={showAnimalStatus}
+          statusRequired={isAnimalStatusRequired}
+          showAvailable={showAnimalAvailable}
+          availableRequired={isAnimalAvailableRequired}
           showCondition={showAnimalCondition}
           conditionRequired={isAnimalConditionRequired}
           fieldErrors={fieldErrors}
           onFieldChange={handleFieldChange}
+          onIcdCodeChange={handleIcdCodeChange}
         />
 
         {/* Doctor's Editable Clinical Assessment (Immediately visible at top!) */}

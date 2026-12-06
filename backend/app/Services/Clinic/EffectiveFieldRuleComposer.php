@@ -363,10 +363,22 @@ class EffectiveFieldRuleComposer
             $rules['place_of_exposure'] = 'nullable|string|max:255';
         }
 
-        // Animal species (locked required for Bite Map & Bite Cases surveillance) & Animal condition (Form 2 owned)
+        // Animal assessment (Form 2 owned; read-only in Form 3)
         $rules['animal_type'] = 'sometimes|required|in:dog,cat,other';
         $rules['animal_type_other'] = 'nullable|required_if:animal_type,other|string|max:255';
         $rules['animal_type_others'] = 'nullable|required_if:animal_type,other|string|max:255';
+        $showAnimalStatus = $this->getFieldRule($clinicId, 'animal_status') !== 'hidden';
+        $rules['animal_status'] = ($showAnimalStatus && $this->isFieldRequired($clinicId, 'animal_status', $input))
+            ? 'sometimes|required|in:owned,stray,unknown'
+            : 'nullable|in:owned,stray,unknown';
+        $showAnimalAvailable = $this->getFieldRule($clinicId, 'animal_available') !== 'hidden';
+        $animalAvailableRequired = $showAnimalAvailable && (
+            $this->isFieldRequired($clinicId, 'animal_available', $input)
+            || $this->isFieldRequired($clinicId, 'animal_captured', $input)
+        );
+        $rules['animal_available'] = $animalAvailableRequired
+            ? 'sometimes|required|in:yes,no,unknown,true,false,1,0'
+            : 'nullable|in:yes,no,unknown,true,false,1,0';
         $showAnimalCondition = $this->getFieldRule($clinicId, 'animal_condition_reported') !== 'hidden'
             && $this->getFieldRule($clinicId, 'animal_observation_status') !== 'hidden';
         $animalConditionRequired = $showAnimalCondition && (
@@ -376,6 +388,7 @@ class EffectiveFieldRuleComposer
         $rules['animal_condition'] = $animalConditionRequired
             ? 'sometimes|required|in:apparently_healthy,healthy,sick,dead,died,unknown'
             : 'nullable|in:apparently_healthy,healthy,sick,dead,died,unknown';
+        $rules['icd_code'] = 'nullable|string|max:50';
 
         // Bite Incident Intake rules if bite update is present
         if (!empty($input['new_bite_date']) || !empty($input['new_animal_type']) || !empty($input['new_exposure_type'])) {
@@ -453,14 +466,10 @@ class EffectiveFieldRuleComposer
     {
         $rules = [];
 
-        // Species (animal_type) and Condition are owned by Registration / Doctor Form 2 and are read-only in Form 3.
+        // Entire Animal section (Species, ICD-10, Ownership, Observation availability, Condition)
+        // is owned by Registration / Doctor Form 2 and is read-only in Form 3.
         $rules['animal_type'] = 'nullable|string|max:100';
-
-        if ($this->isFieldRequired($clinicId, 'animal_status', $input)) {
-            $rules['animal_status'] = 'sometimes|required|in:owned,stray,unknown';
-        } else {
-            $rules['animal_status'] = 'nullable|in:owned,stray,unknown';
-        }
+        $rules['animal_status'] = 'nullable|in:owned,stray,unknown';
 
         return $rules;
     }

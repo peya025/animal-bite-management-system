@@ -5,7 +5,10 @@ export interface SavedForm2Assessment {
   exposureCategory: string | undefined;
   animalType: 'dog' | 'cat' | 'other' | '' | undefined;
   animalTypeOther: string | undefined;
+  animalStatus: 'owned' | 'stray' | 'unknown' | '' | undefined;
+  animalAvailable: 'yes' | 'no' | 'unknown' | '' | undefined;
   animalCondition: 'healthy' | 'sick' | 'died' | 'unknown' | '' | undefined;
+  icdCode: string | undefined;
   placeOfExposure: string | undefined;
 }
 
@@ -13,7 +16,10 @@ const EMPTY_ASSESSMENT: SavedForm2Assessment = {
   exposureCategory: undefined,
   animalType: undefined,
   animalTypeOther: undefined,
+  animalStatus: undefined,
+  animalAvailable: undefined,
   animalCondition: undefined,
+  icdCode: undefined,
   placeOfExposure: undefined,
 };
 
@@ -37,6 +43,34 @@ function normalizeReflectedAnimalSpecies(
   return { animalType: 'other', animalTypeOther: otherStr || typeStr };
 }
 
+function normalizeReflectedAnimalStatus(
+  rawStatus?: unknown
+): 'owned' | 'stray' | 'unknown' | '' {
+  if (typeof rawStatus !== 'string' || !rawStatus.trim()) return '';
+  const low = rawStatus.trim().toLowerCase();
+  if (low === 'owned' || low === 'stray' || low === 'unknown') return low;
+  return '';
+}
+
+function normalizeReflectedAnimalAvailable(
+  bite?: any,
+  intake?: any
+): 'yes' | 'no' | 'unknown' | '' {
+  if (bite?.animal_available !== null && bite?.animal_available !== undefined) {
+    return bite.animal_available ? 'yes' : 'no';
+  }
+  if (bite?.animal_available_answered) {
+    return 'unknown';
+  }
+  if (intake?.animal_available !== null && intake?.animal_available !== undefined) {
+    return intake.animal_available ? 'yes' : 'no';
+  }
+  if (intake?.animal_available_answered) {
+    return 'unknown';
+  }
+  return '';
+}
+
 function normalizeReflectedAnimalCondition(
   rawCond?: unknown
 ): 'healthy' | 'sick' | 'died' | 'unknown' | '' {
@@ -48,7 +82,7 @@ function normalizeReflectedAnimalCondition(
   return '';
 }
 
-// Refresh only the Form 2 read-only clinical fields (category, animal species/condition, place of exposure),
+// Refresh only the Form 2 read-only clinical fields (category, animal details, ICD-10, place of exposure),
 // preserving the nurse's unsaved fields in Form 3.
 export function useSavedForm2Assessment(
   open: boolean,
@@ -72,6 +106,7 @@ export function useSavedForm2Assessment(
         const bite = data?.bite_incident;
         const card = data?.existing_card;
         const intake = data?.patient_reported_intake;
+        const consultation = data?.latest_consultation;
 
         const exposureCategory = bite?.exposure_category || card?.exposure_category || '';
         const rawAnimal = bite?.animal_type || card?.animal_type || intake?.animal_species || intake?.animal_type || '';
@@ -79,16 +114,30 @@ export function useSavedForm2Assessment(
           ? (String(bite.animal_type).toLowerCase() === 'other' ? (bite?.animal_type_others || '') : '')
           : (card?.animal_type_others || intake?.animal_species_other || intake?.animal_type_others || '');
         const { animalType, animalTypeOther } = normalizeReflectedAnimalSpecies(rawAnimal, rawAnimalOther);
+        const animalStatus = normalizeReflectedAnimalStatus(
+          bite?.animal_status || intake?.animal_ownership || intake?.animal_status || ''
+        );
+        const animalAvailable = normalizeReflectedAnimalAvailable(bite, intake);
         const animalCondition = normalizeReflectedAnimalCondition(
           bite?.animal_observation_status || bite?.animal_condition_reported || intake?.animal_condition_reported || ''
         );
+        const icdCode = String(
+          bite?.icd_code ||
+            consultation?.prophylaxis_orders?.icd_code ||
+            consultation?.icd_code ||
+            card?.icd10_code ||
+            ''
+        ).trim();
         const placeOfExposure = String(bite?.bite_place || intake?.place_of_exposure || intake?.bite_place || '').trim();
 
         setAssessment({
           exposureCategory,
           animalType,
           animalTypeOther,
+          animalStatus,
+          animalAvailable,
           animalCondition,
+          icdCode,
           placeOfExposure,
         });
       } catch {

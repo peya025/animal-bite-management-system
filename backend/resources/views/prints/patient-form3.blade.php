@@ -292,6 +292,8 @@
         $animalLabel = strtolower((string) $animalRaw) === 'other' && $animalOther
             ? $animalOther
             : $fmtLabel($animalRaw);
+        $icdCodeDisplay = (is_array($cx?->prophylaxis_orders) ? ($cx->prophylaxis_orders['icd_code'] ?? null) : null)
+            ?: ($card?->icd10_code ?? '');
 
         $firstDoseDate = $doses->first(fn ($d) => !empty($d->treatment_date))?->treatment_date;
         $lastNurse = $doses->reverse()->first(fn ($d) => !empty($d->administered_by))?->administered_by
@@ -421,7 +423,7 @@
                     <span class="val">{{ $bodyPart ? $fmtLabel($bodyPart) : '—' }}</span>
                 </td>
             </tr>
-            @if(!empty($inc?->bite_place) || !empty($card?->icd10_code))
+            @if(!empty($inc?->bite_place) || !empty($icdCodeDisplay))
                 <tr>
                     <td colspan="2">
                         <span class="lbl">Place of Exposure</span>
@@ -429,7 +431,7 @@
                     </td>
                     <td>
                         <span class="lbl">ICD-10 Code</span>
-                        <span class="val" style="font-family: monospace;">{{ $card?->icd10_code ?: '—' }}</span>
+                        <span class="val" style="font-family: monospace;">{{ $icdCodeDisplay ?: '—' }}</span>
                     </td>
                 </tr>
             @endif

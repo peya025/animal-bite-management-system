@@ -200,58 +200,27 @@ class VaccinationRecordService
                 ->values();
             $verifiedBodyPart = $selectedBodyParts->count() > 1 ? 'multiple_sites' : $selectedBodyParts->first();
 
-            $animalStatus = isset($validated['animal_status']) && $validated['animal_status'] !== ''
-                ? strtolower(trim((string) $validated['animal_status']))
-                : null;
-            if ($animalStatus && !in_array($animalStatus, ['owned', 'stray', 'unknown'], true)) {
-                $animalStatus = 'unknown';
-            }
-
-            $animalAvailable = null;
-            $animalAvailableAnswered = false;
-            if (isset($validated['animal_available']) && $validated['animal_available'] !== '') {
-                $animalAvailableAnswered = true;
-                $rawAvail = strtolower(trim((string) $validated['animal_available']));
-                $animalAvailable = match ($rawAvail) {
-                    'yes', 'true', '1' => true,
-                    'no', 'false', '0' => false,
-                    default => null,
-                };
-            }
-
-            // Place of exposure, animal species, and animal condition are owned by Registration & Doctor (Form 1 / Form 2) and are read-only for Nurse Form 3.
+            // Place of exposure and the entire Animal section (species, ICD-10, ownership, observation availability, condition)
+            // are owned by Registration & Doctor (Form 1 / Form 2) and are read-only for Nurse Form 3.
             $assessmentUpdates = array_filter([
                 'bite_date'                 => $validated['date_of_exposure'] ?? null,
                 'exposure_mode'             => $verifiedMode,
                 'exposure_type'             => $verifiedMode ? ($exposureTypeMap[$verifiedMode] ?? 'other') : null,
                 'body_part_exposed'         => $verifiedBodyPart,
                 'site_number'               => $validated['body_part_detail'] ?? null,
-                'animal_status'             => $animalStatus ?: null,
             ], fn($v) => $v !== null && $v !== '');
 
             if (!empty($assessmentUpdates['bite_date']) && BiteIncident::supportsProvisionalBiteDateColumn()) {
                 $assessmentUpdates['bite_date_is_provisional'] = false;
             }
 
-            if ($animalAvailableAnswered) {
-                $assessmentUpdates['animal_available'] = $animalAvailable;
-                $assessmentUpdates['animal_available_answered'] = true;
-            }
-
             if ($assessmentUpdates) {
                 $treatmentIncident->update($assessmentUpdates);
                 $treatmentIncident->loadMissing('intake');
-                $intakeUpdates = [
+                $treatmentIncident->intake?->update([
                     'clinically_reviewed_by' => $userId,
                     'clinically_reviewed_at' => now(),
-                ];
-                if (isset($assessmentUpdates['animal_status'])) {
-                    $intakeUpdates['animal_status'] = $assessmentUpdates['animal_status'];
-                }
-                if ($animalAvailableAnswered) {
-                    $intakeUpdates['animal_available'] = $animalAvailable;
-                }
-                $treatmentIncident->intake?->update($intakeUpdates);
+                ]);
                 $treatmentIncident->refresh();
             }
 
@@ -545,6 +514,17 @@ class VaccinationRecordService
 
             $card     = TagoloanTreatmentCard::where('clinic_id', $clinicId)->where('patient_id', $patientId)
                 ->when($biteId, fn($q) => $q->where('bite_id', $biteId))->latest()->first();
+            $latestDoctorConsult = TreatmentRecord::where('clinic_id', $clinicId)
+                ->where('patient_id', $patientId)
+                ->where('bite_id', $biteId)
+                ->whereNull('dose_number')
+                ->whereNull('medication_given')
+                ->where('status', 'completed')
+                ->latest('treatment_id')
+                ->first();
+            $doctorIcdCode = is_array($latestDoctorConsult?->prophylaxis_orders)
+                ? ($latestDoctorConsult->prophylaxis_orders['icd_code'] ?? null)
+                : null;
             $cardData = [
                 'clinic_id'          => $clinicId,
                 'patient_id'         => $patientId,
@@ -561,7 +541,7 @@ class VaccinationRecordService
                 'past_bite_history'  => ($validated['past_history_bite'] ?? null) === 'yes',
                 'past_bite_dates'    => $validated['past_bite_dates'] ?? null,
                 'past_pep_completed' => in_array($validated['pep_completed'] ?? null, ['yes', 'completed', true, '1', 1], true),
-                'icd10_code'         => $validated['icd_code'] ?? null,
+                'icd10_code'         => $doctorIcdCode ?? $card?->icd10_code,
                 'created_by'         => $userId,
             ];
 

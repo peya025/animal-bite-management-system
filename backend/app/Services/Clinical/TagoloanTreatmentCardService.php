@@ -201,6 +201,8 @@ class TagoloanTreatmentCardService
                 'animal_available_answered' => (bool) $latestBite->animal_available_answered,
                 'animal_observation_status' => $latestBite->animal_observation_status ?? $latestIntake?->animal_condition_reported,
                 'animal_condition_reported' => $latestBite->animal_condition_reported ?? $latestIntake?->animal_condition_reported,
+                'icd_code' => (is_array($latestConsultation?->prophylaxis_orders) ? ($latestConsultation->prophylaxis_orders['icd_code'] ?? null) : null)
+                    ?: $existingCard?->icd10_code,
                 'referred_from' => $latestBite->referred_from ?? $existingCard?->referred_by ?? $latestConsultation?->referred_from,
                 'mode_of_exposure' => $latestBite->exposure_mode ?? $existingCard?->mode_of_exposure ?? $intakeModes,
                 'exposure_type' => $latestBite->exposure_type,
@@ -484,24 +486,15 @@ class TagoloanTreatmentCardService
             'handling_ingestion_raw_meat' => 'other',
             default => null,
         };
-        // Place of exposure, animal species, and animal condition are owned by Registration & Doctor (Form 1 / Form 2) and are read-only for Nurse Form 3.
+        // Place of exposure and the entire Animal section (species, ICD-10, ownership, observation availability, condition)
+        // are owned by Registration & Doctor (Form 1 / Form 2) and are read-only for Nurse Form 3.
         $incidentUpdates = array_filter([
             'bite_date' => $validated['date_of_exposure'] ?? null,
             'exposure_mode' => $validated['mode_of_exposure'] ?? null,
             'exposure_type' => $exposureType,
             'body_part_exposed' => $validated['body_part_exposed'] ?? null,
             'site_number' => $validated['body_part_detail'] ?? null,
-            'animal_status' => $validated['animal_status'] ?? null,
         ], fn ($value) => $value !== null && $value !== '');
-
-        if (isset($validated['animal_available']) && $validated['animal_available'] !== '') {
-            $incidentUpdates['animal_available_answered'] = true;
-            $incidentUpdates['animal_available'] = match (strtolower((string) $validated['animal_available'])) {
-                'yes', 'true', '1' => true,
-                'no', 'false', '0' => false,
-                default => null,
-            };
-        }
 
         $incident->update($incidentUpdates);
 
@@ -511,6 +504,14 @@ class TagoloanTreatmentCardService
             'clinically_reviewed_at' => now(),
         ]);
         $incident->refresh();
+
+        $doctorIcdCode = is_array($latestConsultation?->prophylaxis_orders)
+            ? ($latestConsultation->prophylaxis_orders['icd_code'] ?? null)
+            : null;
+        $existingCardIcd = TagoloanTreatmentCard::where('clinic_id', $clinicId)
+            ->where('patient_id', $validated['patient_id'])
+            ->where('bite_id', $validated['bite_id'])
+            ->value('icd10_code');
 
         $card = TagoloanTreatmentCard::updateOrCreate(
             [
@@ -525,6 +526,7 @@ class TagoloanTreatmentCardService
                 'body_part_exposed' => $incident->body_part_exposed ?: $incident->site_number,
                 'animal_type' => $incident->animal_type ?? TagoloanTreatmentCard::where('bite_id', $incident->bite_id)->value('animal_type') ?? 'unknown',
                 'animal_type_others' => $incident->animal_type_others ?? (!$incident->animal_type ? TagoloanTreatmentCard::where('bite_id', $incident->bite_id)->value('animal_type_others') : null),
+                'icd10_code' => $doctorIcdCode ?? $existingCardIcd,
                 'created_by' => $user->id,
             ])
         );

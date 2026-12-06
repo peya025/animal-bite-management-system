@@ -438,6 +438,8 @@ class AppointmentController extends Controller
             ->whereHas('treatmentRecords', function ($q) { $q->whereNotNull('dose_number')->whereDate('treatment_date', Carbon::today()); })
             ->count();
 
+        $allCount            = Patient::where('clinic_id', $clinicId)->count();
+
         $res = $patients->toArray();
         $res['needs_action_count']    = $needsActionCount;
         $res['due_today_count']       = $dueTodayCount;
@@ -445,6 +447,7 @@ class AppointmentController extends Controller
         $res['upcoming_count']        = $upcomingCount;
         $res['overdue_count']         = $overdueCount;
         $res['completed_today_count'] = $completedTodayCount;
+        $res['all_count']             = $allCount;
 
         if ($request->filled('patient_id')) {
             $targetId      = (int) $request->patient_id;

@@ -176,6 +176,7 @@ interface ExistingVaccinationRecord {
   } | null;
   is_external?: boolean;
   external_facility_name?: string | null;
+  voided_at?: string | null;
 }
 
 

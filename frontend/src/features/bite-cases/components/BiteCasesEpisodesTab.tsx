@@ -253,9 +253,11 @@ export function BiteCasesEpisodesTab({
                             label={c.animal_observation_badge}
                             sx={{
                               mt: 0.4,
-                              height: 19,
-                              fontSize: 10,
-                              fontWeight: 700,
+                              height: 20,
+                              fontSize: 10.5,
+                              fontWeight: 600,
+                              borderRadius: '6px',
+                              border: 'none',
                               bgcolor:
                                 c.animal_observation_policy === 'high_risk_full_pep'
                                   ? 'var(--bc-danger-bg)'
@@ -272,12 +274,6 @@ export function BiteCasesEpisodesTab({
                                     : c.animal_observation_policy === 'md_discontinuation_review'
                                       ? 'var(--bc-green-strong)'
                                       : 'var(--bc-text-secondary)',
-                              border:
-                                c.animal_observation_policy === 'high_risk_full_pep'
-                                  ? '1px solid var(--bc-danger-border)'
-                                  : c.animal_observation_policy === 'day14_check_due'
-                                    ? '1px solid var(--bc-amber-border)'
-                                    : 'none',
                             }}
                           />
                         )}
@@ -314,11 +310,12 @@ export function BiteCasesEpisodesTab({
                             }
                             sx={{
                               fontSize: 10.5,
-                              fontWeight: 800,
+                              fontWeight: 600,
                               height: 22,
+                              borderRadius: '6px',
+                              border: 'none',
                               bgcolor: 'var(--bc-danger-bg)',
                               color: 'var(--bc-red-strong)',
-                              border: '1px solid var(--bc-danger-border)',
                             }}
                           />
                         ) : c.rig_given && c.rig_given !== 'None' ? (
@@ -327,11 +324,12 @@ export function BiteCasesEpisodesTab({
                             label={`RIG: ${c.rig_given}`}
                             sx={{
                               fontSize: 10.5,
-                              fontWeight: 700,
+                              fontWeight: 600,
                               height: 22,
+                              borderRadius: '6px',
+                              border: 'none',
                               bgcolor: 'var(--bc-success-bg)',
                               color: 'var(--bc-green-strong)',
-                              border: '1px solid var(--bc-success-border)',
                             }}
                           />
                         ) : c.category === 'III' && c.encounter_disposition === 'transferred_referred' ? (
@@ -340,11 +338,12 @@ export function BiteCasesEpisodesTab({
                             label="RIG REFERRED"
                             sx={{
                               fontSize: 10.5,
-                              fontWeight: 700,
+                              fontWeight: 600,
                               height: 22,
+                              borderRadius: '6px',
+                              border: 'none',
                               bgcolor: 'var(--bc-amber-bg)',
                               color: 'var(--bc-amber-strong)',
-                              border: '1px solid var(--bc-amber-border)',
                             }}
                           />
                         ) : (

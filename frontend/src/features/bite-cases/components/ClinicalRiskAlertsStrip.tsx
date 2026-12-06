@@ -273,12 +273,13 @@ export function ClinicalRiskAlertsStrip({
               size="small"
               label={`${criticalAlerts.length} Critical`}
               sx={{
-                height: 22,
+                height: 20,
                 fontSize: 11,
-                fontWeight: 700,
+                fontWeight: 600,
+                borderRadius: '6px',
                 bgcolor: 'var(--bc-danger-bg-subtle)',
                 color: 'var(--bc-red)',
-                border: '1px solid var(--bc-danger-border)',
+                border: 'none',
               }}
             />
           )}
@@ -288,12 +289,13 @@ export function ClinicalRiskAlertsStrip({
               size="small"
               label={`${warningAlerts.length + (unknownLocWarn ? 1 : 0)} Watch`}
               sx={{
-                height: 22,
+                height: 20,
                 fontSize: 11,
-                fontWeight: 700,
+                fontWeight: 600,
+                borderRadius: '6px',
                 bgcolor: 'var(--bc-amber-bg)',
                 color: 'var(--bc-amber-strong)',
-                border: '1px solid var(--bc-amber-border)',
+                border: 'none',
               }}
             />
           )}

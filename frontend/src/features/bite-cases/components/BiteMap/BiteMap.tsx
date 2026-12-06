@@ -1,6 +1,8 @@
-import { Button } from '@mui/material';
+import { Button, CircularProgress } from '@mui/material';
 import { Visibility } from '@mui/icons-material';
-import BiteCaseDetailsModal from './BiteCaseDetailsModal';
+import PatientDetailsModal from '../../../patients/components/PatientDetailsModal';
+import type { Patient } from '../../../patients/types';
+import api from '../../../../shared/services/api';
 import { useEffect, useRef, useState } from 'react';
 import { MapContainer, TileLayer, Marker, Popup, CircleMarker, useMap } from 'react-leaflet';
 import MarkerClusterGroup from 'react-leaflet-cluster';
@@ -260,7 +262,33 @@ const createClusterCustomIcon = (cluster: any) => {
 };
 
 export default function BiteMap({ cases, mapCenter, mapZoom, viewMode = 'pins', onMarkerClick }: Props) {
-  const [selectedCase, setSelectedCase] = useState<BiteMapCase | null>(null);
+  const [selectedPatient, setSelectedPatient] = useState<Patient | null>(null);
+  const [loadingCaseId, setLoadingCaseId] = useState<number | null>(null);
+
+  const handleViewDetails = async (caseData: BiteMapCase) => {
+    if (loadingCaseId !== null) return;
+    setLoadingCaseId(caseData.bite_id);
+    try {
+      if (caseData.patient_id) {
+        const res = await api.get(`/patients/${caseData.patient_id}`);
+        setSelectedPatient(res.data || ({ patient_id: caseData.patient_id } as Patient));
+      } else {
+        const res = await api.get(`/cases/${caseData.bite_id}/map-details`);
+        const patient = res.data?.patient;
+        const patientId = Number(patient?.patient_id || res.data?.incident?.patient_id);
+        if (patient) {
+          setSelectedPatient(patient);
+        } else if (patientId) {
+          const pRes = await api.get(`/patients/${patientId}`);
+          setSelectedPatient(pRes.data || ({ patient_id: patientId } as Patient));
+        }
+      }
+    } catch (err) {
+      console.error('Failed to load patient details:', err);
+    } finally {
+      setLoadingCaseId(null);
+    }
+  };
   const firstMarkerRef = useRef<any>(null);
   const closePopupTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const pinnedLayerRef = useRef<any>(null);
@@ -523,8 +551,13 @@ export default function BiteMap({ cases, mapCenter, mapZoom, viewMode = 'pins', 
                         <Button
                           size="small"
                           variant="contained"
-                          startIcon={<Visibility sx={{ fontSize: '15px !important' }} />}
-                          onClick={() => setSelectedCase(caseData)}
+                          disabled={loadingCaseId === caseData.bite_id}
+                          startIcon={
+                            loadingCaseId === caseData.bite_id
+                              ? <CircularProgress size={14} sx={{ color: '#ffffff' }} />
+                              : <Visibility sx={{ fontSize: '15px !important' }} />
+                          }
+                          onClick={() => handleViewDetails(caseData)}
                           sx={{
                             bgcolor: '#059669',
                             color: '#ffffff',
@@ -564,7 +597,11 @@ export default function BiteMap({ cases, mapCenter, mapZoom, viewMode = 'pins', 
         )}
       </MapContainer>
     </BiteMapRoot>
-    {selectedCase && <BiteCaseDetailsModal key={selectedCase.bite_id} biteId={selectedCase.bite_id} caseNumber={selectedCase.case_number} onClose={() => setSelectedCase(null)} />}
+    <PatientDetailsModal
+      open={Boolean(selectedPatient)}
+      patient={selectedPatient}
+      onClose={() => setSelectedPatient(null)}
+    />
     </>
   );
 }

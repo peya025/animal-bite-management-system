@@ -1349,7 +1349,7 @@ export function useGeneralTreatmentForm({
         referred_from: null,
         referred_to: facilityName,
         reason_for_referral: transferReason,
-        actions_taken: `Transferred/Referred to ${facilityName} (${transferReason})`,
+        actions_taken: null,
         outcome: 'Transferred/Referred',
         laboratory_findings: formData.laboratory_findings || '',
         performed_lab_test: formData.performed_lab_test || '',

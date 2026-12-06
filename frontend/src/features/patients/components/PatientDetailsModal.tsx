@@ -1253,10 +1253,22 @@ export default function PatientDetailsModal({
                   setSelectedEpisodeId(ep.bite_id);
                   setSelectedForm2Meta(null);
                 }}
-                color={isSelected ? 'success' : 'default'}
+                color="default"
                 variant={isSelected ? 'filled' : 'outlined'}
                 size="small"
-                sx={{ fontWeight: isSelected ? 700 : 500, fontSize: 11.5, cursor: 'pointer' }}
+                sx={{
+                  fontWeight: isSelected ? 700 : 500,
+                  fontSize: 11.5,
+                  cursor: 'pointer',
+                  ...(isSelected
+                    ? {
+                        bgcolor: 'var(--input-bg, #e5e7eb)',
+                        color: 'var(--text-h, #111827)',
+                        border: '1px solid var(--border-glow, #d1d5db)',
+                        '&:hover': { bgcolor: 'var(--border-glow, #d1d5db)' },
+                      }
+                    : {}),
+                }}
               />
             );
           })}

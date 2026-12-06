@@ -551,7 +551,7 @@ export default function PrintableForm({ record, mode = 'filled' }: PrintableForm
               {renderTableRow('Day 0', d0Rec)}
 
               {/* Day 3 */}
-              {renderTableRow('Day 3', d3Rec, apt3?.appointment_date)}
+              {renderTableRow('Day 3', d3Rec, derived.isBoosterPlan ? undefined : apt3?.appointment_date)}
 
               {/* Day 7 */}
               {renderTableRow('Day 7', d7Rec, apt7?.appointment_date)}
@@ -563,7 +563,7 @@ export default function PrintableForm({ record, mode = 'filled' }: PrintableForm
               {renderTableRow('Booster 1', b1Rec)}
 
               {/* Booster 2 */}
-              {renderTableRow('Booster 2', b2Rec)}
+              {renderTableRow('Booster 2', b2Rec, derived.isBoosterPlan ? apt3?.appointment_date : undefined)}
 
               {/* Any additional vaccine doses */}
               {!isBlank && extraVaccineDosesGiven.map((rec, idx) =>

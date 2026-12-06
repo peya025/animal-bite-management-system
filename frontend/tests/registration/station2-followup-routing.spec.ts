@@ -428,7 +428,191 @@ test.describe('Station 2 Follow-up Routing & Consultation Isolation', () => {
     await expect(reExposurePendingRow).not.toContainText('Completed');
 
     const reExposureDoneRow = page.locator('#nurse-patient-49');
-    await expect(reExposureDoneRow).toContainText('Ready for Dose 1 (Day 0)');
+    await expect(reExposureDoneRow).toContainText('Ready for Booster 1');
     await expect(reExposureDoneRow).toContainText('Triage Completed');
+    await expect(reExposureDoneRow).toContainText('No doses');
+    await expect(reExposureDoneRow).toContainText('Not administered');
+  });
+
+  test('booster regimens render Booster 1 / Booster 2 labels, completion status, and isolate re-exposure full_pep', async ({ page }) => {
+    const today = formatManilaOffsetDays(0);
+    const futureDay3 = formatManilaOffsetDays(3);
+    const checkInCalls: string[] = [];
+
+    const completedSingleBooster = {
+      patient_id: 50,
+      patient_number: 'P-2026-0050',
+      first_name: 'Cyrill James',
+      last_name: 'Orong',
+      date_of_birth: '2003-01-01',
+      gender: 'male',
+      age: 23,
+      registration_source: 'walk-in',
+      created_at: today,
+      status: 'active',
+      bite_incidents: [
+        {
+          bite_id: 301,
+          episode_number: 1,
+          episode_type: 'primary',
+          status: 'completed',
+          confirmed_at: '2026-12-01T08:00:00Z',
+          treatment_plan: { plan_type: 'full_pep', status: 'approved' },
+        },
+        {
+          bite_id: 302,
+          episode_number: 2,
+          episode_type: 're_exposure',
+          status: 'completed',
+          confirmed_at: `${today}T08:00:00Z`,
+          treatment_plan: { plan_type: 'single_booster', status: 'approved' },
+        },
+      ],
+      latest_treatment_record: {
+        bite_id: 302,
+        dose_number: 0,
+        treatment_date: today,
+      },
+      appointments: [],
+      queues: [],
+    };
+
+    const completedTwoDoseBooster = {
+      patient_id: 51,
+      patient_number: 'P-2026-0051',
+      first_name: 'Nora',
+      last_name: 'Bautista',
+      date_of_birth: '1992-04-11',
+      gender: 'female',
+      age: 34,
+      registration_source: 'walk-in',
+      created_at: today,
+      status: 'active',
+      bite_incidents: [
+        {
+          bite_id: 303,
+          episode_number: 2,
+          episode_type: 're_exposure',
+          status: 'completed',
+          confirmed_at: `${today}T08:00:00Z`,
+          treatment_plan: { plan_type: 'two_dose_booster', status: 'approved' },
+        },
+      ],
+      latest_treatment_record: {
+        bite_id: 303,
+        dose_number: 3,
+        treatment_date: today,
+      },
+      appointments: [],
+      queues: [],
+    };
+
+    const activeTwoDoseBooster = {
+      patient_id: 52,
+      patient_number: 'P-2026-0052',
+      first_name: 'Rico',
+      last_name: 'Diaz',
+      date_of_birth: '1989-07-07',
+      gender: 'male',
+      age: 37,
+      registration_source: 'walk-in',
+      created_at: today,
+      status: 'active',
+      bite_incidents: [
+        {
+          bite_id: 304,
+          episode_number: 2,
+          episode_type: 're_exposure',
+          status: 'active',
+          confirmed_at: `${today}T08:00:00Z`,
+          treatment_plan: { plan_type: 'two_dose_booster', status: 'approved' },
+        },
+      ],
+      latest_treatment_record: {
+        bite_id: 304,
+        dose_number: 0,
+        treatment_date: today,
+      },
+      appointments: [
+        {
+          appointment_id: 704,
+          bite_id: 304,
+          appointment_type: 'follow_up_vaccination',
+          dose_number: 3,
+          scheduled_date: futureDay3,
+          appointment_date: futureDay3,
+          status: 'scheduled',
+        },
+      ],
+      queues: [],
+    };
+
+    const reExposureFullPep = {
+      patient_id: 53,
+      patient_number: 'P-2026-0053',
+      first_name: 'Gina',
+      last_name: 'Pascual',
+      date_of_birth: '1996-10-19',
+      gender: 'female',
+      age: 30,
+      registration_source: 'walk-in',
+      created_at: today,
+      status: 'active',
+      bite_incidents: [
+        {
+          bite_id: 305,
+          episode_number: 2,
+          episode_type: 're_exposure',
+          status: 'active',
+          confirmed_at: `${today}T08:00:00Z`,
+          treatment_plan: { plan_type: 'full_pep', status: 'approved' },
+        },
+      ],
+      latest_treatment_record: {
+        bite_id: 305,
+        dose_number: 3,
+        treatment_date: today,
+      },
+      appointments: [],
+      queues: [],
+    };
+
+    await setupApiMocks(
+      page,
+      {
+        due_today: [
+          completedSingleBooster,
+          completedTwoDoseBooster,
+          activeTwoDoseBooster,
+          reExposureFullPep,
+        ],
+      },
+      checkInCalls,
+    );
+    await page.goto('/tests/registration/station2-followup-routing.html');
+
+    const singleRow = page.locator('#nurse-patient-50');
+    await expect(singleRow).toContainText('Booster 1');
+    await expect(singleRow).toContainText('Booster Complete');
+    await expect(singleRow).toContainText('Booster Series Done');
+    await expect(singleRow).toContainText('Completed · View Card');
+    await expect(singleRow).not.toContainText('Day 0 (Initial)');
+
+    const twoDoseDoneRow = page.locator('#nurse-patient-51');
+    await expect(twoDoseDoneRow).toContainText('Booster 2');
+    await expect(twoDoseDoneRow).toContainText('Booster Complete');
+    await expect(twoDoseDoneRow).toContainText('Completed · View Card');
+    await expect(twoDoseDoneRow).not.toContainText('Day 3 (Dose 1)');
+
+    const twoDoseActiveRow = page.locator('#nurse-patient-52');
+    await expect(twoDoseActiveRow).toContainText('Booster 1');
+    await expect(twoDoseActiveRow).toContainText('Booster 2 (Day 3)');
+    await expect(twoDoseActiveRow).not.toContainText('Day 3 (Dose 1)');
+
+    const fullPepReExposureRow = page.locator('#nurse-patient-53');
+    await expect(fullPepReExposureRow).toContainText('Day 3 (Dose 1)');
+    await expect(fullPepReExposureRow).toContainText('In Progress');
+    await expect(fullPepReExposureRow).not.toContainText('Booster Complete');
+    await expect(fullPepReExposureRow).not.toContainText('Booster 2');
   });
 });

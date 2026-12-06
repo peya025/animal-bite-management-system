@@ -4,6 +4,7 @@ import { CheckmarkCircle02Icon, SignatureIcon } from '@hugeicons/core-free-icons
 
 interface DoseRowProps {
   dose: any;
+  displayLabel?: string;
   isCompleted: boolean;
   isPrerequisiteLocked: boolean;
   prereqPeriod?: string;
@@ -14,6 +15,7 @@ const BORDER_RADIUS = 8;
 
 export function DoseRow({
   dose,
+  displayLabel,
   isCompleted,
   isPrerequisiteLocked,
   prereqPeriod,
@@ -67,7 +69,7 @@ export function DoseRow({
     >
       <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
         <span style={{ fontSize: 13, fontWeight: 600, color: 'var(--text-h, #1f2937)' }}>
-          {dose.period} {displayDate ? `· ${displayDate}` : ''}
+          {displayLabel || dose.period} {displayDate ? `· ${displayDate}` : ''}
         </span>
       </div>
 

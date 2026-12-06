@@ -1622,11 +1622,23 @@ export default function VaccinationRecordForm({ open, entry, onClose, onSave, re
     || (entry as any)?.incident?.exposure_category === 'I'
     || (entry as any)?.incident?.severity === 'minor';
 
+  const isExplicitNonBoosterPlan = doctorPlanType === 'full_pep'
+    || doctorPlanType === 'no_vaccine'
+    || doctorPlanType === 'continue_existing_schedule';
   const isBoosterPlan = doctorPlanType === 'single_booster'
     || doctorPlanType === 'two_dose_booster'
-    || currentIncident?.episode_type === 're_exposure'
-    || (currentIncident?.episode_number && Number(currentIncident.episode_number) > 1)
-    || manualReExposure;
+    || (!isExplicitNonBoosterPlan && (
+      currentIncident?.episode_type === 're_exposure'
+      || Boolean(currentIncident?.episode_number && Number(currentIncident.episode_number) > 1)
+      || manualReExposure
+    ));
+  const formatDosePeriodLabel = (period: string): string => {
+    if (isBoosterPlan) {
+      if (period === 'Day 0') return 'Booster 1 (Day 0)';
+      if (period === 'Day 3') return 'Booster 2 (Day 3)';
+    }
+    return period;
+  };
   const orderedDosePeriods = (isCategory1 || doctorPlanType === 'no_vaccine')
     ? []
     : doctorPlanType === 'single_booster'
@@ -2381,6 +2393,7 @@ export default function VaccinationRecordForm({ open, entry, onClose, onSave, re
                     <DoseCard
                       key={dose.period}
                       dose={dose}
+                      displayLabel={formatDosePeriodLabel(dose.period)}
                       index={doseIndex}
                       isToday={Boolean(activeUnlockedPeriod && dose.period === activeUnlockedPeriod)}
                       isCompleted={isCompleted}
@@ -2408,9 +2421,10 @@ export default function VaccinationRecordForm({ open, entry, onClose, onSave, re
                   <DoseRow
                     key={dose.period}
                     dose={dose}
+                    displayLabel={formatDosePeriodLabel(dose.period)}
                     isCompleted={isCompleted}
                     isPrerequisiteLocked={isPrereqLocked || isScheduleLocked}
-                    prereqPeriod={isPrereqLocked ? PREREQ[dose.period] : (dose.scheduled_date ? `scheduled date (${dose.scheduled_date.slice(0, 10)})` : 'scheduled follow-up date')}
+                    prereqPeriod={isPrereqLocked ? formatDosePeriodLabel(PREREQ[dose.period]) : (dose.scheduled_date ? `scheduled date (${dose.scheduled_date.slice(0, 10)})` : 'scheduled follow-up date')}
                     onClick={() => setSelectedPeriod(dose.period)}
                   />
                 );
@@ -2514,7 +2528,7 @@ export default function VaccinationRecordForm({ open, entry, onClose, onSave, re
                   : (isCategory1 || doctorPlanType === 'no_vaccine')
                     ? 'Save prophylaxis administration'
                     : activeUnlockedPeriod
-                      ? `Save and record ${activeUnlockedPeriod}`
+                      ? `Save and record ${formatDosePeriodLabel(activeUnlockedPeriod)}`
                       : prophylaxisAdministrations.length > 0
                         ? 'Save prophylaxis administration'
                         : 'No Dose Due Today'}
@@ -2559,7 +2573,7 @@ export default function VaccinationRecordForm({ open, entry, onClose, onSave, re
                   : (isCategory1 || doctorPlanType === 'no_vaccine')
                     ? 'Save prophylaxis administration'
                     : activeUnlockedPeriod
-                      ? `Save and record ${activeUnlockedPeriod}`
+                      ? `Save and record ${formatDosePeriodLabel(activeUnlockedPeriod)}`
                       : prophylaxisAdministrations.length > 0
                         ? 'Save prophylaxis administration'
                         : 'No Dose Due Today'}

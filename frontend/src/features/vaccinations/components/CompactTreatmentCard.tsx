@@ -43,18 +43,20 @@ function Field({ label, value, span = 1 }: { label: string; value: React.ReactNo
 
 export default function CompactTreatmentCard({ record, signatures = {} }: CompactTreatmentCardProps) {
   const c = deriveTreatmentCard(record);
-  const fallbackRoute = (c.d0Rec?.route || 'IM').toUpperCase();
+  const fallbackRoute = (c.d0Rec?.route || c.b1Rec?.route || 'IM').toUpperCase();
   const doseRoute = (rec?: PrintableTreatmentRecord) =>
     isRecordGiven(rec) ? ((rec?.route || 'IM').toUpperCase()) : fallbackRoute;
 
-  const rows: CardRow[] = [
-    { key: 'd0', period: 'Day 0', rec: c.d0Rec, route: doseRoute(c.d0Rec) },
-    { key: 'd3', period: 'Day 3', rec: c.d3Rec, route: doseRoute(c.d3Rec), scheduledDate: c.apt3?.appointment_date },
-    { key: 'd7', period: 'Day 7', rec: c.d7Rec, route: doseRoute(c.d7Rec), scheduledDate: c.apt7?.appointment_date },
-  ];
+  const rows: CardRow[] = c.isBoosterPlan
+    ? []
+    : [
+        { key: 'd0', period: 'Day 0', rec: c.d0Rec, route: doseRoute(c.d0Rec) },
+        { key: 'd3', period: 'Day 3', rec: c.d3Rec, route: doseRoute(c.d3Rec), scheduledDate: c.apt3?.appointment_date },
+        { key: 'd7', period: 'Day 7', rec: c.d7Rec, route: doseRoute(c.d7Rec), scheduledDate: c.apt7?.appointment_date },
+      ];
   if (c.hasD28) rows.push({ key: 'd28', period: 'Day 28', rec: c.d28Rec, route: doseRoute(c.d28Rec), scheduledDate: c.apt28?.appointment_date });
   if (c.hasB1) rows.push({ key: 'b1', period: 'Booster 1', rec: c.b1Rec, route: doseRoute(c.b1Rec) });
-  if (c.hasB2) rows.push({ key: 'b2', period: 'Booster 2', rec: c.b2Rec, route: doseRoute(c.b2Rec) });
+  if (c.hasB2) rows.push({ key: 'b2', period: 'Booster 2', rec: c.b2Rec, route: doseRoute(c.b2Rec), scheduledDate: c.isBoosterPlan ? c.apt3?.appointment_date : undefined });
   if (c.hasRig) {
     rows.push({
       key: 'rig',

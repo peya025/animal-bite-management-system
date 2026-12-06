@@ -861,6 +861,7 @@ class Patient extends Model
                 $q->whereNull('status')
                   ->orWhereNotIn('status', ['scheduled', 'cancelled']);
             })
+            ->orderByRaw('COALESCE(bite_id, 0) DESC')
             ->orderByRaw('COALESCE(treatment_date, DATE(administered_at), DATE(created_at)) DESC')
             ->orderByRaw('COALESCE(administered_at, created_at) DESC')
             ->orderByDesc('treatment_id');

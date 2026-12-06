@@ -205,7 +205,11 @@ function episodeTypeLabel(episode: EpisodeSummary): string {
   return 'Primary exposure';
 }
 
-function formatDoseDayLabel(doseNumber: number): string {
+function formatDoseDayLabel(doseNumber: number, isBooster = false): string {
+  if (isBooster) {
+    if (doseNumber === 0) return 'Booster 1 (Day 0)';
+    if (doseNumber === 3) return 'Booster 2 (Day 3)';
+  }
   if (doseNumber === 90) return 'Booster 1';
   if (doseNumber === 365) return 'Booster 2';
   return `Day ${doseNumber}`;
@@ -329,6 +333,11 @@ function normalizeEpisodeTree(episode: EpisodeSummary): {
   const allRecords = episode.treatment_records || episode.treatmentRecords || [];
   const appointments = episode.appointments || [];
   const plan = episode.treatment_plan || episode.treatmentPlan;
+  const planType = String(plan?.plan_type || '').toLowerCase();
+  const isBoosterEpisodePlan =
+    planType === 'single_booster' ||
+    planType === 'two_dose_booster' ||
+    (!planType && episode.episode_type === 're_exposure');
   const isEpisodeTransferred = episode.status === 'transferred_out' || Boolean(episode.transferred_to_facility);
 
   // 1. Doctor consultations only (dose_number == null AND medication_given == null)
@@ -395,7 +404,7 @@ function normalizeEpisodeTree(episode: EpisodeSummary): {
     const item: DoseItem = {
       key: `tr-${r.treatment_id || `${medLabel || doseNum}`}`,
       doseNumber: doseNum,
-      dayLabel: medLabel ? medLabel.toUpperCase() : formatDoseDayLabel(doseNum),
+      dayLabel: medLabel ? medLabel.toUpperCase() : formatDoseDayLabel(doseNum, isBoosterEpisodePlan),
       status,
       date: dateVal,
       timestamp: toTimestamp(dateVal || r.created_at),
@@ -423,7 +432,7 @@ function normalizeEpisodeTree(episode: EpisodeSummary): {
       const item: DoseItem = {
         key: `appt-${a.appointment_id || doseNum}`,
         doseNumber: doseNum,
-        dayLabel: formatDoseDayLabel(doseNum),
+        dayLabel: formatDoseDayLabel(doseNum, isBoosterEpisodePlan),
         status,
         date: a.appointment_date || null,
         timestamp: toTimestamp(a.appointment_date),

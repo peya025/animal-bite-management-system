@@ -52,10 +52,13 @@ import api from '../../../shared/services/api';
 import {
   extractDateString,
   getCurrentEpisodeTreatmentRecord,
+  getEpisodePlanType,
+  getLatestBiteIncident,
   getManilaDateString,
   getStation2RowActionState,
   hasCompletedCurrentEpisodeTriage,
   isAppointmentDueForCheckIn,
+  isBoosterEpisode,
   isFollowUpAppointment,
   resolveStation2CheckInEndpoint,
   selectStation2NextAppointment,
@@ -322,11 +325,23 @@ export default function NursePatientListPage() {
   }, [search]);
 
   const getDoseStatus = (patient: Patient) => {
-    const record = patient.latest_treatment_record;
+    const record = getCurrentEpisodeTreatmentRecord(patient);
     if (!record || record.dose_number === null || record.dose_number === undefined) {
       return { label: 'No doses', bg: '#f3f4f6', color: '#6b7280', border: '#e5e7eb' };
     }
-    
+
+    const latestIncident = getLatestBiteIncident(patient);
+    const isBooster = isBoosterEpisode(latestIncident);
+
+    if (isBooster) {
+      if (record.dose_number === 0) {
+        return { label: 'Booster 1', bg: '#d1fae5', color: '#065f46', border: '#a7f3d0' };
+      }
+      if (record.dose_number === 3) {
+        return { label: 'Booster 2', bg: '#d1fae5', color: '#065f46', border: '#a7f3d0' };
+      }
+    }
+
     const doseMap: Record<number, string> = {
       0: 'Day 0 (Initial)',
       3: 'Day 3 (Dose 1)',
@@ -385,6 +400,30 @@ export default function NursePatientListPage() {
       return { label: 'Awaiting Triage (Form 2)', color: '#b45309', bg: '#fef3c7', border: '#fde68a', subtext: 'Needs Consultation' };
     }
 
+    const latestIncident = getLatestBiteIncident(patient);
+    const planType = getEpisodePlanType(latestIncident);
+    const isBooster = isBoosterEpisode(latestIncident);
+    const isIncidentCompleted = latestIncident?.status?.toLowerCase() === 'completed';
+
+    if (isIncidentCompleted && !appt) {
+      if (planType === 'no_vaccine') {
+        return {
+          label: 'Completed',
+          color: '#047857',
+          bg: '#ecfdf5',
+          border: '#a7f3d0',
+          subtext: 'No Vaccine Indicated',
+        };
+      }
+      return {
+        label: isBooster ? 'Booster Complete' : 'Completed',
+        color: '#047857',
+        bg: '#ecfdf5',
+        border: '#a7f3d0',
+        subtext: isBooster ? 'Booster Series Done' : 'Primary Series Done',
+      };
+    }
+
     const record = getCurrentEpisodeTreatmentRecord(patient);
 
     if (!record || record.dose_number === null || record.dose_number === undefined) {
@@ -396,17 +435,22 @@ export default function NursePatientListPage() {
           return { label: 'Missed Booking', color: '#991b1b', bg: '#fef2f2', border: '#fecaca', subtext: `${lateDays}d overdue` };
         }
       }
+      const readyLabel = isBooster ? 'Ready for Booster 1' : 'Ready for Dose 1 (Day 0)';
       if (appt?.status === 'confirmed') {
-        return { label: 'Checked In', color: '#047857', bg: '#ecfdf5', border: '#a7f3d0', subtext: 'Ready for Dose 1 (Day 0)' };
+        return { label: 'Checked In', color: '#047857', bg: '#ecfdf5', border: '#a7f3d0', subtext: readyLabel };
       }
-      return { label: 'Ready for Dose 1 (Day 0)', color: '#047857', bg: '#ecfdf5', border: '#a7f3d0', subtext: 'Triage Completed' };
+      return { label: readyLabel, color: '#047857', bg: '#ecfdf5', border: '#a7f3d0', subtext: 'Triage Completed' };
     }
 
     // Regimen completion logic:
     // DOH NRPCP Primary PEP complete when dose >= 7 (and < 90) with no pending appointments
-    // Booster complete when dose >= 365 (or >= 90 with no pending appointments)
-    const isPrimaryComplete = record.dose_number >= 7 && record.dose_number < 90;
-    const isBoosterComplete = record.dose_number >= 365 || (record.dose_number >= 90 && !appt);
+    // Booster complete for doctor-ordered single_booster (Day 0), two_dose_booster (Day 3), or legacy 90/365
+    const isPrimaryComplete = !isBooster && record.dose_number >= 7 && record.dose_number < 90;
+    const isBoosterComplete =
+      record.dose_number >= 365 ||
+      (record.dose_number >= 90 && !appt) ||
+      (planType === 'single_booster' && record.dose_number === 0 && !appt) ||
+      (planType === 'two_dose_booster' && record.dose_number >= 3 && !appt);
 
     if ((isPrimaryComplete || isBoosterComplete) && !appt) {
       return {
@@ -517,7 +561,7 @@ export default function NursePatientListPage() {
       align: 'center',
       render: (patient) => {
         const status = getDoseStatus(patient);
-        const record = patient.latest_treatment_record;
+        const record = getCurrentEpisodeTreatmentRecord(patient);
         return (
           <Box data-walkthrough="nurse-col-last-dose" sx={{ display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', minHeight: 44 }}>
             <Chip
@@ -588,23 +632,35 @@ export default function NursePatientListPage() {
           365: 'Booster 2',
         };
 
+        const latestIncident = getLatestBiteIncident(patient);
+        const isBoosterEpisodePlan = isBoosterEpisode(latestIncident);
+        const currentRecord = getCurrentEpisodeTreatmentRecord(patient);
+
         const isBoosterAppt = appt.appointment_type === 'booster' || appt.notes?.toLowerCase()?.includes('booster');
-        let fallbackTitle = 'Initial Consultation / Day 0';
+        const useBoosterLabels = isBoosterEpisodePlan || isBoosterAppt;
+        let fallbackTitle = useBoosterLabels ? 'Booster 1 (Day 0)' : 'Initial Consultation / Day 0';
         if (isBoosterAppt) {
           fallbackTitle = 'Booster Vaccination';
         } else if (appt.appointment_type === 'consultation') {
           fallbackTitle = 'Initial Consultation';
-        } else if (patient.latest_treatment_record) {
-          const prevDose = patient.latest_treatment_record.dose_number;
-          if (prevDose === 0) fallbackTitle = 'Day 3 (Dose 1)';
+        } else if (currentRecord) {
+          const prevDose = currentRecord.dose_number;
+          if (prevDose === 0) fallbackTitle = useBoosterLabels ? 'Booster 2 (Day 3)' : 'Day 3 (Dose 1)';
           else if (prevDose === 3) fallbackTitle = 'Day 7 (Dose 2)';
-          else if (prevDose >= 7 && prevDose < 90) fallbackTitle = 'Booster 1';
-          else if (prevDose >= 90) fallbackTitle = 'Booster 2';
+          else if (prevDose !== null && prevDose !== undefined && prevDose >= 7 && prevDose < 90) fallbackTitle = 'Booster 1';
+          else if (prevDose !== null && prevDose !== undefined && prevDose >= 90) fallbackTitle = 'Booster 2';
           else fallbackTitle = 'Follow-up Dose';
         }
-        const appointmentTitle = appt.dose_number !== undefined && appt.dose_number !== null && doseMap[appt.dose_number]
-          ? doseMap[appt.dose_number]
-          : fallbackTitle;
+        let appointmentTitle = fallbackTitle;
+        if (appt.dose_number !== undefined && appt.dose_number !== null) {
+          if (useBoosterLabels && appt.dose_number === 0) {
+            appointmentTitle = 'Booster 1 (Day 0)';
+          } else if (useBoosterLabels && appt.dose_number === 3) {
+            appointmentTitle = 'Booster 2 (Day 3)';
+          } else if (doseMap[appt.dose_number]) {
+            appointmentTitle = doseMap[appt.dose_number];
+          }
+        }
 
         if (appt.status === 'confirmed') {
           return (

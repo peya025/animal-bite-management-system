@@ -191,7 +191,7 @@ class AppointmentController extends Controller
                         $followUpAppointment($app);
                     },
                     'biteIntakes'   => function ($bi) { $bi->latest(); },
-                    'biteIncidents' => function ($bi) { $bi->orderByDesc('episode_number')->orderByDesc('bite_id'); },
+                    'biteIncidents' => function ($bi) { $bi->with('treatmentPlan')->orderByDesc('episode_number')->orderByDesc('bite_id'); },
                     'latestTreatmentRecord',
                     'queues' => function ($qu) use ($followUpQueue) {
                         $followUpQueue($qu);
@@ -220,7 +220,7 @@ class AppointmentController extends Controller
                         $followUpAppointment($app);
                     },
                     'biteIntakes'   => function ($bi) { $bi->latest(); },
-                    'biteIncidents' => function ($bi) { $bi->orderByDesc('episode_number')->orderByDesc('bite_id'); },
+                    'biteIncidents' => function ($bi) { $bi->with('treatmentPlan')->orderByDesc('episode_number')->orderByDesc('bite_id'); },
                     'latestTreatmentRecord',
                     'queues' => function ($qu) use ($followUpQueue) {
                         $followUpQueue($qu);
@@ -249,7 +249,7 @@ class AppointmentController extends Controller
                         $followUpAppointment($q);
                     },
                     'biteIntakes'   => function ($bi) { $bi->latest(); },
-                    'biteIncidents' => function ($bi) { $bi->orderByDesc('episode_number')->orderByDesc('bite_id'); },
+                    'biteIncidents' => function ($bi) { $bi->with('treatmentPlan')->orderByDesc('episode_number')->orderByDesc('bite_id'); },
                     'latestTreatmentRecord',
                 ]);
                 break;
@@ -274,7 +274,7 @@ class AppointmentController extends Controller
                         $followUpAppointment($app);
                     },
                     'biteIntakes'   => function ($bi) { $bi->latest(); },
-                    'biteIncidents' => function ($bi) { $bi->orderByDesc('episode_number')->orderByDesc('bite_id'); },
+                    'biteIncidents' => function ($bi) { $bi->with('treatmentPlan')->orderByDesc('episode_number')->orderByDesc('bite_id'); },
                     'latestTreatmentRecord',
                     'queues' => function ($qu) use ($followUpQueue) {
                         $followUpQueue($qu);
@@ -297,7 +297,7 @@ class AppointmentController extends Controller
                         $followUpAppointment($q);
                     },
                     'biteIntakes'   => function ($bi) { $bi->latest(); },
-                    'biteIncidents' => function ($bi) { $bi->orderByDesc('episode_number')->orderByDesc('bite_id'); },
+                    'biteIncidents' => function ($bi) { $bi->with('treatmentPlan')->orderByDesc('episode_number')->orderByDesc('bite_id'); },
                     'latestTreatmentRecord',
                 ]);
                 break;
@@ -313,7 +313,7 @@ class AppointmentController extends Controller
                         $followUpAppointment($app);
                     },
                     'biteIntakes'   => function ($bi) { $bi->latest(); },
-                    'biteIncidents' => function ($bi) { $bi->orderByDesc('episode_number')->orderByDesc('bite_id'); },
+                    'biteIncidents' => function ($bi) { $bi->with('treatmentPlan')->orderByDesc('episode_number')->orderByDesc('bite_id'); },
                     'queues' => function ($qu) {
                         $qu->where('status', 'completed')->whereDate('queue_date', Carbon::today())->latest();
                     },
@@ -323,7 +323,7 @@ class AppointmentController extends Controller
             default: // 'all'
                 $query->with([
                     'latestTreatmentRecord',
-                    'biteIncidents' => function ($bi) { $bi->orderByDesc('episode_number')->orderByDesc('bite_id'); },
+                    'biteIncidents' => function ($bi) { $bi->with('treatmentPlan')->orderByDesc('episode_number')->orderByDesc('bite_id'); },
                     'appointments'  => function ($app) use ($followUpAppointment) {
                         $app->whereIn('status', ['scheduled', 'missed', 'confirmed'])
                             ->orderByRaw('COALESCE(scheduled_date, appointment_date) ASC');

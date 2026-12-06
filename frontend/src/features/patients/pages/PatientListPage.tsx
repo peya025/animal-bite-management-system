@@ -49,6 +49,11 @@ import {
 
 // ─── Types ───────────────────────────────────────────────────
 import type { Patient } from '../types';
+import {
+  getCurrentEpisodeTreatmentRecord,
+  getLatestBiteIncident,
+  isBoosterEpisode,
+} from '../utils/station2FollowUpRouting';
 
 const formatDate = (d: string) =>
   new Date(d).toLocaleDateString('en-US', { year: 'numeric', month: 'short', day: 'numeric' });
@@ -1336,11 +1341,14 @@ export default function PatientList() {
         } else if (inactiveQueue.visit_type === 'booster') {
           station = 'Doctor Assessment Done';
         } else {
-          const latestRec = (p as any).latest_treatment_record;
+          const latestIncident = getLatestBiteIncident(p as any);
+          const isBooster = isBoosterEpisode(latestIncident);
+          const latestRec = getCurrentEpisodeTreatmentRecord(p as any);
           const dn = latestRec?.dose_number !== undefined && latestRec?.dose_number !== null
             ? Number(latestRec.dose_number)
             : null;
-          if (dn === 0) station = 'Day 0 Done';
+          if (dn === 0) station = isBooster ? 'Booster 1 Done' : 'Day 0 Done';
+          else if (dn === 3 && isBooster) station = 'Booster 2 Done';
           else if (dn === 90) station = 'Booster 1 Done';
           else if (dn === 365) station = 'Booster 2 Done';
           else if (dn !== null && dn > 0 && dn < 200) station = `Day ${dn} Done`;
@@ -1374,11 +1382,18 @@ export default function PatientList() {
       return false;
     });
 
+    const latestIncidentForLabel = getLatestBiteIncident(p as any);
+    const isBoosterForLabel = isBoosterEpisode(latestIncidentForLabel);
+
     const formatDoseLabel = (a: any) => {
       if (a.appointment_type === 'booster' || a.notes?.toLowerCase().includes('booster')) {
-        if (a.dose_number === 90 || a.notes?.toLowerCase().includes('day 0')) return 'Booster 1 (Day 0)';
-        if (a.dose_number === 365 || a.notes?.toLowerCase().includes('day 3')) return 'Booster 2 (Day 3)';
+        if (a.dose_number === 90 || a.dose_number === 0 || a.notes?.toLowerCase().includes('day 0')) return 'Booster 1 (Day 0)';
+        if (a.dose_number === 365 || a.dose_number === 3 || a.notes?.toLowerCase().includes('day 3')) return 'Booster 2 (Day 3)';
         return 'Rabies Booster';
+      }
+      if (isBoosterForLabel) {
+        if (a.dose_number === 0) return 'Booster 1 (Day 0)';
+        if (a.dose_number === 3) return 'Booster 2 (Day 3)';
       }
       if (a.dose_number !== undefined && a.dose_number !== null) {
         return `Day ${a.dose_number}`;
@@ -1463,13 +1478,13 @@ export default function PatientList() {
     }
 
     // 5. Administered Treatment Record Summary (when no pending appointments)
-    const record = (p as any).latest_treatment_record;
+    const record = getCurrentEpisodeTreatmentRecord(p as any) ?? (p as any).latest_treatment_record;
     if (record?.dose_number !== undefined && record?.dose_number !== null) {
       let doseName: string;
-      
-      // Map dose numbers to human-readable labels
+
+      // Map dose numbers to human-readable labels (episode-aware for doctor-ordered boosters)
       if (record.dose_number === 0) {
-        doseName = 'Day 0 (Initial) Done';
+        doseName = isBoosterForLabel ? 'Booster 1 Completed' : 'Day 0 (Initial) Done';
       } else if (record.dose_number === 365) {
         doseName = 'Booster 2 Completed';
       } else if (record.dose_number === 90) {
@@ -1479,7 +1494,7 @@ export default function PatientList() {
       } else if (record.dose_number === 7) {
         doseName = 'Day 7 Completed';
       } else if (record.dose_number === 3) {
-        doseName = 'Day 3 Completed';
+        doseName = isBoosterForLabel ? 'Booster 2 Completed' : 'Day 3 Completed';
       } else if (record.dose_number > 365) {
         doseName = 'All Boosters Completed';
       } else if (record.dose_number > 28) {

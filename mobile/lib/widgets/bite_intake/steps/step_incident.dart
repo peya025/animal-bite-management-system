@@ -304,7 +304,7 @@ class StepIncident extends StatelessWidget {
             const SizedBox(height: 10),
 
             if (municipalities.isNotEmpty) ...[
-              const IntakeFieldLabel('Barangay'),
+              IntakeFieldLabel(reqPlace ? 'Barangay *' : 'Barangay'),
               DropdownButtonFormField<String>(
                 isExpanded: true,
                 initialValue: selectedBarangayCode,
@@ -326,6 +326,16 @@ class StepIncident extends StatelessWidget {
                       ),
                     )
                     .toList(),
+                validator: (value) {
+                  if (!reqPlace) return null;
+                  if (selectedMunicipalityCode != null &&
+                      !loadingBarangays &&
+                      barangays.isNotEmpty &&
+                      (value == null || value.isEmpty)) {
+                    return 'Please select the barangay.';
+                  }
+                  return null;
+                },
                 onChanged:
                     isSubmitting ||
                         loadingBarangays ||

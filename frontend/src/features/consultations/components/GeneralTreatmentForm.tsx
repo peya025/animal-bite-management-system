@@ -337,12 +337,23 @@ export default function GeneralTreatmentForm(props: GeneralTreatmentFormProps) {
                   </div>
                   <div>
                     <span style={{ color: '#64748b', fontSize: 11 }}>Administration Status:</span>
-                    <div style={{ fontWeight: 600, color: hasAdministeredVaccine ? '#15803d' : '#b45309' }}>
+                    <div
+                      style={{
+                        fontWeight: 600,
+                        color: hasAdministeredVaccine
+                          ? '#15803d'
+                          : prev.outcome === 'Transferred/Referred'
+                            ? '#1d4ed8'
+                            : '#b45309',
+                      }}
+                    >
                       {hasAdministeredVaccine
                         ? 'Administered'
-                        : (pendingTreatmentSummary?.not_administered_reasons && Object.keys(pendingTreatmentSummary.not_administered_reasons).length > 0
-                            ? `Not Administered (${Object.values(pendingTreatmentSummary.not_administered_reasons).join('; ')})`
-                            : 'Pending / Not Administered (No doses given on previous visit)')}
+                        : prev.outcome === 'Transferred/Referred'
+                          ? 'Transferred / Referred Out (Form 3 Skipped)'
+                          : (pendingTreatmentSummary?.not_administered_reasons && Object.keys(pendingTreatmentSummary.not_administered_reasons).length > 0
+                              ? `Not Administered (${Object.values(pendingTreatmentSummary.not_administered_reasons).join('; ')})`
+                              : 'Pending / Not Administered (No doses given on previous visit)')}
                     </div>
                   </div>
                   {(prev.prophylaxis_orders?.notes || prev.reassessment_notes || prev.actions_taken || prev.referred_to) && (

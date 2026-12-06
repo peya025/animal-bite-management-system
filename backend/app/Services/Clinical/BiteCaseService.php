@@ -48,7 +48,13 @@ class BiteCaseService
             abort(404);
         }
 
-        if (!$patient->has_completed_primary) {
+        $latestIncident = $patient->biteIncidents()->latest('bite_date')->latest('bite_id')->first();
+        $isLatestEpisodeTransferredOut = $latestIncident && (
+            $latestIncident->status === 'transferred_out' ||
+            !empty($latestIncident->transferred_to_facility)
+        );
+
+        if (!$patient->has_completed_primary && !$isLatestEpisodeTransferredOut) {
             return [
                 'status' => 422,
                 'data' => [

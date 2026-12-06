@@ -461,9 +461,15 @@ class BiteIntakeController extends ChangeNotifier {
         (activePolicy.isIntakeFieldVisible('bite_date') &&
             selectedBiteDate != null &&
             DateUtils.dateOnly(selectedBiteDate!).isAfter(today));
+    final missingRequiredBarangay =
+        municipalities.isNotEmpty &&
+        selectedMunicipalityCode != null &&
+        !loadingBarangays &&
+        barangays.isNotEmpty &&
+        (selectedBarangayCode == null || selectedBarangayCode!.isEmpty);
     final invalidPlace =
         activePolicy.isIntakeFieldRequired('bite_place') &&
-        (buildBitePlace() == null);
+        (buildBitePlace() == null || missingRequiredBarangay);
     final invalidWash =
         activePolicy.isIntakeFieldRequired('site_washed') &&
         siteWashed == null;

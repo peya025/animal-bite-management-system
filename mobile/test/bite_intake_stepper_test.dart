@@ -67,6 +67,8 @@ void main() {
     await tapVisible(tester, find.text('Next: Incident details'));
     await tapVisible(tester, find.text('Select municipality'));
     await tapVisible(tester, find.text('Tagoloan').last);
+    await tapVisible(tester, find.text('Select barangay'));
+    await tapVisible(tester, find.text('Poblacion').last);
     await tapVisible(
       tester,
       find.descendant(
@@ -183,6 +185,8 @@ void main() {
     // Fill Step 2 required fields
     await tapVisible(tester, find.text('Select municipality'));
     await tapVisible(tester, find.text('Tagoloan').last);
+    await tapVisible(tester, find.text('Select barangay'));
+    await tapVisible(tester, find.text('Poblacion').last);
     await tapVisible(
       tester,
       find.descendant(
@@ -239,6 +243,8 @@ void main() {
       // Step 2 fields
       await tapVisible(tester, find.text('Select municipality'));
       await tapVisible(tester, find.text('Tagoloan').last);
+      await tapVisible(tester, find.text('Select barangay'));
+      await tapVisible(tester, find.text('Poblacion').last);
       await tapVisible(
         tester,
         find.descendant(
@@ -446,9 +452,11 @@ void main() {
       expect(find.text('Side of body'), findsNothing);
       expect(find.text('Select side'), findsNothing);
 
-      // Select municipality + site washed
+      // Select municipality + barangay + site washed
       await tapVisible(tester, find.text('Select municipality'));
       await tapVisible(tester, find.text('Tagoloan').last);
+      await tapVisible(tester, find.text('Select barangay'));
+      await tapVisible(tester, find.text('Poblacion').last);
       await tapVisible(
         tester,
         find.descendant(

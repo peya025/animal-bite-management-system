@@ -1,5 +1,6 @@
 export interface BiteMapCase {
   bite_id: number;
+  patient_id?: number;
   case_number: string;
   bite_date: string;
   latitude: number;

@@ -661,7 +661,20 @@ export default function VaccinationRecordForm({ open, entry, onClose, onSave, re
       const consultation = cardRes?.data?.latest_consultation;
       setLatestConsultation(consultation || null);
       setPreviousConsultations(cardRes?.data?.previous_consultations || []);
-      setDoctorPlanType(incidentRes?.data?.incident?.treatment_plan?.plan_type || consultation?.treatment_plan || bite?.treatment_plan?.plan_type || '');
+      setDoctorPlanType(
+        incidentRes?.data?.incident?.treatment_plan?.plan_type ||
+        incidentRes?.data?.treatment_plan?.plan_type ||
+        incidentRes?.data?.treatmentPlan?.plan_type ||
+        cardBite?.treatment_plan?.plan_type ||
+        cardBite?.treatmentPlan?.plan_type ||
+        bite?.treatment_plan?.plan_type ||
+        bite?.treatmentPlan?.plan_type ||
+        entry?.incident?.treatment_plan?.plan_type ||
+        entry?.incident?.treatmentPlan?.plan_type ||
+        consultation?.prophylaxis_orders?.consultation_treatment_plan ||
+        consultation?.treatment_plan ||
+        ''
+      );
       const appointments = apptRes?.data?.data || [];
       const records: ExistingVaccinationRecord[] = vacRes?.data?.vaccination_records || [];
 

@@ -423,9 +423,11 @@ void main() {
         findsNothing,
       );
 
-      // Select municipality, site_washed = No, exposure, body-part group
+      // Select municipality, barangay, site_washed = No, exposure, body-part group
       await tapVisible(tester, find.text('Select municipality'));
       await tapVisible(tester, find.text('Tagoloan').last);
+      await tapVisible(tester, find.text('Select barangay'));
+      await tapVisible(tester, find.text('Poblacion').last);
       await tapVisible(
         tester,
         find.descendant(
@@ -506,6 +508,8 @@ void main() {
       await tapVisible(tester, find.text('Next: Incident details'));
       await tapVisible(tester, find.text('Select municipality'));
       await tapVisible(tester, find.text('Tagoloan').last);
+      await tapVisible(tester, find.text('Select barangay'));
+      await tapVisible(tester, find.text('Poblacion').last);
       await tapVisible(tester, find.text('Transdermal bite'));
       await tapVisible(tester, find.text('Upper extremities (arm or hand)'));
 

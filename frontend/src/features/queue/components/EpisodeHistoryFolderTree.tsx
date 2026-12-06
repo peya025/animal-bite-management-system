@@ -876,28 +876,46 @@ export default function EpisodeHistoryFolderTree({
                     </Typography>
 
                     {/* Soft status pill */}
-                    <Box
-                      component="span"
-                      sx={{
-                        px: 1.1,
-                        py: 0.25,
-                        borderRadius: 999,
-                        fontSize: 11.5,
-                        fontWeight: 600,
-                        lineHeight: 1.4,
-                        bgcolor: isCurrent
-                          ? isDark
-                            ? 'rgba(16, 185, 129, 0.16)'
-                            : '#dcfce7'
-                          : isDark
-                            ? 'rgba(148, 163, 184, 0.14)'
-                            : '#f1f5f9',
-                        color: isCurrent ? accentGreen : textMuted,
-                        textTransform: 'capitalize',
-                      }}
-                    >
-                      {isCurrent ? 'Current' : (episode.status || 'Recorded').replaceAll('_', ' ')}
-                    </Box>
+                    {!isTransferred ? (
+                      <Box
+                        component="span"
+                        sx={{
+                          px: 1.1,
+                          py: 0.25,
+                          borderRadius: 999,
+                          fontSize: 11.5,
+                          fontWeight: 600,
+                          lineHeight: 1.4,
+                          bgcolor: isCurrent
+                            ? isDark
+                              ? 'rgba(16, 185, 129, 0.16)'
+                              : '#dcfce7'
+                            : isDark
+                              ? 'rgba(148, 163, 184, 0.14)'
+                              : '#f1f5f9',
+                          color: isCurrent ? accentGreen : textMuted,
+                          textTransform: 'capitalize',
+                        }}
+                      >
+                        {isCurrent ? 'Current' : (episode.status || 'Recorded').replaceAll('_', ' ')}
+                      </Box>
+                    ) : (
+                      <Box
+                        component="span"
+                        sx={{
+                          px: 1.1,
+                          py: 0.25,
+                          borderRadius: 999,
+                          fontSize: 11.5,
+                          fontWeight: 600,
+                          lineHeight: 1.4,
+                          bgcolor: isDark ? 'rgba(148, 163, 184, 0.14)' : '#f1f5f9',
+                          color: textMuted,
+                        }}
+                      >
+                        Closed
+                      </Box>
+                    )}
 
                     {/* Soft category pill */}
                     {catBadge && (
@@ -986,9 +1004,11 @@ export default function EpisodeHistoryFolderTree({
                       Reprint slip
                     </Button>
                   )}
-                  <Button size="small" variant="outlined" onClick={() => onOpenEpisode(episode, 'form3')} sx={strokeButtonSx}>
-                    View Form 3
-                  </Button>
+                  {(!isTransferred || completedDoses > 0) && (
+                    <Button size="small" variant="outlined" onClick={() => onOpenEpisode(episode, 'form3')} sx={strokeButtonSx}>
+                      View Form 3
+                    </Button>
+                  )}
                 </Box>
               </Box>
 

@@ -1219,5 +1219,68 @@ class TriageDoctorAndReExposureTest extends TestCase
         $this->assertSame('Bite Consultation', $row['next_appointment']['label']);
         $this->assertSame('confirmed', $row['next_appointment']['status']);
     }
+
+    public function test_transferred_patient_can_register_new_exposure_as_episode_2_with_clean_form_2(): void
+    {
+        $clinic = $this->createClinic();
+        $staff = $this->createStaff($clinic, 'registration');
+
+        $patient = Patient::create([
+            'clinic_id' => $clinic->id,
+            'patient_number' => 'P-2026-TRANS-EP2',
+            'first_name' => 'Cyrill',
+            'last_name' => 'Transferred',
+            'birthdate' => '2003-01-01',
+            'gender' => 'Male',
+        ]);
+
+        // Episode 1: Transferred/Referred out (0 vaccine doses administered)
+        $episode1 = BiteIncident::create([
+            'clinic_id' => $clinic->id,
+            'patient_id' => $patient->patient_id,
+            'episode_number' => 1,
+            'episode_type' => 'primary',
+            'bite_date' => Carbon::yesterday()->toDateString(),
+            'severity' => 'severe',
+            'status' => 'transferred_out',
+            'transferred_to_facility' => 'NMMC',
+            'created_by' => $staff->id,
+        ]);
+
+        TreatmentRecord::create([
+            'clinic_id' => $clinic->id,
+            'patient_id' => $patient->patient_id,
+            'bite_id' => $episode1->bite_id,
+            'dose_number' => null,
+            'status' => 'completed',
+            'nature_of_visit' => 'new_consultation',
+            'diagnosis' => 'Category III Exposure',
+            'referred_to' => 'NMMC',
+            'outcome' => 'Transferred/Referred',
+            'consultation_date' => Carbon::yesterday()->toDateString(),
+        ]);
+
+        Sanctum::actingAs($staff);
+
+        $response = $this->postJson('/api/cases/new-exposure', [
+            'patient_id' => $patient->patient_id,
+            'bite_date' => Carbon::today()->toDateString(),
+        ]);
+
+        $response->assertCreated();
+
+        $episode2 = BiteIncident::where('patient_id', $patient->patient_id)
+            ->orderByDesc('episode_number')
+            ->first();
+        $this->assertNotNull($episode2);
+        $this->assertSame(2, (int) $episode2->episode_number);
+        $this->assertNotSame($episode1->bite_id, $episode2->bite_id);
+
+        // Verify Form 2 for Episode 2 has NO prior Episode 1 referral consultations leaked into it
+        $form2Res = $this->getJson("/api/treatment-records/patient/{$patient->patient_id}?bite_id={$episode2->bite_id}");
+        $form2Res->assertOk();
+        $form2Res->assertJsonCount(0, 'previous_consultations');
+        $form2Res->assertJsonPath('active_bite_incident.bite_id', $episode2->bite_id);
+    }
 }
 

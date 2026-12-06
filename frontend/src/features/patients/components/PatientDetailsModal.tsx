@@ -1129,7 +1129,39 @@ export default function PatientDetailsModal({
             />
           </Box>
         );
-      case 'form3':
+      case 'form3': {
+        const isCurrentEpTransferred = Boolean(
+          currentEp && (currentEp.status === 'transferred_out' || currentEp.transferred_to_facility)
+        );
+        const currentEpRecords: any[] = currentEp?.treatment_records || currentEp?.treatmentRecords || [];
+        const hasCurrentEpDoses = currentEpRecords.some(
+          (r: any) => !r.voided_at && r.dose_number !== null && r.dose_number !== undefined && (r.status === 'completed' || Boolean(r.treatment_date))
+        );
+        if (isCurrentEpTransferred && !hasCurrentEpDoses) {
+          return (
+            <Box sx={{ p: 3 }}>
+              <Box
+                sx={{
+                  p: 2.5,
+                  borderRadius: 2,
+                  border: '1px solid #bfdbfe',
+                  bgcolor: '#eff6ff',
+                  color: '#1e40af',
+                }}
+              >
+                <Typography sx={{ fontWeight: 700, fontSize: 14, mb: 0.5 }}>
+                  Episode #{currentEp?.episode_number || 1} Closed — Transferred / Referred
+                </Typography>
+                <Typography sx={{ fontSize: 13, color: '#1d4ed8' }}>
+                  Patient was transferred to{' '}
+                  <strong>{currentEp?.transferred_to_facility || 'an external facility'}</strong>. Form 3 vaccination
+                  administration was skipped for this episode. Any new bite consultation will start a separate Episode{' '}
+                  #{(Number(currentEp?.episode_number || 1)) + 1}.
+                </Typography>
+              </Box>
+            </Box>
+          );
+        }
         return (
           <Box sx={{ p: 3 }}>
             <ReadOnlyBanner />
@@ -1143,6 +1175,7 @@ export default function PatientDetailsModal({
             />
           </Box>
         );
+      }
       default:
         return null;
     }

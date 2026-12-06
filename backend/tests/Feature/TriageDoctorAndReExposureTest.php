@@ -1021,5 +1021,122 @@ class TriageDoctorAndReExposureTest extends TestCase
             'outcome' => null,
         ]);
     }
+
+    public function test_latest_treatment_record_returns_current_episode_day_0_instead_of_prior_episode_day_7(): void
+    {
+        $clinic = $this->createClinic();
+        $staff = $this->createStaff($clinic, 'registration');
+
+        $patient = Patient::create([
+            'clinic_id' => $clinic->id,
+            'patient_number' => 'P-2026-REEXP-TEST',
+            'first_name' => 'Maria',
+            'last_name' => 'ReExposure',
+            'birthdate' => '2001-01-01',
+            'gender' => 'Female',
+        ]);
+
+        // Episode 1: Completed full series (Day 0, Day 3, Day 7) in the past
+        $episode1 = BiteIncident::create([
+            'clinic_id' => $clinic->id,
+            'patient_id' => $patient->patient_id,
+            'episode_number' => 1,
+            'episode_type' => 'primary',
+            'bite_date' => '2026-06-01',
+            'status' => 'completed',
+            'created_by' => $staff->id,
+        ]);
+
+        TreatmentRecord::create([
+            'clinic_id' => $clinic->id,
+            'patient_id' => $patient->patient_id,
+            'bite_id' => $episode1->bite_id,
+            'dose_number' => 0,
+            'status' => 'completed',
+            'treatment_date' => '2026-06-01',
+            'administered_at' => '2026-06-01 09:00:00',
+        ]);
+        TreatmentRecord::create([
+            'clinic_id' => $clinic->id,
+            'patient_id' => $patient->patient_id,
+            'bite_id' => $episode1->bite_id,
+            'dose_number' => 3,
+            'status' => 'completed',
+            'treatment_date' => '2026-06-04',
+            'administered_at' => '2026-06-04 09:00:00',
+        ]);
+        TreatmentRecord::create([
+            'clinic_id' => $clinic->id,
+            'patient_id' => $patient->patient_id,
+            'bite_id' => $episode1->bite_id,
+            'dose_number' => 7,
+            'status' => 'completed',
+            'treatment_date' => '2026-06-08',
+            'administered_at' => '2026-06-08 09:00:00',
+        ]);
+
+        // Episode 2: New re-exposure with only Day 0 completed so far
+        $episode2 = BiteIncident::create([
+            'clinic_id' => $clinic->id,
+            'patient_id' => $patient->patient_id,
+            'episode_number' => 2,
+            'episode_type' => 're_exposure',
+            'bite_date' => '2026-12-05',
+            'status' => 'active',
+            'created_by' => $staff->id,
+        ]);
+
+        $ep2Day0 = TreatmentRecord::create([
+            'clinic_id' => $clinic->id,
+            'patient_id' => $patient->patient_id,
+            'bite_id' => $episode2->bite_id,
+            'dose_number' => 0,
+            'status' => 'completed',
+            'treatment_date' => '2026-12-05',
+            'administered_at' => '2026-12-06 14:00:00',
+        ]);
+
+        // Scheduled future Day 3 and a voided Day 3 must NOT override Day 0
+        TreatmentRecord::create([
+            'clinic_id' => $clinic->id,
+            'patient_id' => $patient->patient_id,
+            'bite_id' => $episode2->bite_id,
+            'dose_number' => 3,
+            'status' => 'scheduled',
+            'scheduled_date' => '2026-12-09',
+        ]);
+        TreatmentRecord::create([
+            'clinic_id' => $clinic->id,
+            'patient_id' => $patient->patient_id,
+            'bite_id' => $episode2->bite_id,
+            'dose_number' => 3,
+            'status' => 'completed',
+            'treatment_date' => '2026-12-06',
+            'administered_at' => '2026-12-06 15:00:00',
+            'voided_at' => '2026-12-06 15:05:00',
+        ]);
+
+        // Verify both eager-loaded (used by /api/patients) and lazy-loaded relations
+        $loaded = Patient::with('latestTreatmentRecord')->findOrFail($patient->patient_id);
+        $this->assertNotNull($loaded->latestTreatmentRecord);
+        $this->assertSame($ep2Day0->treatment_id, $loaded->latestTreatmentRecord->treatment_id);
+        $this->assertSame(0, (int) $loaded->latestTreatmentRecord->dose_number);
+        $this->assertSame($episode2->bite_id, $loaded->latestTreatmentRecord->bite_id);
+
+        // Once Episode 2 Day 3 is completed, latestTreatmentRecord advances to Day 3
+        $ep2Day3 = TreatmentRecord::create([
+            'clinic_id' => $clinic->id,
+            'patient_id' => $patient->patient_id,
+            'bite_id' => $episode2->bite_id,
+            'dose_number' => 3,
+            'status' => 'completed',
+            'treatment_date' => '2026-12-09',
+            'administered_at' => '2026-12-09 10:00:00',
+        ]);
+
+        $reloaded = Patient::with('latestTreatmentRecord')->findOrFail($patient->patient_id);
+        $this->assertSame($ep2Day3->treatment_id, $reloaded->latestTreatmentRecord->treatment_id);
+        $this->assertSame(3, (int) $reloaded->latestTreatmentRecord->dose_number);
+    }
 }
 

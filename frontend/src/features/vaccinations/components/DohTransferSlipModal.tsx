@@ -653,22 +653,22 @@ export function DohTransferSlipModal({
               >
                 <thead>
                   <tr style={{ backgroundColor: '#f9f9f9', borderBottom: '1px solid #cccccc' }}>
-                    <th style={{ width: '13%', padding: '7px 8px', textAlign: 'left', fontWeight: 700, color: '#222222' }}>
+                    <th style={{ width: '13%', padding: '7px 8px', textAlign: 'left', fontWeight: 700, color: '#222222', whiteSpace: 'normal', overflowWrap: 'break-word', wordBreak: 'break-word' }}>
                       Dose
                     </th>
-                    <th style={{ width: '15%', padding: '7px 8px', textAlign: 'left', fontWeight: 700, color: '#222222' }}>
+                    <th style={{ width: '15%', padding: '7px 8px', textAlign: 'left', fontWeight: 700, color: '#222222', whiteSpace: 'normal', overflowWrap: 'break-word', wordBreak: 'break-word' }}>
                       Date Given
                     </th>
-                    <th style={{ width: '21%', padding: '7px 8px', textAlign: 'left', fontWeight: 700, color: '#222222' }}>
+                    <th style={{ width: '21%', padding: '7px 8px', textAlign: 'left', fontWeight: 700, color: '#222222', whiteSpace: 'normal', overflowWrap: 'break-word', wordBreak: 'break-word' }}>
                       Vaccine Brand
                     </th>
-                    <th style={{ width: '11%', padding: '7px 8px', textAlign: 'left', fontWeight: 700, color: '#222222' }}>
+                    <th style={{ width: '11%', padding: '7px 8px', textAlign: 'left', fontWeight: 700, color: '#222222', whiteSpace: 'normal', overflowWrap: 'break-word', wordBreak: 'break-word' }}>
                       Route
                     </th>
-                    <th style={{ width: '16%', padding: '7px 8px', textAlign: 'left', fontWeight: 700, color: '#222222' }}>
+                    <th style={{ width: '16%', padding: '7px 8px', textAlign: 'left', fontWeight: 700, color: '#222222', whiteSpace: 'normal', overflowWrap: 'break-word', wordBreak: 'break-word' }}>
                       Batch / Lot #
                     </th>
-                    <th style={{ width: '24%', padding: '7px 8px', textAlign: 'left', fontWeight: 700, color: '#222222' }}>
+                    <th style={{ width: '24%', padding: '7px 8px', textAlign: 'left', fontWeight: 700, color: '#222222', whiteSpace: 'normal', overflowWrap: 'break-word', wordBreak: 'break-word' }}>
                       Administered By / Facility
                     </th>
                   </tr>

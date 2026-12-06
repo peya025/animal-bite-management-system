@@ -118,7 +118,9 @@ export default function PrintableForm({ record, mode = 'filled' }: PrintableForm
     patientName, age, dob, address, formattedSex, formattedCat, exposureDate, placeOfExposure,
     chosenModes, chosenParts, animalLabel, hasPastBite, pastBiteDates, pepCompleted,
     d0Rec, d3Rec, d7Rec, d28Rec, b1Rec, b2Rec, rigRec, ttRec, atsRec,
-    rigGiven, ttGiven, atsGiven, treatmentStartDate, apt3, apt7, apt28, rigCalculatedMl,
+    rigGiven, ttGiven, atsGiven, rigLabel, atsLabel,
+    extraProphylaxisGiven, extraVaccineDosesGiven,
+    treatmentStartDate, apt3, apt7, apt28, rigCalculatedMl,
     icd10Code,
   } = deriveTreatmentCard(record);
 
@@ -563,11 +565,16 @@ export default function PrintableForm({ record, mode = 'filled' }: PrintableForm
               {/* Booster 2 */}
               {renderTableRow('Booster 2', b2Rec)}
 
-              {/* ERIG */}
+              {/* Any additional vaccine doses */}
+              {!isBlank && extraVaccineDosesGiven.map((rec, idx) =>
+                renderTableRow(rec.period || (rec.dose_number !== undefined ? `Day ${rec.dose_number}` : `Dose ${idx + 1}`), rec)
+              )}
+
+              {/* ERIG / HRIG */}
               <tr style={{ minHeight: '21px' }}>
                 <td style={{ border: '1px solid #000', padding: '2px 6px', fontWeight: 600 }}>
                   <div style={{ display: 'flex', alignItems: 'baseline', gap: '4px', width: '100%', minWidth: 0 }}>
-                    <span style={{ flexShrink: 0 }}>ERIG</span>
+                    <span style={{ flexShrink: 0 }}>{rigLabel}</span>
                     <span
                       style={{
                         borderBottom: '1px solid #000',
@@ -616,9 +623,9 @@ export default function PrintableForm({ record, mode = 'filled' }: PrintableForm
                 </td>
               </tr>
 
-              {/* ATS */}
+              {/* ATS / TIG */}
               <tr style={{ minHeight: '21px' }}>
-                <td style={{ border: '1px solid #000', padding: '2px 6px', fontWeight: 600 }}>ATS</td>
+                <td style={{ border: '1px solid #000', padding: '2px 6px', fontWeight: 600 }}>{atsLabel}</td>
                 <td style={{ border: '1px solid #000', padding: '2px 4px', textAlign: 'center' }}>
                   {!isBlank && atsGiven ? (atsRec?.route || 'IM') : ''}
                 </td>
@@ -632,6 +639,31 @@ export default function PrintableForm({ record, mode = 'filled' }: PrintableForm
                   {!isBlank && atsGiven ? renderSignature(atsRec) : ''}
                 </td>
               </tr>
+
+              {/* Any additional prophylaxis doses */}
+              {!isBlank && extraProphylaxisGiven.map((rec, idx) => {
+                const label = rec.medication_given || rec.vaccine_brand || rec.period || `Prophylaxis ${idx + 1}`;
+                const doseAmount = rec.dosage_ml ? ` ${rec.dosage_ml} ml` : rec.dose_iu ? ` ${rec.dose_iu} IU` : '';
+                return (
+                  <tr key={`extra-proph-${rec.treatment_id || idx}`} style={{ minHeight: '21px' }}>
+                    <td style={{ border: '1px solid #000', padding: '2px 6px', fontWeight: 600 }}>
+                      {label}{doseAmount ? <span style={{ fontWeight: 400 }}>{doseAmount}</span> : null}
+                    </td>
+                    <td style={{ border: '1px solid #000', padding: '2px 4px', textAlign: 'center' }}>
+                      {rec.route === 'wound_infiltration' ? 'Wound Infiltration' : (rec.route || 'IM')}
+                    </td>
+                    <td style={{ border: '1px solid #000', padding: '2px 4px', textAlign: 'center' }}>
+                      {rec.treatment_date ? formatDate(rec.treatment_date) : ''}
+                    </td>
+                    <td style={{ border: '1px solid #000', padding: '2px 4px', textAlign: 'center' }}>
+                      {getStaffName(rec)}
+                    </td>
+                    <td style={{ border: '1px solid #000', padding: '2px 4px', textAlign: 'center' }}>
+                      {renderSignature(rec)}
+                    </td>
+                  </tr>
+                );
+              })}
             </tbody>
           </table>
         </div>

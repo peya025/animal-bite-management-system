@@ -200,12 +200,17 @@ class PrintDocumentService
             ->first();
 
         $vaccineDoses = $episodeRecords
-            ->filter(fn ($r) => $r->dose_number !== null && (int) $r->dose_number < 200)
+            ->filter(fn ($r) => $r->dose_number !== null
+                && (int) $r->dose_number < 200
+                && $r->status !== 'cancelled'
+                && $r->outcome !== 'not_administered')
             ->sortBy(['dose_number', 'treatment_id'])
             ->values();
 
         $prophylaxisRecords = $episodeRecords
-            ->filter(fn ($r) => !empty($r->medication_given) || in_array((int) ($r->dose_number ?? -1), [200, 201, 300, 400, 401], true))
+            ->filter(fn ($r) => (!empty($r->medication_given) || in_array((int) ($r->dose_number ?? -1), [200, 201, 300, 400, 401], true))
+                && $r->status !== 'cancelled'
+                && $r->outcome !== 'not_administered')
             ->sortBy('treatment_id')
             ->values();
 

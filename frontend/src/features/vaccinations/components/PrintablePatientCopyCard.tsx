@@ -89,53 +89,93 @@ export default function PrintablePatientCopyCard({
     ? clean(derived.rigRec?.external_facility_name || derived.rigRec?.injection_site || clinic?.name || '')
     : '';
 
-  // Dose records for Day 0, Day 3, Day 7, Day 28
+  // Dose records for Day 0, Day 3, Day 7, Day 28 (plus Boosters & any extra doses)
   const primaryDoses: { label: string; rec?: PrintableTreatmentRecord; sched?: string }[] = [
     { label: 'Day 0', rec: derived.d0Rec },
     { label: 'Day 3', rec: derived.d3Rec, sched: derived.apt3?.appointment_date },
     { label: 'Day 7', rec: derived.d7Rec, sched: derived.apt7?.appointment_date },
     { label: 'Day 28', rec: derived.d28Rec, sched: derived.apt28?.appointment_date },
+    ...(derived.hasB1 || derived.b1Rec ? [{ label: 'Booster 1', rec: derived.b1Rec }] : []),
+    ...(derived.hasB2 || derived.b2Rec ? [{ label: 'Booster 2', rec: derived.b2Rec }] : []),
+    ...(!isBlank
+      ? derived.extraVaccineDosesGiven.map((rec, idx) => ({
+          label: rec.period || (rec.dose_number !== undefined ? `Day ${rec.dose_number}` : `Dose ${idx + 1}`),
+          rec,
+        }))
+      : []),
   ];
 
+  const givenDoses = primaryDoses
+    .map((d) => d.rec)
+    .filter((r): r is PrintableTreatmentRecord => isRecordGiven(r));
+
   const firstGivenDose =
-    primaryDoses.find((d) => isRecordGiven(d.rec))?.rec ||
+    givenDoses[0] ||
     derived.d0Rec ||
     derived.d3Rec ||
     derived.d7Rec ||
-    derived.d28Rec;
+    derived.d28Rec ||
+    derived.b1Rec ||
+    derived.b2Rec;
 
-  // Route
-  const routeVal = (firstGivenDose?.route || '').trim().toUpperCase();
-  const isID = !isBlank && routeVal === 'ID';
-  const isIM = !isBlank && routeVal === 'IM';
-
-  // Vaccine Brand & Generic
-  const brandRaw = clean(
-    firstGivenDose?.vaccine_brand ||
-      record?.latest_consultation?.prescribed_vaccine_type ||
-      '',
+  // Route (aggregate across all given doses)
+  const routeVals = new Set(
+    (givenDoses.length > 0 ? givenDoses : [firstGivenDose].filter(Boolean))
+      .map((r) => (r?.route || '').trim().toUpperCase())
+      .filter(Boolean),
   );
-  const brandLower = brandRaw.toLowerCase();
-  const isVerorab = !isBlank && brandLower.includes('verorab');
-  const isSpeeda = !isBlank && brandLower.includes('speeda');
-  const isVaxirab = !isBlank && brandLower.includes('vaxirab');
-  const otherBrandNote =
-    !isBlank && brandRaw && !isVerorab && !isSpeeda && !isVaxirab ? brandRaw : '';
+  const isID = !isBlank && routeVals.has('ID');
+  const isIM = !isBlank && routeVals.has('IM');
 
-  const genericRaw = clean(firstGivenDose?.vaccine_generic || '');
-  const genericLower = genericRaw.toLowerCase();
-  const isPvrv = !isBlank && (genericLower.includes('pvrv') || isVerorab || isSpeeda);
-  const isPcec = !isBlank && (genericLower.includes('pcec') || isVaxirab);
+  // Vaccine Brand & Generic (aggregate across all given doses)
+  const allBrands = Array.from(
+    new Set(
+      [
+        ...givenDoses.map((r) => clean(r.vaccine_brand)),
+        givenDoses.length === 0 ? clean(firstGivenDose?.vaccine_brand || record?.latest_consultation?.prescribed_vaccine_type || '') : '',
+      ].filter(Boolean),
+    ),
+  );
+  const allBrandsLower = allBrands.map((b) => b.toLowerCase());
+  const isVerorab = !isBlank && allBrandsLower.some((b) => b.includes('verorab'));
+  const isSpeeda = !isBlank && allBrandsLower.some((b) => b.includes('speeda'));
+  const isVaxirab = !isBlank && allBrandsLower.some((b) => b.includes('vaxirab'));
+  const otherBrands = !isBlank
+    ? allBrands.filter((b) => {
+        const low = b.toLowerCase();
+        return !low.includes('verorab') && !low.includes('speeda') && !low.includes('vaxirab');
+      })
+    : [];
+  const otherBrandNote = otherBrands.join(', ');
 
-  const batchLotNo = !isBlank ? clean(firstGivenDose?.batch_no || firstGivenDose?.batch_number) : '';
-  const expirationDate =
-    !isBlank && firstGivenDose?.expiration_date
-      ? clean(formatDate(firstGivenDose.expiration_date))
-      : '';
+  const allGenericsLower = (givenDoses.length > 0 ? givenDoses : [firstGivenDose].filter(Boolean))
+    .map((r) => clean(r?.vaccine_generic).toLowerCase())
+    .filter(Boolean);
+  const isPvrv = !isBlank && (allGenericsLower.some((g) => g.includes('pvrv')) || isVerorab || isSpeeda);
+  const isPcec = !isBlank && (allGenericsLower.some((g) => g.includes('pcec')) || isVaxirab);
+
+  const batchLotNo = !isBlank
+    ? Array.from(
+        new Set(
+          (givenDoses.length > 0 ? givenDoses : [firstGivenDose].filter(Boolean))
+            .map((r) => clean(r?.batch_no || r?.batch_number))
+            .filter(Boolean),
+        ),
+      ).join(', ')
+    : '';
+  const expirationDate = !isBlank
+    ? Array.from(
+        new Set(
+          (givenDoses.length > 0 ? givenDoses : [firstGivenDose].filter(Boolean))
+            .map((r) => (r?.expiration_date ? clean(formatDate(r.expiration_date)) : ''))
+            .filter(Boolean),
+        ),
+      ).join(', ')
+    : '';
 
   // Outcome of vaccination
-  const givenCount = primaryDoses.filter((d) => isRecordGiven(d.rec)).length;
-  const requiredDoses = derived.hasD28 ? 4 : 3;
+  const givenCount = givenDoses.length;
+  const requiredDoses = derived.hasB2 ? 2 : derived.hasB1 ? 1 : derived.hasD28 ? 4 : 3;
   const isComplete = !isBlank && givenCount >= requiredDoses;
   const isIncomplete = !isBlank && givenCount > 0 && givenCount < requiredDoses;
 
@@ -153,9 +193,10 @@ export default function PrintablePatientCopyCard({
     ? Array.from(
         new Set(
           [
-            derived.rigGiven ? (derived.rigRec?.medication_given || 'ERIG') : '',
+            derived.rigGiven ? (derived.rigRec?.medication_given || derived.rigLabel) : '',
             derived.ttGiven ? (derived.ttRec?.medication_given || 'TT') : '',
-            derived.atsGiven ? (derived.atsRec?.medication_given || 'ATS') : '',
+            derived.atsGiven ? (derived.atsRec?.medication_given || derived.atsLabel) : '',
+            ...derived.extraProphylaxisGiven.map((r) => r.medication_given || r.vaccine_brand || '').filter(Boolean),
             clean(record?.latest_consultation?.medication_treatment),
           ].filter(Boolean),
         ),

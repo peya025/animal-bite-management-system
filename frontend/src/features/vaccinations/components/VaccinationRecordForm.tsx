@@ -845,7 +845,13 @@ export default function VaccinationRecordForm({ open, entry, onClose, onSave, re
       const initialDoses = createInitialDoses(baseDoseDate);
       const mappedDoses = initialDoses.map(dose => {
         const doseNumber = PERIOD_TO_DOSE_NUMBER[dose.period];
-        const record = records.find((item) => DOSE_NUMBER_TO_PERIOD[item.dose_number] === dose.period);
+        const matchingRecords = records.filter(
+          (item) => !item.voided_at && DOSE_NUMBER_TO_PERIOD[item.dose_number] === dose.period,
+        );
+        const record =
+          matchingRecords.find((item) => (item.status === 'completed' || Boolean(item.treatment_date)) && item.status !== 'scheduled' && item.status !== 'cancelled') ||
+          matchingRecords.find((item) => item.status !== 'cancelled') ||
+          matchingRecords[0];
         const appointment = appointments.find((a: any) => a.dose_number === doseNumber);
 
         const isCompletedRecord = Boolean(
@@ -1630,13 +1636,19 @@ export default function VaccinationRecordForm({ open, entry, onClose, onSave, re
         ? ['Day 0', 'Day 3', 'Day 7']
         : null;
 
-  const candidateDoseList = (isCategory1 || doctorPlanType === 'no_vaccine')
+  const baseCandidateDoses = (isCategory1 || doctorPlanType === 'no_vaccine')
     ? []
     : orderedDosePeriods
     ? doses.filter(d => orderedDosePeriods.includes(d.period))
     : (manualReExposure || currentIncident?.episode_type === 're_exposure' || entry?.episode_type === 're_exposure'
     ? doses.filter(d => ['Day 0', 'Day 3'].includes(d.period))
     : showFullSchedule ? doses : doses.filter(d => ['Day 0', 'Day 3', 'Day 7'].includes(d.period)));
+
+  const candidateDoseList = doses.filter(
+    (d) =>
+      baseCandidateDoses.some((b) => b.period === d.period) ||
+      Boolean(d.is_completed || d.inventory_linked || d.scheduled_date),
+  );
 
   const PREREQ: Record<string, string> = {
     'Day 3':     'Day 0',
@@ -2410,8 +2422,8 @@ export default function VaccinationRecordForm({ open, entry, onClose, onSave, re
         )}
       </FormSection>
 
-      {/* PROPHYLAXIS (ATS / TT / RIG) ADMINISTRATION IF PRESCRIBED */}
-      {hasAnyProphylaxisOrder(latestConsultation?.prophylaxis_orders) && (
+      {/* PROPHYLAXIS (ATS / TT / RIG) ADMINISTRATION IF PRESCRIBED OR RECORDED */}
+      {(hasAnyProphylaxisOrder(latestConsultation?.prophylaxis_orders) || prophylaxisRecords.length > 0) && (
         <div style={{ marginTop: 24, borderTop: '1px solid var(--border-color, #e5e7eb)', paddingTop: 20 }}>
           <ProphylaxisAdministrationSection
             orders={latestConsultation?.prophylaxis_orders}

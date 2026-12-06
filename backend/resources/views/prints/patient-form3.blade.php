@@ -501,8 +501,15 @@
             </thead>
             <tbody>
                 @forelse($doses as $dose)
+                    @php
+                        $doseLabel = match ((int) $dose->dose_number) {
+                            90, 100 => 'Booster 1',
+                            101, 365 => 'Booster 2',
+                            default => 'Day ' . $dose->dose_number,
+                        };
+                    @endphp
                     <tr>
-                        <td><strong>Day {{ $dose->dose_number }}</strong></td>
+                        <td><strong>{{ $doseLabel }}</strong></td>
                         <td>{{ $dose->treatment_date ? $fmtDate($dose->treatment_date) : ($dose->scheduled_date ? 'Sched: ' . $fmtDate($dose->scheduled_date) : '—') }}</td>
                         <td>{{ $dose->vaccine_brand ?: ($dose->vaccine_generic ?: '—') }}</td>
                         <td>{{ trim(implode(' / ', array_filter([$dose->route, $dose->injection_site]))) ?: '—' }}</td>

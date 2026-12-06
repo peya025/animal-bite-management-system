@@ -15,6 +15,8 @@ class AppointmentEmailEvents
 {
     private static bool $suppressCreatedObserver = false;
 
+    private static bool $suppressUpdatedObserver = false;
+
     public static function withoutCreatedObserver(callable $callback): mixed
     {
         $previous = self::$suppressCreatedObserver;
@@ -29,6 +31,22 @@ class AppointmentEmailEvents
     public static function isCreatedObserverSuppressed(): bool
     {
         return self::$suppressCreatedObserver;
+    }
+
+    public static function withoutUpdatedObserver(callable $callback): mixed
+    {
+        $previous = self::$suppressUpdatedObserver;
+        self::$suppressUpdatedObserver = true;
+        try {
+            return $callback();
+        } finally {
+            self::$suppressUpdatedObserver = $previous;
+        }
+    }
+
+    public static function isUpdatedObserverSuppressed(): bool
+    {
+        return self::$suppressUpdatedObserver;
     }
 
     public static function snapshot(Appointment $appointment): array
@@ -119,8 +137,9 @@ class AppointmentEmailEvents
             return;
         }
         $body = 'Hello '.$patient->first_name.'. Your clinic appointment has been '.$event.'. Date: '.$snapshot['date'].'.';
-        if ($snapshot['time']) {
-            $body .= ' Time: '.$snapshot['time'].'.';
+        $timeText = $appointment->appointment_time?->format('g:i A');
+        if ($timeText) {
+            $body .= ' Time: '.$timeText.'.';
         }
         $body .= ' Please open your patient portal for appointment details or contact '.$clinic->name.' for assistance.';
         // Deliberately omit treatment/regimen details and cancellation reasons.
@@ -231,8 +250,9 @@ class AppointmentEmailEvents
             : '';
 
         $body = 'Hello '.$patient->first_name.'. '.$dosePrefix.'Your next vaccination schedule has been set: '.implode('; ', $scheduleParts).'.';
-        if ($snapshot['time']) {
-            $body .= ' Clinic arrival time: '.$snapshot['time'].'.';
+        $timeText = $primaryAppt->appointment_time?->format('g:i A');
+        if ($timeText) {
+            $body .= ' Clinic arrival time: '.$timeText.'.';
         }
         $body .= ' Please open your patient portal for schedule details or contact '.$clinic->name.' for assistance.';
 

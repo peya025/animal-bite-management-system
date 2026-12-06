@@ -406,7 +406,9 @@ class PatientInvitationService
         }
 
         try {
-            return app(InvitationDelivery::class)->send((int) $patient->clinic_id, $email, 'patient_invitation', function () use ($email, $token, $patient) {
+            $clinicName = $patient->clinic_id ? \App\Models\Clinic::whereKey($patient->clinic_id)->value('name') : null;
+
+            return app(InvitationDelivery::class)->send((int) $patient->clinic_id, $email, 'patient_invitation', function () use ($email, $token, $patient, $clinicName) {
                 return app(EmailTransportInterface::class)->send($email, new ClinicEmail(
                     'Activate Your Tagoloan ABTC Patient Portal Account', [
                         "Hello {$patient->first_name} {$patient->last_name},",
@@ -415,7 +417,7 @@ class PatientInvitationService
                         'Open ABTCare, select account activation, paste the code below and create your password using your registered email address.',
                         'This invitation is valid for 3 days. Do not share this code.',
                         'If you did not expect this invitation, please contact the clinic.',
-                    ], rtrim(config('app.url'), '/').'/patient-portal/activate#'.$token, 'Activate Patient Portal', activationCode: $token
+                    ], rtrim(config('app.url'), '/').'/patient-portal/activate#'.$token, 'Activate Patient Portal', activationCode: $token, clinicName: $clinicName
                 ));
             });
         } catch (\Exception $e) {

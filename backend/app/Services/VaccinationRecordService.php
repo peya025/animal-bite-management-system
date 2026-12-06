@@ -851,13 +851,11 @@ class VaccinationRecordService
             return;
         }
 
-        $isReExposure = false;
-        if (!empty($biteId)) {
+        $planType = $treatmentPlan?->plan_type;
+        $isReExposure = $planType === 'two_dose_booster';
+        if ($planType === null && !empty($biteId)) {
             $incident     = BiteIncident::find($biteId);
             $isReExposure = $incident && $incident->isReExposure();
-        }
-        if ($treatmentPlan?->plan_type === 'full_pep') {
-            $isReExposure = false;
         }
 
         if ($isReExposure) {
@@ -943,7 +941,13 @@ class VaccinationRecordService
                 if ($existing->booked_by_account_id === null && $episodeAccountId !== null) {
                     $existingUpdates['booked_by_account_id'] = $episodeAccountId;
                 }
-                $existing->update($existingUpdates);
+                if ($newlyAdministeredDoseNumbers !== []) {
+                    \App\Services\Messaging\AppointmentEmailEvents::withoutUpdatedObserver(
+                        fn () => $existing->update($existingUpdates)
+                    );
+                } else {
+                    $existing->update($existingUpdates);
+                }
 
                 if (in_array($existing->status, ['scheduled', 'confirmed'], true)) {
                     $activeFollowUps[] = [

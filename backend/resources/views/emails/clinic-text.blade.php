@@ -11,5 +11,5 @@
 {{ $actionLabel }}: {{ $actionUrl }}
 @endif
 
-Tagoloan Animal Bite Treatment Center
+{{ $clinicName }}
 Please contact the clinic if you need assistance.

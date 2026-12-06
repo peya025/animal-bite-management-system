@@ -25,13 +25,15 @@ class PatientPasswordRecovery
             Cache::lock('password-recovery:'.$account->id, 120)->get(function () use ($account) {
                 $token = Str::random(64);
                 $clinicId = $this->resolveClinicId($account);
+                $clinicName = $clinicId > 0 ? Clinic::whereKey($clinicId)->value('name') : null;
                 $mail = new ClinicEmail(
                     'Reset Your Patient Portal Password',
                     ['Use this link to create a new password. It expires in 30 minutes.', 'If you did not request this change, ignore this message.'],
                     rtrim(config('app.url'), '/').'/patient-portal/reset-password#'.$token,
                     'Reset password',
                     $token,
-                    'Your Reset Code'
+                    'Your Reset Code',
+                    $clinicName
                 );
                 $sent = app(InvitationDelivery::class)->send($clinicId, $account->email, 'password_reset',
                     fn () => app(EmailTransportInterface::class)->send($account->email, $mail));

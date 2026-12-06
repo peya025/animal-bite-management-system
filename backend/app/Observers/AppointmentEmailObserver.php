@@ -17,9 +17,13 @@ class AppointmentEmailObserver
 
     public function updated(Appointment $appointment): void
     {
+        if (AppointmentEmailEvents::isUpdatedObserverSuppressed()) {
+            return;
+        }
+
         if ($appointment->wasChanged('status') && $appointment->status === 'cancelled') {
             $this->record($appointment, 'cancelled');
-        } elseif ($appointment->status === 'scheduled' && $appointment->wasChanged(['scheduled_date', 'appointment_date', 'appointment_time'])) {
+        } elseif (in_array($appointment->status, ['scheduled', 'confirmed'], true) && $appointment->wasChanged(['scheduled_date', 'appointment_date', 'appointment_time'])) {
             $this->record($appointment, 'rescheduled');
         } elseif ($appointment->wasChanged('status') && $appointment->status === 'confirmed') {
             $this->record($appointment, 'confirmed');

@@ -163,7 +163,14 @@ class OutboundDelivery
             if ($message->channel === 'sms') {
                 $result = app(SmsManager::class)->provider($message->provider)->send($message->recipient, $message->body, $message->idempotency_key);
             } elseif ($message->channel === 'email') {
-                $result = app(EmailTransportInterface::class)->send($message->recipient, new ClinicEmail($message->subject, [$message->body]), $message->provider);
+                $clinicName = $appointment?->clinic?->name
+                    ?? ($incident?->clinic?->name ?? null)
+                    ?? \App\Models\Clinic::whereKey($message->clinic_id)->value('name');
+                $result = app(EmailTransportInterface::class)->send(
+                    $message->recipient,
+                    new ClinicEmail($message->subject, [$message->body], clinicName: $clinicName),
+                    $message->provider
+                );
             } else {
                 // Recheck verified account linkage; never choose an arbitrary account.
                 $account = $appointment->patient->accounts->first(fn ($a) => $a->id == $message->recipient && $a->is_active && $a->pivot->status === 'verified');

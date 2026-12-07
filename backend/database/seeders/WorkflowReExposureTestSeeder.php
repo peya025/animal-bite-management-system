@@ -11,6 +11,7 @@ use App\Models\TreatmentPlan;
 use App\Models\TreatmentRecord;
 use App\Models\User;
 use App\Models\VaccineInventory;
+use App\Services\Messaging\AppointmentEmailEvents;
 use Carbon\Carbon;
 use Illuminate\Database\Seeder;
 
@@ -107,7 +108,7 @@ class WorkflowReExposureTestSeeder extends Seeder
             [
                 'episode_type' => 'pending_assessment',
                 'is_previously_vaccinated' => true,
-                'verification_source' => 'clinic_records',
+                'verification_source' => 'system_record',
                 'status' => 'awaiting_assessment',
                 'exposure_type' => 'unassessed',
                 'severity' => 'unassessed',
@@ -165,7 +166,7 @@ class WorkflowReExposureTestSeeder extends Seeder
             [
                 'episode_type' => 're_exposure',
                 'is_previously_vaccinated' => true,
-                'verification_source' => 'clinic_records',
+                'verification_source' => 'system_record',
                 'status' => 'active',
                 'bite_date' => $today->toDateString(),
                 'bite_place' => 'Baluarte, Tagoloan',
@@ -173,7 +174,8 @@ class WorkflowReExposureTestSeeder extends Seeder
                 'exposure_type' => 'bite',
                 'severity' => 'severe',
                 'animal_type' => 'dog',
-                'animal_status' => 'healthy',
+                'animal_status' => 'owned',
+                'animal_observation_status' => 'healthy',
                 'body_part_exposed' => 'Right Calf',
                 'wound_description' => 'Single superficial puncture wound',
                 'remarks' => 'Re-exposure episode assessed by Doctor; approved for 2-dose booster.',
@@ -199,7 +201,7 @@ class WorkflowReExposureTestSeeder extends Seeder
             ]
         );
 
-        $p3Appt0 = Appointment::firstOrCreate(
+        $p3Appt0 = AppointmentEmailEvents::withoutCreatedObserver(fn () => Appointment::firstOrCreate(
             [
                 'clinic_id' => $clinic->id,
                 'patient_id' => $p3->patient_id,
@@ -216,7 +218,7 @@ class WorkflowReExposureTestSeeder extends Seeder
                 'notes' => 'Re-exposure Booster Day 0',
                 'created_by' => $docId,
             ]
-        );
+        ));
 
         Queue::firstOrCreate(
             [
@@ -268,7 +270,7 @@ class WorkflowReExposureTestSeeder extends Seeder
             [
                 'episode_type' => 're_exposure',
                 'is_previously_vaccinated' => true,
-                'verification_source' => 'clinic_records',
+                'verification_source' => 'system_record',
                 'status' => 'active',
                 'bite_date' => $threeDaysAgo->toDateString(),
                 'bite_place' => 'Sugbongcogon, Tagoloan',
@@ -276,7 +278,8 @@ class WorkflowReExposureTestSeeder extends Seeder
                 'exposure_type' => 'scratch',
                 'severity' => 'moderate',
                 'animal_type' => 'cat',
-                'animal_status' => 'healthy',
+                'animal_status' => 'owned',
+                'animal_observation_status' => 'healthy',
                 'body_part_exposed' => 'Left Forearm',
                 'wound_description' => 'Minor scratch with slight erythema',
                 'remarks' => 'Re-exposure episode; Day 0 booster given 3 days ago, Day 3 due today.',
@@ -310,7 +313,7 @@ class WorkflowReExposureTestSeeder extends Seeder
                 'dose_number' => 0,
             ],
             [
-                'protocol_type' => 'booster',
+                'protocol_type' => 'standard',
                 'scheduled_date' => $threeDaysAgo->toDateString(),
                 'treatment_date' => $threeDaysAgo->toDateString(),
                 'route' => 'ID',
@@ -333,14 +336,14 @@ class WorkflowReExposureTestSeeder extends Seeder
                 'dose_number' => 3,
             ],
             [
-                'protocol_type' => 'booster',
+                'protocol_type' => 'standard',
                 'scheduled_date' => $today->toDateString(),
                 'status' => 'scheduled',
                 'remarks' => 'Booster Day 3 due today.',
             ]
         );
 
-        Appointment::firstOrCreate(
+        AppointmentEmailEvents::withoutCreatedObserver(fn () => Appointment::firstOrCreate(
             [
                 'clinic_id' => $clinic->id,
                 'patient_id' => $p4->patient_id,
@@ -348,22 +351,22 @@ class WorkflowReExposureTestSeeder extends Seeder
                 'dose_number' => 3,
             ],
             [
-                'appointment_type' => 'booster',
+                'appointment_type' => 'follow_up_vaccination',
                 'appointment_date' => $today->toDateString(),
                 'ideal_date' => $today->toDateString(),
                 'scheduled_date' => $today->copy()->setHour(9)->setMinute(30),
                 'status' => 'scheduled',
-                'booking_channel' => 'staff_followup',
-                'notes' => 'Re-exposure Booster Day 3 follow-up due today',
+                'booking_channel' => 'walk_in',
+                'notes' => 'Auto-scheduled: Day 3 dose',
                 'created_by' => $nurseId,
             ]
-        );
+        ));
 
-        $this->command->info('✅ Seeded Workflow & Re-Exposure test cases:');
-        $this->command->info("   1. {$p1->patient_number} (Marco Villanueva)     -> Completed Primary PEP; ready for Re-Exposure Check-In");
-        $this->command->info("   2. {$p2->patient_number} (Clarissa Dizon)       -> Re-Exposure Checked In; awaiting Doctor Triage (/queue)");
-        $this->command->info("   3. {$p3->patient_number} (Rafael Soriano)       -> Re-Exposure 2-Dose Booster approved; ready for Nurse Day 0 (/queue)");
-        $this->command->info("   4. {$p4->patient_number} (Bianca Navarro)       -> Re-Exposure Day 3 Booster due today (/nurse/patients & /vaccinations)");
+        $this->command?->info('✅ Seeded Workflow & Re-Exposure test cases:');
+        $this->command?->info("   1. {$p1->patient_number} (Marco Villanueva)     -> Completed Primary PEP; ready for Re-Exposure Check-In");
+        $this->command?->info("   2. {$p2->patient_number} (Clarissa Dizon)       -> Re-Exposure Checked In; awaiting Doctor Triage (/queue)");
+        $this->command?->info("   3. {$p3->patient_number} (Rafael Soriano)       -> Re-Exposure 2-Dose Booster approved; ready for Nurse Day 0 (/queue)");
+        $this->command?->info("   4. {$p4->patient_number} (Bianca Navarro)       -> Re-Exposure Day 3 Booster due today (/nurse/patients & /vaccinations)");
     }
 
     private function upsertPatient(int $clinicId, string $patientNumber, array $attributes): Patient
@@ -397,7 +400,8 @@ class WorkflowReExposureTestSeeder extends Seeder
                 'exposure_type' => 'bite',
                 'severity' => 'severe',
                 'animal_type' => 'dog',
-                'animal_status' => 'healthy',
+                'animal_status' => 'owned',
+                'animal_observation_status' => 'healthy',
                 'body_part_exposed' => 'Left Leg',
                 'wound_description' => 'Completed primary PEP series',
                 'confirmed_by' => $docId,

@@ -40,6 +40,8 @@ import Loader from '../../../components/Loader';
 import ConfirmationDialog from '../../../components/feedback/ConfirmationDialog';
 import { getPhilippineRegularHolidays } from '../../../shared/utils/philippineHolidays';
 
+const SHOW_DRIFT_POLICY = false;
+
 const DAY_NAMES = [
   'Sunday',
   'Monday',
@@ -274,7 +276,9 @@ export const ClinicOperatingSchedulePage: React.FC = () => {
             ? 'Weekly operating hours and schedule policies have been updated successfully.'
             : hasWeeklyChanges
               ? 'Weekly operating schedule has been saved successfully.'
-              : 'PEP drift and emergency policies have been updated successfully.',
+              : SHOW_DRIFT_POLICY
+                ? 'PEP drift and emergency policies have been updated successfully.'
+                : 'Emergency and schedule policies have been updated successfully.',
       });
       await fetchScheduleData();
     } catch (err: any) {
@@ -539,7 +543,10 @@ export const ClinicOperatingSchedulePage: React.FC = () => {
         >
           <Tab data-walkthrough="schedule-tab-weekly" label="Weekly Pattern" />
           <Tab data-walkthrough="schedule-tab-exceptions" label="Holidays & Overrides" />
-          <Tab data-walkthrough="schedule-tab-policies" label="Drift & Emergency Policies" />
+          <Tab
+            data-walkthrough="schedule-tab-policies"
+            label={SHOW_DRIFT_POLICY ? 'Drift & Emergency Policies' : 'Emergency Policies'}
+          />
         </Tabs>
       </Box>
 
@@ -967,20 +974,21 @@ export const ClinicOperatingSchedulePage: React.FC = () => {
         </Paper>
       )}
 
-      {/* TAB 2: Drift & Emergency Policies */}
+      {/* TAB 2: Emergency Policies (Drift Policy hidden via SHOW_DRIFT_POLICY) */}
       {activeTab === 2 && (
         <Box sx={{ display: 'flex', flexDirection: 'column', gap: 3 }}>
           {/* Card 1: Drift Policy */}
-          <Paper
-            data-walkthrough="schedule-drift-policy-section"
-            elevation={0}
-            sx={{
-              border: '1px solid var(--border-glow, #e0eae3)',
-              borderRadius: 2,
-              p: 3,
-              bgcolor: 'var(--card-bg-solid, #fff)',
-            }}
-          >
+          {SHOW_DRIFT_POLICY && (
+            <Paper
+              data-walkthrough="schedule-drift-policy-section"
+              elevation={0}
+              sx={{
+                border: '1px solid var(--border-glow, #e0eae3)',
+                borderRadius: 2,
+                p: 3,
+                bgcolor: 'var(--card-bg-solid, #fff)',
+              }}
+            >
             <Typography sx={{ fontSize: '13px', fontWeight: 600, color: '#277a4b', mb: 0.5, textTransform: 'uppercase', letterSpacing: '0.05em' }}>
               PEP REGIMEN DATE DRIFT POLICY
             </Typography>
@@ -1080,7 +1088,8 @@ export const ClinicOperatingSchedulePage: React.FC = () => {
                 </Box>
               </RadioGroup>
             </FormControl>
-          </Paper>
+            </Paper>
+          )}
 
           {/* Card 2: Emergency Day-0 Policy */}
           <Paper

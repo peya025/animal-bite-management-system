@@ -74,7 +74,7 @@ export const CLINIC_OPERATING_SCHEDULE_STEPS: WalkthroughStep[] = [
     route: ROUTES.CLINIC_SETUP.SCHEDULE,
     title: 'Operating Schedule',
     content:
-      'Configure weekly clinic hours, holiday exceptions, and PEP dose drift policies.',
+      'Configure weekly clinic hours, holiday exceptions, and emergency policies.',
     targetSelector: '[data-walkthrough="schedule-header"], h1',
     fallbackSelector: 'main.page-content',
     placement: 'bottom',
@@ -111,10 +111,10 @@ export const CLINIC_OPERATING_SCHEDULE_STEPS: WalkthroughStep[] = [
     section: '2. Operating Schedule',
     route: ROUTES.CLINIC_SETUP.SCHEDULE,
     activateSelector: '[data-walkthrough="schedule-tab-policies"]',
-    title: 'Regimen Drift & Emergency Policies',
+    title: 'Emergency Policies',
     content:
-      'Set how follow-up PEP doses shift on closed days and configure Day-0 emergency bite directives.',
-    targetSelector: '[data-walkthrough="schedule-drift-policy-section"], [data-walkthrough="schedule-tab-policies"]',
+      'Configure Day-0 emergency bite directives and referral details when the clinic is closed.',
+    targetSelector: '[data-walkthrough="schedule-emergency-policy-section"], [data-walkthrough="schedule-tab-policies"]',
     fallbackSelector: 'main.page-content',
     placement: 'top',
   },

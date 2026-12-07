@@ -8,11 +8,6 @@ import {
   Button,
   Switch,
   TextField,
-  MenuItem,
-  Select,
-  FormControl,
-  RadioGroup,
-  FormControlLabel,
   Radio,
   Chip,
   IconButton,
@@ -39,8 +34,6 @@ import api from '../../../services/api';
 import Loader from '../../../components/Loader';
 import ConfirmationDialog from '../../../components/feedback/ConfirmationDialog';
 import { getPhilippineRegularHolidays } from '../../../shared/utils/philippineHolidays';
-
-const SHOW_DRIFT_POLICY = false;
 
 const DAY_NAMES = [
   'Sunday',
@@ -273,12 +266,10 @@ export const ClinicOperatingSchedulePage: React.FC = () => {
         title: 'Operating Schedule Saved',
         message:
           hasWeeklyChanges && hasPolicyChanges
-            ? 'Weekly operating hours and schedule policies have been updated successfully.'
+            ? 'Weekly operating hours and holiday settings have been updated successfully.'
             : hasWeeklyChanges
               ? 'Weekly operating schedule has been saved successfully.'
-              : SHOW_DRIFT_POLICY
-                ? 'PEP drift and emergency policies have been updated successfully.'
-                : 'Emergency and schedule policies have been updated successfully.',
+              : 'Holiday schedule settings have been updated successfully.',
       });
       await fetchScheduleData();
     } catch (err: any) {
@@ -467,7 +458,7 @@ export const ClinicOperatingSchedulePage: React.FC = () => {
             {syncing ? 'Syncing...' : 'Sync Appointments'}
           </Button>
           <Button
-            data-walkthrough={activeTab === 2 ? 'schedule-save-policies-btn' : 'schedule-save-weekly-btn'}
+            data-walkthrough="schedule-save-weekly-btn"
             variant={hasUnsavedChanges ? 'contained' : 'outlined'}
             size="small"
             startIcon={<SaveIcon sx={{ fontSize: 17 }} />}
@@ -543,10 +534,6 @@ export const ClinicOperatingSchedulePage: React.FC = () => {
         >
           <Tab data-walkthrough="schedule-tab-weekly" label="Weekly Pattern" />
           <Tab data-walkthrough="schedule-tab-exceptions" label="Holidays & Overrides" />
-          <Tab
-            data-walkthrough="schedule-tab-policies"
-            label={SHOW_DRIFT_POLICY ? 'Drift & Emergency Policies' : 'Emergency Policies'}
-          />
         </Tabs>
       </Box>
 
@@ -974,270 +961,7 @@ export const ClinicOperatingSchedulePage: React.FC = () => {
         </Paper>
       )}
 
-      {/* TAB 2: Emergency Policies (Drift Policy hidden via SHOW_DRIFT_POLICY) */}
-      {activeTab === 2 && (
-        <Box sx={{ display: 'flex', flexDirection: 'column', gap: 3 }}>
-          {/* Card 1: Drift Policy */}
-          {SHOW_DRIFT_POLICY && (
-            <Paper
-              data-walkthrough="schedule-drift-policy-section"
-              elevation={0}
-              sx={{
-                border: '1px solid var(--border-glow, #e0eae3)',
-                borderRadius: 2,
-                p: 3,
-                bgcolor: 'var(--card-bg-solid, #fff)',
-              }}
-            >
-            <Typography sx={{ fontSize: '13px', fontWeight: 600, color: '#277a4b', mb: 0.5, textTransform: 'uppercase', letterSpacing: '0.05em' }}>
-              PEP REGIMEN DATE DRIFT POLICY
-            </Typography>
-            <Box sx={{ height: '2px', width: '40px', bgcolor: '#10b981', mb: 1.5 }} />
-            <Typography sx={{ fontSize: '13px', color: '#64748b', mb: 2.5 }}>
-              Controls how scheduled PEP follow-up dates (such as Day 3 and Day 7) shift when they fall on a clinic closure.
-            </Typography>
-
-            <FormControl component="fieldset" fullWidth>
-              <RadioGroup
-                value={policies.schedule_drift_policy}
-                onChange={(e) => setPolicies({ ...policies, schedule_drift_policy: e.target.value as any })}
-                sx={{ display: 'flex', flexDirection: 'column', gap: 1.25 }}
-              >
-                <Box
-                  sx={{
-                    p: 1.75,
-                    borderRadius: 2,
-                    border: policies.schedule_drift_policy === 'forward_only' ? '1.5px solid #10b981' : '1px solid #e2e8f0',
-                    bgcolor: policies.schedule_drift_policy === 'forward_only' ? '#f0fdf4' : '#ffffff',
-                  }}
-                >
-                  <FormControlLabel
-                    data-walkthrough="schedule-drift-forward-only"
-                    value="forward_only"
-                    control={<Radio size="small" sx={{ '&.Mui-checked': { color: '#10b981' } }} />}
-                    label={
-                      <Box>
-                        <Typography sx={{ fontWeight: 600, fontSize: 13.5, color: '#111827' }}>
-                          Forward Only (Next Open Clinic Day) — <Box component="span" sx={{ color: '#059669', fontWeight: 700 }}>Recommended</Box>
-                        </Typography>
-                        <Typography sx={{ color: '#64748b', fontSize: 12.5 }}>
-                          Never moves vaccination earlier than the clinical incubation window (e.g., moves a Sunday Day-3 dose to Monday).
-                        </Typography>
-                      </Box>
-                    }
-                    sx={{ m: 0, width: '100%' }}
-                  />
-                </Box>
-
-                <Box
-                  sx={{
-                    p: 1.75,
-                    borderRadius: 2,
-                    border: policies.schedule_drift_policy === 'nearest' ? '1.5px solid #10b981' : '1px solid #e2e8f0',
-                    bgcolor: policies.schedule_drift_policy === 'nearest' ? '#f0fdf4' : '#ffffff',
-                  }}
-                >
-                  <FormControlLabel
-                    data-walkthrough="schedule-drift-nearest"
-                    value="nearest"
-                    control={<Radio size="small" sx={{ '&.Mui-checked': { color: '#10b981' } }} />}
-                    label={
-                      <Box>
-                        <Typography sx={{ fontWeight: 600, fontSize: 13.5, color: '#111827' }}>
-                          Nearest Open Day (Forward or Backward)
-                        </Typography>
-                        <Typography sx={{ color: '#64748b', fontSize: 12.5 }}>
-                          Resolves to the closest bookable operating day.
-                        </Typography>
-                      </Box>
-                    }
-                    sx={{ m: 0, width: '100%' }}
-                  />
-                </Box>
-
-                <Box
-                  sx={{
-                    p: 1.75,
-                    borderRadius: 2,
-                    border: policies.schedule_drift_policy === 'backward_within_N_days' ? '1.5px solid #10b981' : '1px solid #e2e8f0',
-                    bgcolor: policies.schedule_drift_policy === 'backward_within_N_days' ? '#f0fdf4' : '#ffffff',
-                  }}
-                >
-                  <FormControlLabel
-                    data-walkthrough="schedule-drift-backward-window"
-                    value="backward_within_N_days"
-                    control={<Radio size="small" sx={{ '&.Mui-checked': { color: '#10b981' } }} />}
-                    label={
-                      <Box sx={{ display: 'flex', alignItems: 'center', gap: 1, flexWrap: 'wrap' }}>
-                        <Typography sx={{ fontWeight: 600, fontSize: 13.5, color: '#111827' }}>Backward within</Typography>
-                        <Select
-                          size="small"
-                          value={policies.backward_max_days}
-                          onChange={(e) => setPolicies({ ...policies, backward_max_days: Number(e.target.value) })}
-                          sx={{ ...cleanFieldSx, height: 32, width: 68 }}
-                        >
-                          <MenuItem value={1}>1</MenuItem>
-                          <MenuItem value={2}>2</MenuItem>
-                          <MenuItem value={3}>3</MenuItem>
-                        </Select>
-                        <Typography sx={{ fontWeight: 600, fontSize: 13.5, color: '#111827' }}>day(s), then Forward</Typography>
-                      </Box>
-                    }
-                    sx={{ m: 0, width: '100%' }}
-                  />
-                </Box>
-              </RadioGroup>
-            </FormControl>
-            </Paper>
-          )}
-
-          {/* Card 2: Emergency Day-0 Policy */}
-          <Paper
-            data-walkthrough="schedule-emergency-policy-section"
-            elevation={0}
-            sx={{
-              border: '1px solid var(--border-glow, #e0eae3)',
-              borderRadius: 2,
-              p: 3,
-              bgcolor: 'var(--card-bg-solid, #fff)',
-            }}
-          >
-            <Typography sx={{ fontSize: '13px', fontWeight: 600, color: '#277a4b', mb: 0.5, textTransform: 'uppercase', letterSpacing: '0.05em' }}>
-              URGENT DAY-0 EXPOSURE POLICY
-            </Typography>
-            <Box sx={{ height: '2px', width: '40px', bgcolor: '#10b981', mb: 1.5 }} />
-            <Typography sx={{ fontSize: '13px', color: '#64748b', mb: 2.5 }}>
-              Specify how emergency Day-0 bite walk-ins or mobile bookings are guided when the clinic is closed.
-            </Typography>
-
-            <FormControl component="fieldset" fullWidth>
-              <RadioGroup
-                value={policies.urgent_access_policy}
-                onChange={(e) => setPolicies({ ...policies, urgent_access_policy: e.target.value as any })}
-                sx={{ display: 'flex', flexDirection: 'column', gap: 1.25 }}
-              >
-                <Box
-                  sx={{
-                    p: 1.75,
-                    borderRadius: 2,
-                    border: policies.urgent_access_policy === 'walk_ins_accepted_outside_hours' ? '1.5px solid #10b981' : '1px solid #e2e8f0',
-                    bgcolor: policies.urgent_access_policy === 'walk_ins_accepted_outside_hours' ? '#f0fdf4' : '#ffffff',
-                  }}
-                >
-                  <FormControlLabel
-                    data-walkthrough="schedule-emergency-er-walkins"
-                    value="walk_ins_accepted_outside_hours"
-                    control={<Radio size="small" sx={{ '&.Mui-checked': { color: '#10b981' } }} />}
-                    label={
-                      <Box>
-                        <Typography sx={{ fontWeight: 600, fontSize: 13.5, color: '#111827' }}>
-                          Emergency Walk-ins Accepted 24/7 (via ER Triage Counter)
-                        </Typography>
-                        <Typography sx={{ color: '#64748b', fontSize: 12.5 }}>
-                          Patients with fresh bite exposure can proceed directly to the Emergency Room / Triage area anytime.
-                        </Typography>
-                      </Box>
-                    }
-                    sx={{ m: 0, width: '100%' }}
-                  />
-                </Box>
-
-                <Box
-                  sx={{
-                    p: 1.75,
-                    borderRadius: 2,
-                    border: policies.urgent_access_policy === 'refer_to_alternate_facility' ? '1.5px solid #10b981' : '1px solid #e2e8f0',
-                    bgcolor: policies.urgent_access_policy === 'refer_to_alternate_facility' ? '#f0fdf4' : '#ffffff',
-                  }}
-                >
-                  <FormControlLabel
-                    data-walkthrough="schedule-emergency-referral"
-                    value="refer_to_alternate_facility"
-                    control={<Radio size="small" sx={{ '&.Mui-checked': { color: '#10b981' } }} />}
-                    label={
-                      <Box>
-                        <Typography sx={{ fontWeight: 600, fontSize: 13.5, color: '#111827' }}>
-                          Refer to Alternate Emergency ABTC Facility
-                        </Typography>
-                        <Typography sx={{ color: '#64748b', fontSize: 12.5 }}>
-                          Mobile app and online booking will display emergency referral directions and contact numbers.
-                        </Typography>
-                      </Box>
-                    }
-                    sx={{ m: 0, width: '100%' }}
-                  />
-                </Box>
-              </RadioGroup>
-            </FormControl>
-
-            {policies.urgent_access_policy === 'refer_to_alternate_facility' && (
-              <Box sx={{ mt: 2.5, pt: 2.5, borderTop: '1px solid #e2e8f0' }}>
-                <Typography sx={{ fontSize: 12, fontWeight: 700, color: '#374151', textTransform: 'uppercase', letterSpacing: '0.04em', mb: 2 }}>
-                  Emergency Referral Facility Details
-                </Typography>
-                <Box sx={{ display: 'grid', gridTemplateColumns: { xs: '1fr', md: '1fr 1fr' }, gap: 2 }}>
-                  <Box>
-                    <Typography component="label" sx={{ fontSize: 13, fontWeight: 600, color: '#374151', mb: 0.75, display: 'block' }}>
-                      Facility Name
-                    </Typography>
-                    <TextField
-                      fullWidth
-                      size="small"
-                      value={policies.urgent_referral_facility_name}
-                      onChange={(e) => setPolicies({ ...policies, urgent_referral_facility_name: e.target.value })}
-                      placeholder="e.g. Northern Mindanao Medical Center ABTC"
-                      sx={cleanFieldSx}
-                    />
-                  </Box>
-                  <Box>
-                    <Typography component="label" sx={{ fontSize: 13, fontWeight: 600, color: '#374151', mb: 0.75, display: 'block' }}>
-                      Emergency Contact Number
-                    </Typography>
-                    <TextField
-                      fullWidth
-                      size="small"
-                      value={policies.urgent_referral_facility_contact}
-                      onChange={(e) => setPolicies({ ...policies, urgent_referral_facility_contact: e.target.value })}
-                      placeholder="e.g. (088) 856-4147 / 911"
-                      sx={cleanFieldSx}
-                    />
-                  </Box>
-                  <Box sx={{ gridColumn: { xs: '1', md: '1 / -1' } }}>
-                    <Typography component="label" sx={{ fontSize: 13, fontWeight: 600, color: '#374151', mb: 0.75, display: 'block' }}>
-                      Facility Address
-                    </Typography>
-                    <TextField
-                      fullWidth
-                      size="small"
-                      value={policies.urgent_referral_facility_address}
-                      onChange={(e) => setPolicies({ ...policies, urgent_referral_facility_address: e.target.value })}
-                      placeholder="e.g. Capitol Compound, Cagayan de Oro City"
-                      sx={cleanFieldSx}
-                    />
-                  </Box>
-                  <Box sx={{ gridColumn: { xs: '1', md: '1 / -1' } }}>
-                    <Typography component="label" sx={{ fontSize: 13, fontWeight: 600, color: '#374151', mb: 0.75, display: 'block' }}>
-                      Patient Instructions (Shown on Mobile App)
-                    </Typography>
-                    <TextField
-                      fullWidth
-                      multiline
-                      rows={2}
-                      size="small"
-                      value={policies.urgent_referral_instructions}
-                      onChange={(e) => setPolicies({ ...policies, urgent_referral_instructions: e.target.value })}
-                      placeholder="e.g. Wash wound immediately with soap and water for 15 minutes. Proceed directly to the ER."
-                      sx={cleanFieldSx}
-                    />
-                  </Box>
-                </Box>
-              </Box>
-            )}
-          </Paper>
-        </Box>
-      )}
-
-      {/* Sticky Save Bar (appears only when Weekly Pattern or Policies have unsaved changes) */}
+      {/* Sticky Save Bar (appears only when Weekly Pattern or Holiday settings have unsaved changes) */}
       {hasUnsavedChanges && (
         <Paper
           elevation={4}

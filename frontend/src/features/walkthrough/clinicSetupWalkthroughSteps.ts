@@ -65,7 +65,7 @@ export const CLINIC_INFO_STEPS: WalkthroughStep[] = [
   },
 ];
 
-// ── 2. Operating Schedule (4 Steps) ──
+// ── 2. Operating Schedule (3 Steps) ──
 export const CLINIC_OPERATING_SCHEDULE_STEPS: WalkthroughStep[] = [
   {
     id: 'schedule-overview',
@@ -74,7 +74,7 @@ export const CLINIC_OPERATING_SCHEDULE_STEPS: WalkthroughStep[] = [
     route: ROUTES.CLINIC_SETUP.SCHEDULE,
     title: 'Operating Schedule',
     content:
-      'Configure weekly clinic hours, holiday exceptions, and emergency policies.',
+      'Configure weekly clinic hours and holiday exceptions.',
     targetSelector: '[data-walkthrough="schedule-header"], h1',
     fallbackSelector: 'main.page-content',
     placement: 'bottom',
@@ -102,19 +102,6 @@ export const CLINIC_OPERATING_SCHEDULE_STEPS: WalkthroughStep[] = [
     content:
       'Manage holiday closures and special open dates that override the regular weekly schedule.',
     targetSelector: '[data-walkthrough="schedule-overrides-list"], [data-walkthrough="schedule-tab-exceptions"]',
-    fallbackSelector: 'main.page-content',
-    placement: 'top',
-  },
-  {
-    id: 'schedule-policies-tab',
-    module: 'Clinic Setup',
-    section: '2. Operating Schedule',
-    route: ROUTES.CLINIC_SETUP.SCHEDULE,
-    activateSelector: '[data-walkthrough="schedule-tab-policies"]',
-    title: 'Emergency Policies',
-    content:
-      'Configure Day-0 emergency bite directives and referral details when the clinic is closed.',
-    targetSelector: '[data-walkthrough="schedule-emergency-policy-section"], [data-walkthrough="schedule-tab-policies"]',
     fallbackSelector: 'main.page-content',
     placement: 'top',
   },

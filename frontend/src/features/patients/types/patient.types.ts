@@ -203,7 +203,7 @@ export const INITIAL_ENROLMENT_DATA: EnrolmentFormData = {
   reg_weight: '',
   reg_attending_provider: '',
   reg_referred_by: '',
-  nature_of_visit: '',
+  nature_of_visit: 'new_consultation',
 };
 
 export function getInitialEnrolmentData(): EnrolmentFormData {

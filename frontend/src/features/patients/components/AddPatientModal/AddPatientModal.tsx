@@ -65,6 +65,7 @@ export default function AddPatientModal({
       queue_priority_level: normalizedPriorityGroup === 'normal' ? 'normal' : 'priority',
       reg_date_of_consultation: saved.reg_date_of_consultation || fresh.reg_date_of_consultation,
       reg_consultation_time: saved.reg_consultation_time || fresh.reg_consultation_time,
+      nature_of_visit: saved.nature_of_visit || fresh.nature_of_visit,
       reg_attending_provider: isSavedReferral ? (saved.reg_attending_provider || '') : '',
       registration_fee: restoredFee,
     };

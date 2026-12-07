@@ -456,7 +456,7 @@ export default function PatientDetailsModal({
     reg_weight: '',
     reg_attending_provider: '',
     reg_referred_by: '',
-    nature_of_visit: '' as 'new_consultation' | 'new_admission' | 'follow_up' | '',
+    nature_of_visit: 'new_consultation' as 'new_consultation' | 'new_admission' | 'follow_up' | '',
     registration_fee: undefined as RegistrationFeePayload | undefined,
   });
 

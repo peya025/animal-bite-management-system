@@ -14,6 +14,12 @@ import {
 } from '@mui/icons-material';
 import api from '../../../shared/services/api';
 import StatCard from '../../../components/common/StatCard/StatCard';
+import {
+  getCurrentEpisodeTreatmentRecord,
+  getLatestBiteIncident,
+  isBoosterEpisode,
+  type Station2BiteIncident,
+} from '../../patients/utils/station2FollowUpRouting';
 
 // ─── Types ────────────────────────────────────────────────────
 
@@ -24,7 +30,9 @@ interface PatientRow {
   middle_name?: string;
   last_name: string;
   age?: number;
-  latest_treatment_record?: { dose_number: number | null; treatment_date: string } | null;
+  bite_incidents?: Station2BiteIncident[];
+  biteIncidents?: Station2BiteIncident[];
+  latest_treatment_record?: { bite_id?: number | null; dose_number: number | null; treatment_date: string } | null;
   appointments?: Array<{ appointment_date: string; scheduled_date?: string; dose_number?: number; status: string }>;
   queues?: Array<{ status: string; visit_type: string }>;
 }
@@ -49,14 +57,19 @@ const TABS: Array<{ key: string; label: string; color: string }> = [
 
 // ─── Helpers ──────────────────────────────────────────────────
 
-function doseLabel(n: number | null | undefined): string {
+function doseLabel(n: number | null | undefined, isBooster = false): string {
   if (n === null || n === undefined) return '—';
+  if (isBooster) {
+    if (n === 0) return 'Booster 1';
+    if (n === 3) return 'Booster 2';
+  }
   const map: Record<number, string> = { 0: 'Day 0', 3: 'Day 3', 7: 'Day 7', 28: 'Day 28', 90: 'Booster 1', 365: 'Booster 2' };
   return map[n] ?? `Day ${n}`;
 }
 
 function StatusBadge({ patient }: { patient: PatientRow }) {
-  const rec = patient.latest_treatment_record;
+  const isBooster = isBoosterEpisode(getLatestBiteIncident(patient));
+  const rec = getCurrentEpisodeTreatmentRecord(patient);
   const appt = patient.appointments?.[0];
   const inQueue = patient.queues?.some(q => ['waiting', 'called', 'serving', 'in_consultation'].includes(q.status));
 
@@ -74,7 +87,7 @@ function StatusBadge({ patient }: { patient: PatientRow }) {
   }
 
   if (rec?.dose_number != null)
-    return <Chip icon={<CheckIcon />} label={`Last: ${doseLabel(rec.dose_number)}`} size="small" color="success" />;
+    return <Chip icon={<CheckIcon />} label={`Last: ${doseLabel(rec.dose_number, isBooster)}`} size="small" color="success" />;
 
   return <Chip label="No Records" size="small" variant="outlined" />;
 }
@@ -82,8 +95,9 @@ function StatusBadge({ patient }: { patient: PatientRow }) {
 function NextDose({ patient }: { patient: PatientRow }) {
   const appt = patient.appointments?.[0];
   if (!appt) return <>—</>;
+  const isBooster = isBoosterEpisode(getLatestBiteIncident(patient));
   const date = new Date(appt.appointment_date ?? appt.scheduled_date ?? '').toLocaleDateString();
-  return <>{doseLabel(appt.dose_number)} ({date})</>;
+  return <>{doseLabel(appt.dose_number, isBooster)} ({date})</>;
 }
 
 // ─── Page ─────────────────────────────────────────────────────

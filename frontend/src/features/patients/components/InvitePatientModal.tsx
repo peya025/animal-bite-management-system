@@ -139,7 +139,7 @@ function InvitePatientModalContent({
   };
 
   const handleSendInvite = async () => {
-    if (!patient?.patient_id) return;
+    if (!patient?.patient_id || sending) return;
     setSending(true);
     setError('');
     setSuccessMsg('');
@@ -332,7 +332,7 @@ function InvitePatientModalContent({
               {invitation.token && (
                 <>
                   <Typography sx={{ fontSize: 12, color: 'var(--text-m, #6b7280)', mb: 0.5 }}>
-                    Activation Token Code (Expires in 7 days):
+                    Activation Token Code (Expires in 3 days):
                   </Typography>
                   <Box
                     sx={{
@@ -374,7 +374,7 @@ function InvitePatientModalContent({
               How Patient Portal Works:
             </Typography>
             <Typography sx={{ fontSize: 11.5, color: 'var(--text-b, #1d4ed8)', lineHeight: 1.6 }}>
-              1. The patient receives an email with an activation code valid for 7 days.<br />
+              1. The patient receives an email with an activation code valid for 3 days.<br />
               2. They open ABTCare, select account activation, and paste the code from their email.<br />
               3. They enter their email and create a password to access their linked clinic records.
             </Typography>

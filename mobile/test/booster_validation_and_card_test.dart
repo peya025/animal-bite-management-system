@@ -34,6 +34,30 @@ void main() {
 
       final profileIneligible = PatientProfile.fromJson(jsonIneligible);
       expect(profileIneligible.hasCompletedPrimary, isFalse);
+      expect(profileIneligible.hasOngoingCourse, isFalse);
+    });
+
+    test('parses ongoingCourse correctly from JSON', () {
+      final profile = PatientProfile.fromJson({
+        'id': 103,
+        'patient_id': 103,
+        'name': 'Pedro Reyes',
+        'first_name': 'Pedro',
+        'last_name': 'Reyes',
+        'relationship': 'self',
+        'has_completed_primary': false,
+        'ongoing_course': {
+          'bite_id': 55,
+          'next_dose': 3,
+          'message': 'Treatment is ongoing. Continue the existing exposure through Follow-up.',
+        },
+      });
+
+      expect(profile.hasOngoingCourse, isTrue);
+      expect(
+        profile.ongoingCourseMessage,
+        'Treatment is ongoing. Continue the existing exposure through Follow-up.',
+      );
     });
   });
 

@@ -42,6 +42,30 @@ class TagoloanTreatmentCard extends Model
         return $this->belongsTo(Clinic::class, 'clinic_id', 'id');
     }
 
+    // The stored card value is only a fallback for legacy records without an
+    // assessed incident. Form 2's incident category always takes precedence.
+    public function getExposureCategoryAttribute($value): ?string
+    {
+        return $this->biteIncident?->exposure_category ?? $value;
+    }
+
+    // Form 2 / Registration incident animal species takes precedence over legacy card snapshots.
+    public function getAnimalTypeAttribute($value): ?string
+    {
+        return $this->biteIncident?->animal_type ?? $value;
+    }
+
+    public function getAnimalTypeOthersAttribute($value): ?string
+    {
+        if ($this->biteIncident?->animal_type) {
+            return $this->biteIncident->animal_type === 'other'
+                ? $this->biteIncident->animal_type_others
+                : null;
+        }
+
+        return $value;
+    }
+
     public function patient()
     {
         return $this->belongsTo(Patient::class, 'patient_id', 'patient_id');

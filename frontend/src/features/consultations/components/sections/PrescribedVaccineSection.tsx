@@ -1,12 +1,17 @@
+import { useMemo } from 'react';
 import { HugeiconsIcon } from '@hugeicons/react';
 import { Stethoscope02Icon, LockIcon as HugeLockIcon } from '@hugeicons/core-free-icons';
 import type { VaccineStockMap } from '../../types/consultation.types';
+import { SearchableSelect } from '../../../../components/forms/SearchableSelect';
 import { FormField } from '../FormField';
 
 interface PrescribedVaccineSectionProps {
   prescribedVaccineType: string;
   medicationTreatment: string;
   isFormDisabled: boolean;
+  isCategory1?: boolean;
+  isRequired?: boolean;
+  error?: string;
   vaccineNames: string[];
   vaccineStockMap: VaccineStockMap;
   onChange: (vaccineType: string) => void;
@@ -16,21 +21,34 @@ export default function PrescribedVaccineSection({
   prescribedVaccineType,
   medicationTreatment,
   isFormDisabled,
+  isCategory1 = false,
+  isRequired = false,
+  error,
   vaccineNames,
   vaccineStockMap,
   onChange,
 }: PrescribedVaccineSectionProps) {
   const stock = prescribedVaccineType ? vaccineStockMap[prescribedVaccineType] : undefined;
+  const vaccineOptions = useMemo(() => {
+    const displayOptions = [...vaccineNames];
+    if (prescribedVaccineType && !displayOptions.includes(prescribedVaccineType)) {
+      displayOptions.unshift(prescribedVaccineType);
+    }
+    return [
+      { value: '', label: isRequired && !isCategory1 ? '— Select PEP vaccine (Required) —' : '— No PEP vaccine prescribed —' },
+      ...displayOptions.map((name) => ({ value: name, label: name })),
+    ];
+  }, [vaccineNames, prescribedVaccineType, isRequired, isCategory1]);
 
   return (
     <div className="fm-section">
-      <h3 className="fm-section-title">VII. Prescribed PEP Vaccine & Treatment Order</h3>
+      <h3 className="fm-section-title">Prescribed PEP Vaccine & Treatment Order</h3>
 
       <div className="fm-grid">
         <div className="fm-field fm-grid--full">
           <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: 4, flexWrap: 'wrap' }}>
             <label className="fm-label" style={{ margin: 0 }}>
-              Prescribed PEP Vaccine
+              Prescribed PEP Vaccine {isRequired && <span className="fm-required" style={{ color: '#ef4444' }}>*</span>}
             </label>
             <span
               style={{
@@ -48,7 +66,24 @@ export default function PrescribedVaccineSection({
             >
               <HugeiconsIcon icon={Stethoscope02Icon} size={12} strokeWidth={2.2} /> Rx — Doctor's Order
             </span>
-            {isFormDisabled && prescribedVaccineType && (
+            {isCategory1 ? (
+              <span
+                style={{
+                  fontSize: 11,
+                  fontWeight: 700,
+                  background: '#fef3c7',
+                  color: '#92400e',
+                  borderRadius: 99,
+                  padding: '2px 8px',
+                  border: '1px solid #fde68a',
+                  display: 'inline-flex',
+                  alignItems: 'center',
+                  gap: 4,
+                }}
+              >
+                <HugeiconsIcon icon={HugeLockIcon} size={12} strokeWidth={2.2} /> Locked · Category I (No PEP vaccine indicated)
+              </span>
+            ) : isFormDisabled && prescribedVaccineType ? (
               <span
                 style={{
                   fontSize: 11,
@@ -65,28 +100,36 @@ export default function PrescribedVaccineSection({
               >
                 <HugeiconsIcon icon={HugeLockIcon} size={12} strokeWidth={2.2} /> Locked
               </span>
-            )}
+            ) : null}
           </div>
-          <span className="registration-field-hint" style={{ marginBottom: 8, display: 'block' }}>
-            Select the vaccine to prescribe for PEP. This will pre-fill and lock the nurse's Form 3 vaccine selection.
-          </span>
+          {isCategory1 && (
+            <span className="registration-field-hint" style={{ marginBottom: 8, display: 'block', color: '#b45309', fontWeight: 600 }}>
+              Anti-rabies PEP is not indicated for Category I exposures. If rabies vaccination is clinically warranted upon review, update the Exposure Category above (or document pre-exposure vaccination separately).
+            </span>
+          )}
 
           <div style={{ display: 'flex', alignItems: 'flex-start', gap: 12, flexWrap: 'wrap' }}>
-            <select
-              className="fm-select"
-              name="prescribed_vaccine_type"
-              value={prescribedVaccineType}
-              onChange={(e) => onChange(e.target.value)}
-              disabled={isFormDisabled}
-              style={{ flex: 1, minWidth: 260 }}
-            >
-              <option value="">— No PEP vaccine prescribed (Category I only) —</option>
-              {vaccineNames.map((name) => (
-                <option key={name} value={name}>
-                  {name}
-                </option>
-              ))}
-            </select>
+            <div style={{ flex: 1, minWidth: 260 }}>
+              <SearchableSelect
+                id="field-prescribed_vaccine_type"
+                name="prescribed_vaccine_type"
+                aria-label="Prescribed PEP Vaccine"
+                aria-invalid={Boolean(error) || undefined}
+                aria-required={isRequired || undefined}
+                value={isCategory1 ? '' : prescribedVaccineType}
+                options={vaccineOptions}
+                placeholder={isRequired && !isCategory1 ? '— Select PEP vaccine (Required) —' : '— No PEP vaccine prescribed —'}
+                searchPlaceholder="Search PEP vaccine..."
+                noResultsText="No vaccine found"
+                onChange={onChange}
+                disabled={isFormDisabled || isCategory1}
+              />
+              {error && (
+                <span className="fm-error-text" style={{ color: '#ef4444', fontSize: 12, marginTop: 4, display: 'block' }}>
+                  {error}
+                </span>
+              )}
+            </div>
 
             {/* Inline stock chip */}
             {prescribedVaccineType && stock && (() => {
@@ -150,7 +193,7 @@ export default function PrescribedVaccineSection({
           </div>
         </div>
 
-        <FormField label="Medication / Treatment" className="fm-grid--full" hint="Automatically populated from the Prescribed PEP Vaccine above.">
+        <FormField label="Medication / Treatment" className="fm-grid--full">
           <input
             className="fm-input"
             type="text"

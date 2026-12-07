@@ -32,6 +32,7 @@ class AuditMiddleware
                 '/api/me',
                 '/api/test',
                 '/api/setup/check-needed',
+                'tagoloan-treatment-cards/log-print',
             ];
 
             $shouldSkip = false;

@@ -7,6 +7,7 @@ export interface VaccineBatch {
   clinic_id: number;
   vaccine_type: string;
   batch_number: string;
+  barcode?: string | null;
   current_quantity: number;
   expiration_date: string;
   status: 'active' | 'expired' | 'depleted';
@@ -114,6 +115,7 @@ export async function getVaccineNames(): Promise<string[]> {
 export async function getVaccineInventory(params?: {
   status?: string;
   vaccine_type?: string;
+  search?: string;
   per_page?: number;
 }): Promise<{ data: VaccineBatch[]; total: number }> {
   const response = await api.get('/inventory', { params });
@@ -121,6 +123,46 @@ export async function getVaccineInventory(params?: {
     data: response.data.data || response.data || [],
     total: response.data.total || (response.data.data || response.data || []).length,
   };
+}
+
+export interface BarcodeLookupResponse {
+  code: string;
+  preset: {
+    id: number;
+    vaccine_name: string;
+    category?: string;
+    barcode?: string | null;
+    is_multidose?: boolean;
+    doses_per_vial?: number;
+    default_open_vial_hours?: number | null;
+    default_shelf_life_months?: number | null;
+    vial_volume_ml?: number | null;
+    iu_per_ml?: number | null;
+    storage_temperature_notes?: string | null;
+  } | null;
+  batches: VaccineBatch[];
+  vial: {
+    vial_id: number;
+    vial_code: string;
+    vaccine_type: string;
+    batch_number: string;
+    available_portions?: number;
+    effective_status?: string;
+    inventory?: VaccineBatch | null;
+  } | null;
+  matched: boolean;
+}
+
+/**
+ * Look up vaccine preset, stock batches, or open vial by barcode / GTIN / batch number
+ */
+export async function lookupInventoryBarcode(params: {
+  code?: string;
+  gtin?: string;
+  batch_number?: string;
+}): Promise<BarcodeLookupResponse> {
+  const response = await api.get('/inventory/barcode-lookup', { params });
+  return response.data;
 }
 
 /**

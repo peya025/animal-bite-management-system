@@ -17,6 +17,7 @@ class VaccineInventory extends Model
         'clinic_id',
         'vaccine_type',
         'batch_number',
+        'barcode',
         'received_from',
         'manufactured_date',
         'shelf_life_months',

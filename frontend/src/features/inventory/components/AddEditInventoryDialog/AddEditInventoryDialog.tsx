@@ -1,35 +1,30 @@
-import { useEffect, useMemo, useState } from 'react';
-import {
-  Alert,
-  Autocomplete,
-  Box,
-  Button,
-  Chip,
-  Dialog,
-  DialogActions,
-  DialogContent,
-  FormControl,
-  FormHelperText,
-  Grid,
-  IconButton,
-  InputLabel,
-  MenuItem,
-  Select,
-  Stack,
-  TextField,
-  Typography,
-} from '@mui/material';
-import {
-  Add as AddIcon,
-  Close as CloseIcon,
-  Vaccines as VaccineIcon,
-} from '@mui/icons-material';
+import { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react';
+import { Modal } from '@mui/material';
 import api from '../../../../services/api';
 import ButtonSpinner from '../../../../components/common/ButtonSpinner';
-import { getVaccinePresets } from '../../services/vaccineInventoryService';
+import FormModal from '../../../../components/forms/FormModal';
+import {
+  SearchableSelect,
+  type SearchableSelectOption,
+} from '../../../../components/forms/SearchableSelect';
+import { RegistrationDialog } from '../../../patients/components/AddPatientModal/RegistrationDialog.styles';
+import { FormField } from '../../../patients/components/AddPatientModal/sections/FormField';
+import {
+  RegistrationErrors,
+  advanceOnEnter,
+  focusFirstError,
+} from '../../../patients/components/AddPatientModal/registrationAccessibility';
+import {
+  getVaccinePresets,
+  lookupInventoryBarcode,
+} from '../../services/vaccineInventoryService';
+import { parseVaccineBarcode, productCodesMatch } from '../../utils/barcodeParser';
+import BarcodeScannerDialog from '../BarcodeScannerDialog/BarcodeScannerDialog';
 import type { InventoryItem, VaccineTypePreset } from '../../types';
 import {
+  VACCINE_CATEGORIES,
   addMonthsToDate,
+  describeExpiry,
   formatDateInput,
 } from '../../utils/inventoryStatus';
 import {
@@ -60,20 +55,13 @@ const SOURCE_OF_SUPPLY_OPTIONS = [
 ] as const;
 
 type SourceOfSupply = (typeof SOURCE_OF_SUPPLY_OPTIONS)[number];
+const DEFAULT_SOURCE: SourceOfSupply =
+  'DOH Central Supply (National Rabies Prevention Program)';
 const OTHER_SPECIFY = 'Other (Specify)' satisfies SourceOfSupply;
-
-/** Standard vaccine categories from Vaccine Setup */
-export const VACCINE_CATEGORIES = [
-  'Anti-Rabies Vaccines (ARV)',
-  'Rabies Immunoglobulins (RIG)',
-  'Tetanus & Toxoids',
-  'Anti-Tetanus Serum (ATS)',
-  'Other Biologicals',
-] as const;
 
 /**
  * Curated supplier catalog for consistent DOH audit records.
- * Used as Autocomplete suggestions when "Other (Specify)" is selected.
+ * Used as datalist suggestions when "Other (Specify)" is selected.
  */
 const SUPPLIER_CATALOG = [
   // DOH / National
@@ -114,6 +102,140 @@ const SUPPLIER_CATALOG = [
   'Rotary Club Health Donation',
 ];
 
+interface InventoryFormState {
+  clinic_id: number;
+  vaccine_type: string;
+  batch_number: string;
+  barcode: string;
+  received_from: string;
+  quantity: string;
+  manufactured_date: string;
+  expiration_date: string;
+  shelf_life_months: number;
+  open_vial_hours: number | null;
+  doses_per_vial: number;
+  cold_chain_notes: string;
+  remarks: string;
+}
+
+interface InventoryDraftPayload {
+  form: InventoryFormState;
+  sourceOfSupply: SourceOfSupply;
+  supplierOther: string;
+  selectedCategory: string;
+}
+
+function addDaysToIsoDate(isoDate: string, days: number): string {
+  const parts = isoDate.split('-');
+  if (parts.length !== 3) return '';
+  const y = parseInt(parts[0], 10);
+  const m = parseInt(parts[1], 10) - 1;
+  const d = parseInt(parts[2], 10);
+  if (Number.isNaN(y) || Number.isNaN(m) || Number.isNaN(d)) return '';
+  const next = new Date(y, m, d + days);
+  return `${next.getFullYear()}-${String(next.getMonth() + 1).padStart(2, '0')}-${String(
+    next.getDate()
+  ).padStart(2, '0')}`;
+}
+
+function daysBetweenIsoDates(fromIso: string, toIso: string): number | null {
+  if (!isValidFourDigitYearDate(fromIso) || !isValidFourDigitYearDate(toIso)) return null;
+  const [fy, fm, fd] = fromIso.split('-').map(Number);
+  const [ty, tm, td] = toIso.split('-').map(Number);
+  if ([fy, fm, fd, ty, tm, td].some(Number.isNaN)) return null;
+  const startUtc = Date.UTC(fy, fm - 1, fd);
+  const endUtc = Date.UTC(ty, tm - 1, td);
+  return Math.round((endUtc - startUtc) / 86_400_000);
+}
+
+function parsePastedDate(text: string): { iso: string; yearDigits: number } | null {
+  const clean = text.trim();
+  if (!clean) return null;
+
+  const dmy = clean.match(/^(\d{1,2})[./-](\d{1,2})[./-](\d{4,})$/);
+  if (dmy) {
+    const day = dmy[1].padStart(2, '0');
+    const month = dmy[2].padStart(2, '0');
+    const year = dmy[3];
+    return { iso: `${year}-${month}-${day}`, yearDigits: year.length };
+  }
+
+  const ymd = clean.match(/^(\d{4,})[./-](\d{1,2})[./-](\d{1,2})$/);
+  if (ymd) {
+    const year = ymd[1];
+    const month = ymd[2].padStart(2, '0');
+    const day = ymd[3].padStart(2, '0');
+    return { iso: `${year}-${month}-${day}`, yearDigits: year.length };
+  }
+
+  const digitsOnly = clean.replace(/\D/g, '');
+  if (digitsOnly.length > 4) {
+    return { iso: '', yearDigits: digitsOnly.length };
+  }
+
+  return null;
+}
+
+function asString(value: unknown): string {
+  return typeof value === 'string' ? value : value == null ? '' : String(value);
+}
+
+function buildBaselineState(
+  editItem?: InventoryItem | null,
+  initialVaccineType?: string
+): InventoryDraftPayload {
+  const baseType = asString(editItem?.vaccine_type || initialVaccineType);
+  const shelfLife = editItem?.shelf_life_months ?? 24;
+  const manufacturedDate = formatDateInput(editItem?.manufactured_date) || '';
+  const expirationDate = formatDateInput(editItem?.expiration_date) || '';
+  const incomingSource = asString(editItem?.received_from).trim() || DEFAULT_SOURCE;
+  const matchedSource = SOURCE_OF_SUPPLY_OPTIONS.find(
+    (opt) => opt !== OTHER_SPECIFY && opt === incomingSource
+  );
+  const sourceOfSupply: SourceOfSupply = matchedSource ?? OTHER_SPECIFY;
+  const supplierOther = sourceOfSupply === OTHER_SPECIFY ? incomingSource : '';
+
+  return {
+    selectedCategory: '',
+    sourceOfSupply,
+    supplierOther,
+    form: {
+      clinic_id: editItem?.clinic_id || 1,
+      vaccine_type: baseType,
+      batch_number: asString(editItem?.batch_number),
+      barcode: asString(editItem?.barcode),
+      received_from: incomingSource,
+      quantity: editItem ? String(editItem.current_quantity ?? 0) : '',
+      manufactured_date: manufacturedDate,
+      expiration_date: expirationDate,
+      shelf_life_months: shelfLife,
+      open_vial_hours: editItem?.open_vial_hours ?? null,
+      doses_per_vial: editItem?.doses_per_vial
+        ? Math.max(1, Number(editItem.doses_per_vial))
+        : 1,
+      cold_chain_notes: asString(editItem?.cold_chain_notes),
+      remarks: '',
+    },
+  };
+}
+
+function hasMeaningfulDraft(draftData: Partial<InventoryDraftPayload> | undefined): boolean {
+  if (!draftData?.form || typeof draftData.form !== 'object') return false;
+  const { form, selectedCategory, sourceOfSupply, supplierOther } = draftData;
+  return Boolean(
+    asString(selectedCategory).trim() ||
+      asString(form.vaccine_type).trim() ||
+      asString(form.batch_number).trim() ||
+      asString(form.barcode).trim() ||
+      asString(form.quantity).trim() ||
+      asString(form.manufactured_date).trim() ||
+      asString(form.expiration_date).trim() ||
+      asString(form.remarks).trim() ||
+      (sourceOfSupply && sourceOfSupply !== DEFAULT_SOURCE) ||
+      asString(supplierOther).trim()
+  );
+}
+
 export default function AddEditInventoryDialog({
   open,
   editItem,
@@ -121,51 +243,233 @@ export default function AddEditInventoryDialog({
   onClose,
   onSaved,
 }: AddEditInventoryDialogProps) {
+  if (!open) return null;
+
+  const instanceKey = editItem
+    ? `edit-${editItem.inventory_id}`
+    : `new-${initialVaccineType || 'blank'}`;
+
+  return (
+    <AddEditInventoryDialogBody
+      key={instanceKey}
+      editItem={editItem}
+      initialVaccineType={initialVaccineType}
+      onClose={onClose}
+      onSaved={onSaved}
+    />
+  );
+}
+
+interface AddEditInventoryDialogBodyProps {
+  editItem?: InventoryItem | null;
+  initialVaccineType?: string;
+  onClose: () => void;
+  onSaved: () => void;
+}
+
+function AddEditInventoryDialogBody({
+  editItem,
+  initialVaccineType,
+  onClose,
+  onSaved,
+}: AddEditInventoryDialogBodyProps) {
   const isEdit = Boolean(editItem);
+  const formId = useId();
+  const supplierDatalistId = useId();
+  const formRef = useRef<HTMLFormElement>(null);
+  const summaryRef = useRef<HTMLParagraphElement>(null);
+  const focusErrorsRef = useRef(false);
 
-  // Draft only makes sense for new stock entries (edits are already persisted server-side)
-  const draftKey = open && !isEdit ? 'new-inventory' : null;
-  const draft = useFormDraft(draftKey);
+  // Draft persistence applies only to new stock batches
+  const draft = useFormDraft(!isEdit ? 'new-inventory' : null);
 
-  const [form, setForm] = useState({
-    clinic_id: 1,
-    vaccine_type: '',
-    batch_number: '',
-    received_from: 'DOH Central Supply (National Rabies Prevention Program)',
-    quantity: '',
-    manufactured_date: '',
-    expiration_date: '',
-    shelf_life_months: 24,
-    open_vial_hours: null as number | null,
-    doses_per_vial: 1,
-    cold_chain_notes: '',
-    remarks: '',
+  const [initialSeed] = useState<{
+    payload: InventoryDraftPayload;
+    restoredFromDraft: boolean;
+  }>(() => {
+    const baseline = buildBaselineState(editItem, initialVaccineType);
+    if (!isEdit && !initialVaccineType) {
+      const savedDraft = draft.readDraft<Partial<InventoryDraftPayload>>();
+      if (savedDraft && hasMeaningfulDraft(savedDraft)) {
+        const rawForm = savedDraft.form;
+        const sanitizedForm: InventoryFormState = {
+          ...baseline.form,
+          clinic_id: Number(rawForm?.clinic_id) || baseline.form.clinic_id,
+          vaccine_type: asString(rawForm?.vaccine_type),
+          batch_number: asString(rawForm?.batch_number),
+          barcode: asString(rawForm?.barcode),
+          received_from: asString(rawForm?.received_from) || baseline.form.received_from,
+          quantity: asString(rawForm?.quantity),
+          manufactured_date: sanitizeDateInput(asString(rawForm?.manufactured_date)),
+          expiration_date: sanitizeDateInput(asString(rawForm?.expiration_date)),
+          shelf_life_months:
+            Number(rawForm?.shelf_life_months) || baseline.form.shelf_life_months,
+          open_vial_hours:
+            rawForm?.open_vial_hours != null
+              ? Number(rawForm.open_vial_hours)
+              : baseline.form.open_vial_hours,
+          doses_per_vial:
+            Number(rawForm?.doses_per_vial) || baseline.form.doses_per_vial,
+          cold_chain_notes: asString(rawForm?.cold_chain_notes),
+          remarks: asString(rawForm?.remarks),
+        };
+        const validSource = SOURCE_OF_SUPPLY_OPTIONS.includes(
+          savedDraft.sourceOfSupply as SourceOfSupply
+        )
+          ? (savedDraft.sourceOfSupply as SourceOfSupply)
+          : DEFAULT_SOURCE;
+        return {
+          payload: {
+            form: sanitizedForm,
+            sourceOfSupply: validSource,
+            supplierOther: asString(savedDraft.supplierOther),
+            selectedCategory: asString(savedDraft.selectedCategory),
+          },
+          restoredFromDraft: true,
+        };
+      }
+    }
+    return { payload: baseline, restoredFromDraft: false };
   });
 
+  const [form, setForm] = useState<InventoryFormState>(initialSeed.payload.form);
   const [sourceOfSupply, setSourceOfSupply] = useState<SourceOfSupply>(
-    'DOH Central Supply (National Rabies Prevention Program)'
+    initialSeed.payload.sourceOfSupply
   );
-  const [supplierOther, setSupplierOther] = useState('');
+  const [supplierOther, setSupplierOther] = useState<string>(initialSeed.payload.supplierOther);
+  const [selectedCategory, setSelectedCategory] = useState<string>(
+    initialSeed.payload.selectedCategory
+  );
+  const [restoredFromDraft, setRestoredFromDraft] = useState<boolean>(
+    initialSeed.restoredFromDraft
+  );
+  const [expirationMode, setExpirationMode] = useState<'auto' | 'manual'>(() => {
+    const { manufactured_date, expiration_date, shelf_life_months } = initialSeed.payload.form;
+    if (!manufactured_date || !expiration_date) return 'auto';
+    const autoExp = addMonthsToDate(manufactured_date, shelf_life_months);
+    return autoExp && autoExp !== expiration_date ? 'manual' : 'auto';
+  });
+
   const [presets, setPresets] = useState<VaccineTypePreset[]>([]);
-  const [selectedCategory, setSelectedCategory] = useState<string>('');
-  const [selectedPreset, setSelectedPreset] = useState<VaccineTypePreset | null>(null);
+  const [loadingPresets, setLoadingPresets] = useState(true);
+  const [presetLoadError, setPresetLoadError] = useState('');
+  const [presetRetryToken, setPresetRetryToken] = useState(0);
   const [saving, setSaving] = useState(false);
   const [errors, setErrors] = useState<Record<string, string>>({});
-  const [expirationMode, setExpirationMode] = useState<'auto' | 'manual'>('auto');
-  const [presetLoadError, setPresetLoadError] = useState('');
+  const [submitError, setSubmitError] = useState('');
+  const [scannerOpen, setScannerOpen] = useState(false);
+  const [lookingUpBarcode, setLookingUpBarcode] = useState(false);
+  const [barcodeFeedback, setBarcodeFeedback] = useState<{
+    severity: 'success' | 'info' | 'warning';
+    text: string;
+  } | null>(null);
 
-  const categoryOptions = useMemo(() => {
+  const persistDraft = useCallback(
+    (next: InventoryDraftPayload) => {
+      if (isEdit) return;
+      draft.saveDraft(next);
+    },
+    [draft, isEdit]
+  );
+
+  const retryLoadPresets = () => {
+    setLoadingPresets(true);
+    setPresetLoadError('');
+    setPresetRetryToken((t) => t + 1);
+  };
+
+  useEffect(() => {
+    let active = true;
+
+    getVaccinePresets()
+      .then((data) => {
+        if (!active) return;
+        const list = Array.isArray(data) ? data : [];
+        setPresets(list);
+        setPresetLoadError('');
+
+        // Sync category & specs from matched preset when editing or pre-seeded
+        setForm((prevForm) => {
+          if (!prevForm.vaccine_type) return prevForm;
+          const matched = list.find(
+            (p) => p.vaccine_name.toLowerCase() === prevForm.vaccine_type.toLowerCase()
+          );
+          if (!matched) return prevForm;
+
+          if (matched.category) {
+            setSelectedCategory((prevCat) => prevCat || matched.category || '');
+          }
+
+          const nextShelfLife =
+            matched.default_shelf_life_months ?? prevForm.shelf_life_months ?? 24;
+          const nextDpv = matched.is_multidose
+            ? Math.max(1, Number(matched.doses_per_vial || 1))
+            : 1;
+
+          return {
+            ...prevForm,
+            vaccine_type: matched.vaccine_name,
+            shelf_life_months: nextShelfLife,
+            open_vial_hours: matched.default_open_vial_hours ?? prevForm.open_vial_hours,
+            doses_per_vial: nextDpv,
+            cold_chain_notes: matched.storage_temperature_notes || prevForm.cold_chain_notes,
+          };
+        });
+      })
+      .catch(() => {
+        if (!active) return;
+        setPresets([]);
+        setPresetLoadError('Could not load vaccine types. Check your connection and retry.');
+      })
+      .finally(() => {
+        if (active) setLoadingPresets(false);
+      });
+
+    return () => {
+      active = false;
+    };
+  }, [presetRetryToken]);
+
+  // Move focus to the first invalid field after a failed submit
+  useEffect(() => {
+    if (!focusErrorsRef.current) return;
+    focusErrorsRef.current = false;
+    if (formRef.current) {
+      focusFirstError(formRef.current, summaryRef.current);
+    }
+  }, [errors, submitError]);
+
+  const todayDate = useMemo(() => getManilaDateString(), []);
+  const tomorrowDate = useMemo(() => addDaysToIsoDate(todayDate, 1), [todayDate]);
+
+  const minExpirationDate = useMemo(() => {
+    if (form.manufactured_date && isValidFourDigitYearDate(form.manufactured_date)) {
+      const dayAfterMfg = addDaysToIsoDate(form.manufactured_date, 1);
+      if (!isEdit && tomorrowDate && dayAfterMfg < tomorrowDate) {
+        return tomorrowDate;
+      }
+      return dayAfterMfg || tomorrowDate || '1900-01-01';
+    }
+    return !isEdit ? tomorrowDate || todayDate : '1900-01-01';
+  }, [form.manufactured_date, isEdit, todayDate, tomorrowDate]);
+
+  const selectedPreset = useMemo(() => {
+    if (!form.vaccine_type) return null;
+    return (
+      presets.find(
+        (preset) => preset.vaccine_name.toLowerCase() === form.vaccine_type.toLowerCase()
+      ) || null
+    );
+  }, [form.vaccine_type, presets]);
+
+  const categoryOptions = useMemo<SearchableSelectOption[]>(() => {
     const list = [...VACCINE_CATEGORIES] as string[];
     presets.forEach((preset) => {
-      if (
-        preset.category &&
-        preset.category &&
-        !list.includes(preset.category)
-      ) {
+      if (preset.category && !list.includes(preset.category)) {
         list.push(preset.category);
       }
     });
-    return list;
+    return list.map((cat) => ({ value: cat, label: cat }));
   }, [presets]);
 
   const availableVaccines = useMemo(() => {
@@ -175,263 +479,360 @@ export default function AddEditInventoryDialog({
     );
   }, [presets, selectedCategory]);
 
-  const fetchPresets = async () => {
-    try {
-      const data = await getVaccinePresets();
-      setPresets(Array.isArray(data) ? data : []);
-      setPresetLoadError('');
-    } catch {
-      setPresets([]);
-      setPresetLoadError('Could not load Vaccine Types. Make sure the backend is running.');
+  const vaccineOptions = useMemo<SearchableSelectOption[]>(() => {
+    const opts = availableVaccines.map((preset) => ({
+      value: preset.vaccine_name,
+      label: preset.vaccine_name,
+    }));
+    // Preserve existing vaccine_type in edit mode if its preset was archived/renamed
+    if (
+      isEdit &&
+      form.vaccine_type &&
+      !opts.some((o) => o.value.toLowerCase() === form.vaccine_type.toLowerCase())
+    ) {
+      opts.unshift({ value: form.vaccine_type, label: form.vaccine_type });
     }
-  };
+    return opts;
+  }, [availableVaccines, form.vaccine_type, isEdit]);
 
-  useEffect(() => {
-    if (!open) return;
+  const sourceOptions = useMemo<SearchableSelectOption[]>(
+    () => SOURCE_OF_SUPPLY_OPTIONS.map((opt) => ({ value: opt, label: opt })),
+    []
+  );
 
-    const timer = window.setTimeout(() => {
-      void fetchPresets();
-    }, 0);
+  const expiryDaysFromToday = useMemo(() => {
+    if (!form.expiration_date || !isValidFourDigitYearDate(form.expiration_date)) return null;
+    return daysBetweenIsoDates(todayDate, form.expiration_date);
+  }, [form.expiration_date, todayDate]);
 
-    return () => window.clearTimeout(timer);
-  }, [open]);
-
-  useEffect(() => {
-    if (!open) {
-      setSelectedCategory('');
-      setSelectedPreset(null);
-      setErrors({});
-      return;
-    }
-
-    const timer = window.setTimeout(() => {
-      const baseType = editItem?.vaccine_type || initialVaccineType || '';
-      const matchedPreset =
-        presets.find((preset) => preset.vaccine_name.toLowerCase() === baseType.toLowerCase()) || null;
-      const shelfLife = matchedPreset?.default_shelf_life_months ?? editItem?.shelf_life_months ?? 24;
-      const manufacturedDate = formatDateInput(editItem?.manufactured_date) || '';
-      const expirationDate = formatDateInput(editItem?.expiration_date) || '';
-      const autoExpiration = manufacturedDate ? addMonthsToDate(manufacturedDate, shelfLife) : '';
-      const nextMode =
-        manufacturedDate && expirationDate && autoExpiration && autoExpiration !== expirationDate
-          ? 'manual'
-          : 'auto';
-
-      const incomingSource =
-        editItem?.received_from || 'DOH Central Supply (National Rabies Prevention Program)';
-      const matchedSource = SOURCE_OF_SUPPLY_OPTIONS.find(
-        (opt) => opt !== OTHER_SPECIFY && opt === incomingSource
-      );
-      const restoredSource: SourceOfSupply = matchedSource ?? OTHER_SPECIFY;
-      const restoredOther = restoredSource === OTHER_SPECIFY ? incomingSource : '';
-      const effectiveDpv = matchedPreset?.is_multidose
-        ? Math.max(1, Number(matchedPreset.doses_per_vial || 1))
-        : (editItem?.doses_per_vial ? Math.max(1, Number(editItem.doses_per_vial)) : 1);
-
-      setSourceOfSupply(restoredSource);
-      setSupplierOther(restoredOther);
-      setSelectedPreset(matchedPreset);
-      if (matchedPreset?.category) {
-        setSelectedCategory(matchedPreset.category);
-      }
-      setExpirationMode(nextMode);
-      setForm({
-        clinic_id: editItem?.clinic_id || 1,
-        vaccine_type: baseType,
-        batch_number: editItem?.batch_number || '',
-        received_from: incomingSource,
-        quantity: editItem ? String(editItem.current_quantity) : '',
-        manufactured_date: manufacturedDate,
-        expiration_date: expirationDate,
-        shelf_life_months: shelfLife,
-        open_vial_hours: matchedPreset?.default_open_vial_hours ?? (editItem?.open_vial_hours ?? null),
-        doses_per_vial: effectiveDpv,
-        cold_chain_notes: matchedPreset?.storage_temperature_notes || editItem?.cold_chain_notes || '',
-        remarks: '',
-      });
-      setErrors({});
-
-      // Restore draft for new entries
-      if (!editItem && !initialVaccineType) {
-        const savedDraft = draft.readDraft<{
-          form: typeof form;
-          sourceOfSupply: SourceOfSupply;
-          supplierOther: string;
-          selectedCategory?: string;
-        }>();
-        if (savedDraft?.form) {
-          setForm({
-            ...savedDraft.form,
-            manufactured_date: sanitizeDateInput(savedDraft.form.manufactured_date || ''),
-            expiration_date: sanitizeDateInput(savedDraft.form.expiration_date || ''),
-          });
-          if (savedDraft.sourceOfSupply) setSourceOfSupply(savedDraft.sourceOfSupply);
-          if (savedDraft.supplierOther !== undefined) setSupplierOther(savedDraft.supplierOther);
-          if (savedDraft.selectedCategory) {
-            setSelectedCategory(savedDraft.selectedCategory);
-          } else if (savedDraft.form.vaccine_type) {
-            const draftPreset = presets.find(
-              (p) => p.vaccine_name.toLowerCase() === savedDraft.form.vaccine_type.toLowerCase()
-            );
-            if (draftPreset?.category) setSelectedCategory(draftPreset.category);
-          }
-        }
-      }
-    }, 0);
-
-    return () => window.clearTimeout(timer);
-  }, [editItem, initialVaccineType, open, presets]);
-
-  // Auto-save draft for new entries
-  useEffect(() => {
-    if (!open || isEdit) return;
-    draft.saveDraft({ form, sourceOfSupply, supplierOther, selectedCategory });
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [form, sourceOfSupply, supplierOther, selectedCategory]);
-
-  const [todayMs] = useState(() => Date.now());
-  const expiryDays = form.expiration_date
-    ? Math.ceil((new Date(form.expiration_date).getTime() - todayMs) / 86_400_000)
-    : null;
-
-  const todayDate = useMemo(() => getManilaDateString(), []);
-  const tomorrowDate = useMemo(() => {
-    const parts = todayDate.split('-');
-    if (parts.length === 3) {
-      const y = parseInt(parts[0], 10);
-      const m = parseInt(parts[1], 10) - 1;
-      const d = parseInt(parts[2], 10);
-      const next = new Date(y, m, d + 1);
-      return `${next.getFullYear()}-${String(next.getMonth() + 1).padStart(2, '0')}-${String(next.getDate()).padStart(2, '0')}`;
-    }
-    return '';
-  }, [todayDate]);
-
-  const minExpirationDate = useMemo(() => {
-    if (form.manufactured_date && isValidFourDigitYearDate(form.manufactured_date)) {
-      const parts = form.manufactured_date.split('-');
-      if (parts.length === 3) {
-        const y = parseInt(parts[0], 10);
-        const m = parseInt(parts[1], 10) - 1;
-        const d = parseInt(parts[2], 10);
-        const next = new Date(y, m, d + 1);
-        return `${next.getFullYear()}-${String(next.getMonth() + 1).padStart(2, '0')}-${String(next.getDate()).padStart(2, '0')}`;
-      }
-    }
-    if (!isEdit) {
-      return tomorrowDate || todayDate;
-    }
-    return '1900-01-01';
-  }, [form.manufactured_date, isEdit, todayDate, tomorrowDate]);
-
-  const handleManufacturedDateChange = (valOrEvent: string | React.ChangeEvent<HTMLInputElement | HTMLTextAreaElement>) => {
-    const rawVal = typeof valOrEvent === 'string' ? valOrEvent : valOrEvent.target.value;
-    const sanitized = sanitizeDateInput(rawVal);
-
-    setExpirationMode('auto');
-    setForm((prev) => {
-      let autoExp = prev.expiration_date;
-      if (sanitized && isValidFourDigitYearDate(sanitized)) {
-        const calculated = addMonthsToDate(sanitized, Number(prev.shelf_life_months) || 0);
-        if (calculated && isValidFourDigitYearDate(calculated)) {
-          autoExp = calculated;
-        }
-      }
-
-      return {
-        ...prev,
-        manufactured_date: sanitized,
-        expiration_date: autoExp,
-      };
-    });
-
+  const clearFieldError = useCallback((...keys: string[]) => {
     setErrors((prev) => {
+      let changed = false;
       const next = { ...prev };
-      if (!sanitized) {
-        delete next.manufactured_date;
-      } else if (isValidFourDigitYearDate(sanitized)) {
-        if (todayDate && sanitized > todayDate) {
-          next.manufactured_date = 'Manufactured date cannot be in the future.';
-        } else {
-          delete next.manufactured_date;
-        }
-      } else {
-        const yearPart = sanitized.split('-')[0];
-        if (yearPart && yearPart.length >= 4) {
-          next.manufactured_date = 'Manufactured date must be a valid date with a 4-digit year.';
+      for (const key of keys) {
+        if (next[key]) {
+          delete next[key];
+          changed = true;
         }
       }
+      return changed ? next : prev;
+    });
+  }, []);
 
-      if (next.expiration_date && next.expiration_date.includes('manufactured')) {
-        delete next.expiration_date;
-      }
-      return next;
+  const handleDiscardDraft = () => {
+    const baseline = buildBaselineState(editItem, initialVaccineType);
+    setForm(baseline.form);
+    setSourceOfSupply(baseline.sourceOfSupply);
+    setSupplierOther(baseline.supplierOther);
+    setSelectedCategory(baseline.selectedCategory);
+    setExpirationMode('auto');
+    setErrors({});
+    setSubmitError('');
+    setRestoredFromDraft(false);
+    draft.clearDraft();
+  };
+
+  const handleCategoryChange = (category: string) => {
+    const nextForm: InventoryFormState = {
+      ...form,
+      vaccine_type: '',
+    };
+    setSelectedCategory(category);
+    setForm(nextForm);
+    clearFieldError('category', 'vaccine_type');
+    setSubmitError('');
+    persistDraft({
+      form: nextForm,
+      sourceOfSupply,
+      supplierOther,
+      selectedCategory: category,
     });
   };
 
-  const handleExpirationDateChange = (valOrEvent: string | React.ChangeEvent<HTMLInputElement | HTMLTextAreaElement>) => {
-    const rawVal = typeof valOrEvent === 'string' ? valOrEvent : valOrEvent.target.value;
+  const handleVaccineTypeSelect = (vaccineType: string) => {
+    const matchedPreset =
+      presets.find((preset) => preset.vaccine_name === vaccineType) || null;
+    const nextShelfLife =
+      matchedPreset?.default_shelf_life_months ?? form.shelf_life_months ?? 24;
+    const nextDpv = matchedPreset?.is_multidose
+      ? Math.max(1, Number(matchedPreset.doses_per_vial || 1))
+      : 1;
+    const autoExp =
+      form.manufactured_date && isValidFourDigitYearDate(form.manufactured_date)
+        ? addMonthsToDate(form.manufactured_date, nextShelfLife)
+        : '';
+
+    const nextForm: InventoryFormState = {
+      ...form,
+      vaccine_type: vaccineType,
+      shelf_life_months: nextShelfLife,
+      open_vial_hours: matchedPreset?.default_open_vial_hours ?? null,
+      doses_per_vial: nextDpv,
+      cold_chain_notes: matchedPreset?.storage_temperature_notes ?? form.cold_chain_notes,
+      expiration_date: autoExp || form.expiration_date,
+    };
+
+    if (autoExp) {
+      setExpirationMode('auto');
+    }
+    setForm(nextForm);
+    clearFieldError('vaccine_type', 'expiration_date');
+    setSubmitError('');
+    persistDraft({
+      form: nextForm,
+      sourceOfSupply,
+      supplierOther,
+      selectedCategory,
+    });
+  };
+
+  const handleBatchNumberChange = (rawValue: string) => {
+    const nextForm: InventoryFormState = {
+      ...form,
+      batch_number: rawValue.toUpperCase(),
+    };
+    setForm(nextForm);
+    clearFieldError('batch_number');
+    setSubmitError('');
+    persistDraft({
+      form: nextForm,
+      sourceOfSupply,
+      supplierOther,
+      selectedCategory,
+    });
+  };
+
+  const handleBarcodeInputChange = (rawValue: string) => {
+    const nextForm: InventoryFormState = {
+      ...form,
+      barcode: rawValue,
+    };
+    setForm(nextForm);
+    setBarcodeFeedback(null);
+    clearFieldError('barcode');
+    persistDraft({
+      form: nextForm,
+      sourceOfSupply,
+      supplierOther,
+      selectedCategory,
+    });
+  };
+
+  const handleApplyBarcode = async (rawCode: string) => {
+    const parsed = parseVaccineBarcode(rawCode);
+    const cleanCode = (parsed.productCode || parsed.raw).slice(0, 128);
+    if (!cleanCode) return;
+
+    setLookingUpBarcode(true);
+    setBarcodeFeedback(null);
+
+    // 1. Instant local preset match by product barcode / GTIN
+    let matchedPreset: VaccineTypePreset | null =
+      presets.find((p) => productCodesMatch(p.barcode, cleanCode)) ?? null;
+
+    // 2. Backend lookup (covers global presets, existing batches, and EAN-13 <-> GTIN-14 variants)
+    try {
+      const lookup = await lookupInventoryBarcode({
+        code: parsed.raw,
+        gtin: parsed.productCode,
+        batch_number: parsed.batchNumber,
+      });
+      if (!matchedPreset && lookup.preset) {
+        matchedPreset =
+          presets.find((p) => p.vaccine_name === lookup.preset?.vaccine_name) ??
+          (lookup.preset as VaccineTypePreset);
+      }
+    } catch {
+      // Fall back gracefully to local parsing + local presets
+    } finally {
+      setLookingUpBarcode(false);
+    }
+
+    let nextCategory = selectedCategory;
+    let nextForm: InventoryFormState = {
+      ...form,
+      barcode: cleanCode,
+    };
+    const filledSummary: string[] = [];
+
+    if (matchedPreset) {
+      const presetCat =
+        matchedPreset.category && (VACCINE_CATEGORIES as readonly string[]).includes(matchedPreset.category)
+          ? matchedPreset.category
+          : 'Other Biologicals';
+      nextCategory = presetCat;
+      const nextShelfLife = matchedPreset.default_shelf_life_months ?? form.shelf_life_months ?? 24;
+      const nextDpv = matchedPreset.is_multidose
+        ? Math.max(1, Number(matchedPreset.doses_per_vial || 1))
+        : 1;
+
+      nextForm = {
+        ...nextForm,
+        vaccine_type: matchedPreset.vaccine_name,
+        shelf_life_months: nextShelfLife,
+        open_vial_hours: matchedPreset.default_open_vial_hours ?? null,
+        doses_per_vial: nextDpv,
+        cold_chain_notes: matchedPreset.storage_temperature_notes ?? form.cold_chain_notes,
+      };
+      filledSummary.push(`Vaccine: ${matchedPreset.vaccine_name}`);
+    }
+
+    if (parsed.batchNumber) {
+      nextForm = { ...nextForm, batch_number: parsed.batchNumber.toUpperCase() };
+      filledSummary.push(`Batch: ${parsed.batchNumber.toUpperCase()}`);
+    }
+
+    if (parsed.expirationDate) {
+      nextForm = { ...nextForm, expiration_date: parsed.expirationDate };
+      setExpirationMode('manual');
+      filledSummary.push(`Expiry: ${parsed.expirationDate}`);
+    }
+
+    setSelectedCategory(nextCategory);
+    setForm(nextForm);
+    clearFieldError('barcode', 'category', 'vaccine_type', 'batch_number', 'expiration_date');
+    setSubmitError('');
+    persistDraft({
+      form: nextForm,
+      sourceOfSupply,
+      supplierOther,
+      selectedCategory: nextCategory,
+    });
+
+    if (filledSummary.length > 0) {
+      setBarcodeFeedback({
+        severity: 'success',
+        text: `Auto-filled from barcode — ${filledSummary.join(' · ')}.`,
+      });
+    } else {
+      setBarcodeFeedback({
+        severity: 'info',
+        text: `Barcode "${cleanCode}" saved on this batch. No vaccine preset is linked to this barcode yet — select the vaccine type below.`,
+      });
+    }
+  };
+
+  const handleQuantityChange = (rawValue: string) => {
+    // Allow only whole non-negative digits (prevents scroll-wheel / scientific notation errors)
+    const digitsOnly = rawValue.replace(/\D/g, '').slice(0, 7);
+    const nextForm: InventoryFormState = {
+      ...form,
+      quantity: digitsOnly,
+    };
+    setForm(nextForm);
+    clearFieldError('quantity');
+    setSubmitError('');
+    persistDraft({
+      form: nextForm,
+      sourceOfSupply,
+      supplierOther,
+      selectedCategory,
+    });
+  };
+
+  const handleSourceChange = (val: string) => {
+    const nextSource = (val || DEFAULT_SOURCE) as SourceOfSupply;
+    const nextOther = nextSource === OTHER_SPECIFY ? supplierOther : '';
+    const nextReceivedFrom = nextSource === OTHER_SPECIFY ? nextOther : nextSource;
+    const nextForm: InventoryFormState = {
+      ...form,
+      received_from: nextReceivedFrom,
+    };
+    setSourceOfSupply(nextSource);
+    setSupplierOther(nextOther);
+    setForm(nextForm);
+    clearFieldError('received_from', 'supplier_other');
+    setSubmitError('');
+    persistDraft({
+      form: nextForm,
+      sourceOfSupply: nextSource,
+      supplierOther: nextOther,
+      selectedCategory,
+    });
+  };
+
+  const handleSupplierOtherChange = (val: string) => {
+    const nextForm: InventoryFormState = {
+      ...form,
+      received_from: val,
+    };
+    setSupplierOther(val);
+    setForm(nextForm);
+    clearFieldError('supplier_other', 'received_from');
+    setSubmitError('');
+    persistDraft({
+      form: nextForm,
+      sourceOfSupply,
+      supplierOther: val,
+      selectedCategory,
+    });
+  };
+
+  const handleManufacturedDateChange = (rawVal: string) => {
     const sanitized = sanitizeDateInput(rawVal);
+    let nextExp = form.expiration_date;
+    let nextMode = expirationMode;
+
+    if (sanitized && isValidFourDigitYearDate(sanitized)) {
+      const calculated = addMonthsToDate(sanitized, Number(form.shelf_life_months) || 24);
+      if (calculated && isValidFourDigitYearDate(calculated)) {
+        nextExp = calculated;
+        nextMode = 'auto';
+      }
+    }
+
+    const nextForm: InventoryFormState = {
+      ...form,
+      manufactured_date: sanitized,
+      expiration_date: nextExp,
+    };
+
+    setExpirationMode(nextMode);
+    setForm(nextForm);
+    clearFieldError('manufactured_date');
+    if (errors.expiration_date?.includes('manufactured') || nextExp !== form.expiration_date) {
+      clearFieldError('expiration_date');
+    }
+    setSubmitError('');
+    persistDraft({
+      form: nextForm,
+      sourceOfSupply,
+      supplierOther,
+      selectedCategory,
+    });
+  };
+
+  const handleExpirationDateChange = (rawVal: string) => {
+    const sanitized = sanitizeDateInput(rawVal);
+    const nextForm: InventoryFormState = {
+      ...form,
+      expiration_date: sanitized,
+    };
 
     setExpirationMode('manual');
-    setForm((prev) => ({
-      ...prev,
-      expiration_date: sanitized,
-    }));
-
-    setErrors((prev) => {
-      const next = { ...prev };
-      if (!sanitized) {
-        next.expiration_date = 'Expiration date is required.';
-      } else if (isValidFourDigitYearDate(sanitized)) {
-        if (form.manufactured_date && isValidFourDigitYearDate(form.manufactured_date) && sanitized <= form.manufactured_date) {
-          next.expiration_date = 'Expiration date must be later than the manufactured date.';
-        } else if (!isEdit) {
-          const days = Math.ceil((new Date(sanitized).getTime() - todayMs) / 86_400_000);
-          if (days <= 0) {
-            next.expiration_date = 'New stock must have a future expiration date.';
-          } else {
-            delete next.expiration_date;
-          }
-        } else {
-          delete next.expiration_date;
-        }
-      } else {
-        const yearPart = sanitized.split('-')[0];
-        if (yearPart && yearPart.length >= 4) {
-          next.expiration_date = 'Expiration date must be a valid date with a 4-digit year.';
-        }
-      }
-      return next;
+    setForm(nextForm);
+    clearFieldError('expiration_date');
+    setSubmitError('');
+    persistDraft({
+      form: nextForm,
+      sourceOfSupply,
+      supplierOther,
+      selectedCategory,
     });
   };
 
-  const parsePastedDate = (text: string): { iso: string; yearDigits: number } | null => {
-    const clean = text.trim();
-    if (!clean) return null;
-
-    const dmy = clean.match(/^(\d{1,2})[./-](\d{1,2})[./-](\d{4,})$/);
-    if (dmy) {
-      const day = dmy[1].padStart(2, '0');
-      const month = dmy[2].padStart(2, '0');
-      const year = dmy[3];
-      return { iso: `${year}-${month}-${day}`, yearDigits: year.length };
-    }
-
-    const ymd = clean.match(/^(\d{4,})[./-](\d{1,2})[./-](\d{1,2})$/);
-    if (ymd) {
-      const year = ymd[1];
-      const month = ymd[2].padStart(2, '0');
-      const day = ymd[3].padStart(2, '0');
-      return { iso: `${year}-${month}-${day}`, yearDigits: year.length };
-    }
-
-    const digitsOnly = clean.replace(/\D/g, '');
-    if (digitsOnly.length > 4) {
-      return { iso: '', yearDigits: digitsOnly.length };
-    }
-
-    return null;
+  const handleRemarksChange = (val: string) => {
+    const nextForm: InventoryFormState = {
+      ...form,
+      remarks: val,
+    };
+    setForm(nextForm);
+    persistDraft({
+      form: nextForm,
+      sourceOfSupply,
+      supplierOther,
+      selectedCategory,
+    });
   };
 
   const handleDatePaste =
@@ -453,7 +854,6 @@ export default function AddEditInventoryDialog({
           }));
           return;
         }
-
         if (parsed.iso) {
           if (field === 'manufactured_date') {
             handleManufacturedDateChange(parsed.iso);
@@ -473,204 +873,129 @@ export default function AddEditInventoryDialog({
       }
     };
 
-  const handleCategoryChange = (category: string) => {
-    setSelectedCategory(category);
-    setSelectedPreset(null);
-    setForm((prev) => ({
-      ...prev,
-      vaccine_type: '',
-    }));
-    setErrors((prev) => {
-      const next = { ...prev };
-      delete next.category;
-      delete next.vaccine_type;
-      return next;
-    });
+  // Validate a single field on blur (defer errors until user exits field)
+  const validateSingleField = (field: string): string | undefined => {
+    switch (field) {
+      case 'category':
+        return !selectedCategory.trim() ? 'Select a vaccine category.' : undefined;
+      case 'vaccine_type':
+        return !form.vaccine_type.trim() ? 'Select a vaccine name or brand.' : undefined;
+      case 'batch_number':
+        return !form.batch_number.trim() ? 'Enter the batch or lot number.' : undefined;
+      case 'quantity':
+        if (isEdit) return undefined;
+        if (!form.quantity || Number(form.quantity) < 1) {
+          return 'Enter an initial quantity of at least 1 vial.';
+        }
+        return undefined;
+      case 'received_from':
+        return !form.received_from.trim() ? 'Select or enter the source / supplier.' : undefined;
+      case 'supplier_other':
+        return sourceOfSupply === OTHER_SPECIFY && !supplierOther.trim()
+          ? 'Enter the supplier name.'
+          : undefined;
+      case 'manufactured_date':
+        if (!form.manufactured_date) return undefined;
+        if (!isValidFourDigitYearDate(form.manufactured_date)) {
+          return 'Enter a valid date with a 4-digit year.';
+        }
+        if (form.manufactured_date > todayDate) {
+          return 'Manufactured date cannot be in the future.';
+        }
+        return undefined;
+      case 'expiration_date': {
+        if (!form.expiration_date) return 'Enter the expiration date.';
+        if (!isValidFourDigitYearDate(form.expiration_date)) {
+          return 'Enter a valid date with a 4-digit year.';
+        }
+        if (
+          form.manufactured_date &&
+          isValidFourDigitYearDate(form.manufactured_date) &&
+          form.expiration_date <= form.manufactured_date
+        ) {
+          return 'Expiration date must be later than the manufactured date.';
+        }
+        if (!isEdit && form.expiration_date <= todayDate) {
+          return 'New stock must have a future expiration date.';
+        }
+        return undefined;
+      }
+      default:
+        return undefined;
+    }
   };
 
   const handleBlurField = (field: string) => () => {
+    const message = validateSingleField(field);
     setErrors((prev) => {
       const next = { ...prev };
-      switch (field) {
-        case 'category':
-          if (!selectedCategory.trim()) next.category = 'Vaccine category is required.';
-          else delete next.category;
-          break;
-        case 'vaccine_type':
-          if (!form.vaccine_type.trim()) next.vaccine_type = 'Vaccine name / type is required.';
-          else delete next.vaccine_type;
-          break;
-        case 'batch_number':
-          if (!form.batch_number.trim()) next.batch_number = 'Batch / lot number is required.';
-          else delete next.batch_number;
-          break;
-        case 'quantity':
-          if (!form.quantity || Number(form.quantity) < 1) {
-            next.quantity = isEdit ? 'Balance must be at least 1.' : 'Initial quantity must be at least 1.';
-          } else {
-            delete next.quantity;
-          }
-          break;
-        case 'manufactured_date':
-          if (form.manufactured_date) {
-            if (!isValidFourDigitYearDate(form.manufactured_date)) {
-              next.manufactured_date = 'Manufactured date must be a valid date with a 4-digit year.';
-            } else if (todayDate && form.manufactured_date > todayDate) {
-              next.manufactured_date = 'Manufactured date cannot be in the future.';
-            } else {
-              delete next.manufactured_date;
-            }
-          } else {
-            delete next.manufactured_date;
-          }
+      if (message) {
+        next[field] = message;
+      } else {
+        delete next[field];
+      }
 
-          if (form.expiration_date && isValidFourDigitYearDate(form.expiration_date)) {
-            if (form.manufactured_date && form.expiration_date <= form.manufactured_date) {
-              next.expiration_date = 'Expiration date must be later than the manufactured date.';
-            } else if (next.expiration_date && next.expiration_date.includes('manufactured')) {
-              delete next.expiration_date;
-            }
-          }
-          break;
-        case 'expiration_date':
-          if (!form.expiration_date) {
-            next.expiration_date = 'Expiration date is required.';
-          } else if (!isValidFourDigitYearDate(form.expiration_date)) {
-            next.expiration_date = 'Expiration date must be a valid date with a 4-digit year.';
-          } else if (form.manufactured_date && isValidFourDigitYearDate(form.manufactured_date) && form.expiration_date <= form.manufactured_date) {
-            next.expiration_date = 'Expiration date must be later than the manufactured date.';
-          } else if (!isEdit && expiryDays !== null && expiryDays <= 0) {
-            next.expiration_date = 'New stock must have a future expiration date.';
-          } else {
-            delete next.expiration_date;
-          }
-          break;
-        case 'supplier_other':
-          if (sourceOfSupply === OTHER_SPECIFY && !supplierOther.trim()) {
-            next.supplier_other = 'Please specify the supplier name.';
-          } else {
-            delete next.supplier_other;
-          }
-          break;
-        default:
-          break;
+      // Cross-validate expiration when manufactured date is blurred
+      if (field === 'manufactured_date' && form.expiration_date) {
+        const expErr = validateSingleField('expiration_date');
+        if (expErr) next.expiration_date = expErr;
+        else if (next.expiration_date?.includes('manufactured')) {
+          delete next.expiration_date;
+        }
       }
       return next;
     });
   };
 
-  const handleVaccineTypeSelect = (vaccineType: string) => {
-    const matchedPreset = presets.find((preset) => preset.vaccine_name === vaccineType) || null;
-    setSelectedPreset(matchedPreset);
-    setExpirationMode('auto');
-    setForm((prev) => {
-      const nextShelfLife = matchedPreset?.default_shelf_life_months ?? prev.shelf_life_months;
-      const nextDpv = matchedPreset?.is_multidose
-        ? Math.max(1, Number(matchedPreset.doses_per_vial || 1))
-        : 1;
-      return {
-        ...prev,
-        vaccine_type: vaccineType,
-        shelf_life_months: nextShelfLife,
-        open_vial_hours: matchedPreset?.default_open_vial_hours ?? null,
-        doses_per_vial: nextDpv,
-        cold_chain_notes: matchedPreset?.storage_temperature_notes ?? prev.cold_chain_notes,
-        expiration_date:
-          prev.manufactured_date && isValidFourDigitYearDate(prev.manufactured_date)
-            ? addMonthsToDate(prev.manufactured_date, nextShelfLife)
-            : prev.expiration_date,
-      };
-    });
-    setErrors((prev) => {
-      const next = { ...prev };
-      delete next.vaccine_type;
-      return next;
-    });
-  };
-
-  const isSubmitDisabled = useMemo(() => {
-    if (presets.length === 0) return true;
-    if (!selectedCategory.trim()) return true;
-    if (!form.vaccine_type.trim()) return true;
-    if (!form.batch_number.trim()) return true;
-    if (!form.received_from.trim()) return true;
-    if (sourceOfSupply === OTHER_SPECIFY && !supplierOther.trim()) return true;
-    if (!form.quantity || Number(form.quantity) < 1) return true;
-
-    if (form.manufactured_date) {
-      if (!isValidFourDigitYearDate(form.manufactured_date)) return true;
-      if (todayDate && form.manufactured_date > todayDate) return true;
-    }
-
-    if (!form.expiration_date) return true;
-    if (!isValidFourDigitYearDate(form.expiration_date)) return true;
-    if (form.manufactured_date && form.expiration_date <= form.manufactured_date) return true;
-    if (!isEdit && expiryDays !== null && expiryDays <= 0) return true;
-
-    if (errors.manufactured_date || errors.expiration_date) return true;
-
-    return false;
-  }, [
-    errors.expiration_date,
-    errors.manufactured_date,
-    expiryDays,
-    form.batch_number,
-    form.expiration_date,
-    form.manufactured_date,
-    form.quantity,
-    form.received_from,
-    form.vaccine_type,
-    isEdit,
-    presets.length,
-    selectedCategory,
-    sourceOfSupply,
-    supplierOther,
-    todayDate,
-  ]);
-
-  const validate = () => {
+  const validateAll = (): Record<string, string> => {
     const next: Record<string, string> = {};
-    if (!selectedCategory.trim()) next.category = 'Vaccine category is required.';
-    if (!form.vaccine_type.trim()) next.vaccine_type = 'Vaccine name / type is required.';
-    if (!form.batch_number.trim()) next.batch_number = 'Batch / lot number is required.';
-    if (!form.received_from.trim()) next.received_from = 'Source / Supplier is required.';
-    if (sourceOfSupply === OTHER_SPECIFY && !supplierOther.trim()) {
-      next.supplier_other = 'Please specify the supplier name.';
+    const fieldsToCheck = [
+      'category',
+      'vaccine_type',
+      'batch_number',
+      ...(isEdit ? [] : ['quantity']),
+      'received_from',
+      ...(sourceOfSupply === OTHER_SPECIFY ? ['supplier_other'] : []),
+      'manufactured_date',
+      'expiration_date',
+    ];
+
+    for (const field of fieldsToCheck) {
+      const msg = validateSingleField(field);
+      if (msg) next[field] = msg;
     }
-    if (!form.quantity || Number(form.quantity) < 1) {
-      next.quantity = isEdit ? 'Balance must be at least 1.' : 'Initial quantity must be at least 1.';
+
+    // Avoid duplicate error if "Other (Specify)" is empty: point specifically to supplier_other
+    if (sourceOfSupply === OTHER_SPECIFY && next.supplier_other) {
+      delete next.received_from;
     }
-    if (form.manufactured_date) {
-      if (!isValidFourDigitYearDate(form.manufactured_date)) {
-        next.manufactured_date = 'Manufactured date must be a valid date with a 4-digit year.';
-      } else if (todayDate && form.manufactured_date > todayDate) {
-        next.manufactured_date = 'Manufactured date cannot be in the future.';
-      }
-    }
-    if (!form.expiration_date) {
-      next.expiration_date = 'Expiration date is required.';
-    } else if (!isValidFourDigitYearDate(form.expiration_date)) {
-      next.expiration_date = 'Expiration date must be a valid date with a 4-digit year.';
-    } else if (form.manufactured_date && isValidFourDigitYearDate(form.manufactured_date) && form.expiration_date <= form.manufactured_date) {
-      next.expiration_date = 'Expiration date must be later than the manufactured date.';
-    } else if (!isEdit && expiryDays !== null && expiryDays <= 0) {
-      next.expiration_date = 'New stock must have a future expiration date.';
-    }
-    setErrors(next);
-    return Object.keys(next).length === 0;
+
+    return next;
   };
 
-  const handleSubmit = async () => {
+  const handleSubmit = async (e?: React.FormEvent) => {
+    e?.preventDefault();
     if (saving) return;
-    if (!validate()) return;
 
+    const validationErrors = validateAll();
+    if (Object.keys(validationErrors).length > 0) {
+      focusErrorsRef.current = true;
+      setErrors(validationErrors);
+      setSubmitError('Please review and complete the highlighted required fields below.');
+      return;
+    }
+
+    setErrors({});
+    setSubmitError('');
     setSaving(true);
+
     try {
-      if (isEdit) {
-        await api.put(`/inventory/${editItem!.inventory_id}`, {
+      if (isEdit && editItem) {
+        await api.put(`/inventory/${editItem.inventory_id}`, {
           vaccine_type: form.vaccine_type,
-          batch_number: form.batch_number,
-          received_from: form.received_from,
+          batch_number: form.batch_number.trim(),
+          barcode: form.barcode.trim() || null,
+          received_from: form.received_from.trim(),
           manufactured_date: form.manufactured_date || undefined,
           shelf_life_months: form.shelf_life_months,
           open_vial_hours: form.open_vial_hours,
@@ -681,8 +1006,9 @@ export default function AddEditInventoryDialog({
       } else {
         await api.post('/inventory', {
           vaccine_type: form.vaccine_type,
-          batch_number: form.batch_number,
-          received_from: form.received_from,
+          batch_number: form.batch_number.trim(),
+          barcode: form.barcode.trim() || null,
+          received_from: form.received_from.trim(),
           quantity: Number(form.quantity),
           manufactured_date: form.manufactured_date || undefined,
           shelf_life_months: form.shelf_life_months,
@@ -694,455 +1020,724 @@ export default function AddEditInventoryDialog({
         });
       }
 
-      onSaved();
       draft.clearDraft();
+      onSaved();
       onClose();
     } catch (err: unknown) {
       const apiError = err as {
         response?: {
           data?: {
             message?: string;
-            errors?: Record<string, string[]>;
+            errors?: Record<string, string[] | string>;
           };
         };
       };
       const backendErrors = apiError.response?.data?.errors;
+      const next: Record<string, string> = {};
       if (backendErrors && typeof backendErrors === 'object') {
-        const next: Record<string, string> = {};
         Object.entries(backendErrors).forEach(([field, msgs]) => {
-          next[field] = Array.isArray(msgs) ? msgs[0] : String(msgs);
+          const targetField =
+            field === 'received_from' && sourceOfSupply === OTHER_SPECIFY
+              ? 'supplier_other'
+              : field;
+          next[targetField] = Array.isArray(msgs) ? msgs[0] : String(msgs);
         });
-        if (apiError.response?.data?.message) {
-          next.submit = apiError.response.data.message;
-        }
-        setErrors(next);
-      } else {
-        setErrors({ submit: apiError.response?.data?.message || 'Something went wrong while saving inventory.' });
       }
+      focusErrorsRef.current = true;
+      setErrors(next);
+      setSubmitError(
+        apiError.response?.data?.message ||
+          (Object.keys(next).length > 0
+            ? 'Please fix the highlighted errors and try again.'
+            : 'Something went wrong while saving inventory. Please try again.')
+      );
     } finally {
       setSaving(false);
     }
   };
 
-  if (!open) return null;
+  // Compute helpful live dose capacity hint for multi-dose vaccines in Add mode
+  const quantityHint = useMemo(() => {
+    if (isEdit) {
+      return 'Managed via Adjust Stock to preserve transaction audit logs.';
+    }
+    const qty = Number(form.quantity);
+    if (selectedPreset?.is_multidose && qty > 0) {
+      const dpv = Math.max(1, Number(selectedPreset.doses_per_vial || form.doses_per_vial || 1));
+      return `≈ ${(qty * dpv).toLocaleString()} patient doses (${dpv} doses per vial)`;
+    }
+    if (selectedPreset && !selectedPreset.is_multidose && qty > 0) {
+      return `${qty.toLocaleString()} single-dose ${qty === 1 ? 'vial' : 'vials'} (1 patient per vial)`;
+    }
+    return 'Number of sealed vials received in this batch.';
+  }, [form.doses_per_vial, form.quantity, isEdit, selectedPreset]);
+
+  // Compute helpful contextual hint for Expiration Date
+  const expirationHint = useMemo(() => {
+    if (expirationMode === 'auto' && form.manufactured_date && form.expiration_date) {
+      const months = selectedPreset?.default_shelf_life_months || form.shelf_life_months || 24;
+      return `Auto-calculated (+${months} mos from manufactured date). Editable if printed date differs.`;
+    }
+    if (form.expiration_date && expiryDaysFromToday !== null && expiryDaysFromToday > 0) {
+      const relative = describeExpiry(form.expiration_date);
+      if (expiryDaysFromToday <= 30) {
+        return `Expiring soon — ${relative}.`;
+      }
+      return relative;
+    }
+    return isEdit ? 'Printed expiration date on the vial/box.' : 'Must be a future date.';
+  }, [
+    expirationMode,
+    expiryDaysFromToday,
+    form.expiration_date,
+    form.manufactured_date,
+    form.shelf_life_months,
+    isEdit,
+    selectedPreset?.default_shelf_life_months,
+  ]);
+
+  const vaccinePlaceholder = loadingPresets
+    ? 'Loading vaccines…'
+    : !selectedCategory
+      ? 'Select vaccine category first'
+      : vaccineOptions.length === 0
+        ? 'No vaccines registered in this category'
+        : 'Select vaccine name / brand';
 
   return (
-    <Dialog
-      open={open}
-      onClose={onClose}
-      maxWidth="md"
-      fullWidth
-      aria-labelledby="vaccine-stock-dialog-title"
-      slotProps={{ paper: { sx: { borderRadius: 3, overflow: 'hidden' } } }}
-    >
-      {/* Header */}
-      <Box
-        sx={{
-          background: 'linear-gradient(135deg, #059669 0%, #10b981 100%)',
-          px: 3,
-          py: 2.25,
-          display: 'flex',
-          alignItems: 'center',
-          gap: 2,
-        }}
+    <>
+      <Modal
+        open
+        onClose={saving ? undefined : onClose}
+        hideBackdrop
+        disableEnforceFocus
+        sx={{ zIndex: 1400 }}
       >
-        <Box
-          sx={{
-            width: 44,
-            height: 44,
-            borderRadius: 2,
-            bgcolor: 'rgba(255,255,255,0.18)',
-            display: 'flex',
-            alignItems: 'center',
-            justifyContent: 'center',
-            flexShrink: 0,
+      <RegistrationDialog>
+        <FormModal
+          title={isEdit ? 'Edit Stock Batch' : 'Add Stock Batch'}
+          subtitle={
+            isEdit && editItem
+              ? `${editItem.vaccine_type} · Batch ${editItem.batch_number}`
+              : 'Record a new vaccine delivery into clinic inventory'
+          }
+          onClose={() => {
+            if (!saving) onClose();
           }}
-        >
-          <VaccineIcon sx={{ color: '#fff', fontSize: 24 }} />
-        </Box>
-        <Box sx={{ flex: 1, minWidth: 0 }}>
-          <Typography id="vaccine-stock-dialog-title" sx={{ fontWeight: 800, color: '#fff', fontSize: '1.15rem' }}>
-            {isEdit ? 'Edit Stock Batch' : 'Add Stock Batch'}
-          </Typography>
-          <Typography sx={{ color: 'rgba(255,255,255,0.9)', fontSize: 13, mt: 0.25 }}>
-            {isEdit ? 'Update this vaccine batch in inventory.' : 'Add a new vaccine batch to inventory.'}
-          </Typography>
-        </Box>
-        <IconButton onClick={onClose} size="small" aria-label="Close dialog" sx={{ color: '#fff' }}>
-          <CloseIcon fontSize="small" />
-        </IconButton>
-      </Box>
-
-      {/* Content */}
-      <DialogContent sx={{ px: 3, py: 3 }}>
-        <Stack spacing={2.5}>
-          {errors.submit && <Alert severity="error">{errors.submit}</Alert>}
-
-          <Grid container spacing={2.5}>
-            {/* Row 1: Vaccine Category * & Vaccine Name / Type * */}
-            <Grid size={{ xs: 12, md: 6 }}>
-              <FormControl fullWidth size="small" error={!!errors.category}>
-                <InputLabel id="inventory-vaccine-category-label" shrink>
-                  Vaccine Category *
-                </InputLabel>
-                <Select
-                  labelId="inventory-vaccine-category-label"
-                  value={selectedCategory}
-                  label="Vaccine Category *"
-                  notched
-                  onChange={(e) => handleCategoryChange(e.target.value)}
-                  onBlur={handleBlurField('category')}
-                  displayEmpty
-                  renderValue={(selected) => {
-                    if (!selected) {
-                      return <span style={{ color: '#94a3b8' }}>Select vaccine category</span>;
-                    }
-                    return selected;
-                  }}
-                  sx={{ borderRadius: 2, bgcolor: '#f8fafc' }}
-                >
-                  {categoryOptions.map((cat) => (
-                    <MenuItem key={cat} value={cat}>
-                      {cat}
-                    </MenuItem>
-                  ))}
-                </Select>
-                {errors.category && <FormHelperText error>{errors.category}</FormHelperText>}
-              </FormControl>
-            </Grid>
-
-            <Grid size={{ xs: 12, md: 6 }}>
-              <FormControl fullWidth size="small" error={!!errors.vaccine_type || !!presetLoadError}>
-                <InputLabel id="inventory-vaccine-type-label" shrink>
-                  Vaccine Name / Type *
-                </InputLabel>
-                <Select
-                  labelId="inventory-vaccine-type-label"
-                  value={form.vaccine_type}
-                  label="Vaccine Name / Type *"
-                  notched
-                  onChange={(e) => handleVaccineTypeSelect(e.target.value)}
-                  onBlur={handleBlurField('vaccine_type')}
-                  disabled={!selectedCategory || availableVaccines.length === 0 || presets.length === 0}
-                  displayEmpty
-                  renderValue={(selected) => {
-                    if (!selected) {
-                      if (!selectedCategory) {
-                        return <span style={{ color: '#94a3b8' }}>Select vaccine category first</span>;
-                      }
-                      if (availableVaccines.length === 0) {
-                        return <span style={{ color: '#94a3b8' }}>No vaccines available for this category.</span>;
-                      }
-                      return <span style={{ color: '#94a3b8' }}>Select vaccine name / type</span>;
-                    }
-                    return selected;
-                  }}
-                  sx={{ borderRadius: 2, bgcolor: '#f8fafc' }}
-                >
-                  {availableVaccines.map((preset) => (
-                    <MenuItem key={preset.vaccine_name} value={preset.vaccine_name}>
-                      {preset.vaccine_name}
-                    </MenuItem>
-                  ))}
-                </Select>
-                {Boolean(errors.vaccine_type || presetLoadError || (selectedCategory && availableVaccines.length === 0)) && (
-                  <FormHelperText error={Boolean(errors.vaccine_type || presetLoadError || (selectedCategory && availableVaccines.length === 0))}>
-                    {errors.vaccine_type ||
-                      presetLoadError ||
-                      (selectedCategory && availableVaccines.length === 0 ? 'No vaccines available for this category.' : '')}
-                  </FormHelperText>
-                )}
-              </FormControl>
-            </Grid>
-
-            {/* Row 2: Batch / Lot No. * & Initial Quantity * */}
-            <Grid size={{ xs: 12, md: 6 }}>
-              <TextField
-                fullWidth
-                size="small"
-                label="Batch / Lot No. *"
-                value={form.batch_number}
-                onChange={(e) => {
-                  setForm((prev) => ({ ...prev, batch_number: e.target.value.toUpperCase() }));
-                  setErrors((prev) => ({ ...prev, batch_number: '' }));
-                }}
-                onBlur={handleBlurField('batch_number')}
-                error={!!errors.batch_number}
-                helperText={errors.batch_number}
-                placeholder="e.g. BATCH-2026-001"
-                sx={{
-                  '& .MuiOutlinedInput-root': { borderRadius: 2, bgcolor: '#f8fafc' },
-                  '& input': { fontFamily: 'monospace', fontWeight: 700 },
-                }}
-              />
-            </Grid>
-
-            <Grid size={{ xs: 12, md: 6 }}>
-              <TextField
-                fullWidth
-                size="small"
-                type="number"
-                label={isEdit ? 'Balance (vials) *' : 'Initial Quantity (vials) *'}
-                value={form.quantity}
-                onChange={(e) => {
-                  setForm((prev) => ({ ...prev, quantity: e.target.value }));
-                  setErrors((prev) => ({ ...prev, quantity: '' }));
-                }}
-                onBlur={handleBlurField('quantity')}
-                error={!!errors.quantity}
-                helperText={errors.quantity}
-                placeholder="e.g. 100"
-                slotProps={{
-                  htmlInput: { min: 1, step: 1 },
-                }}
-                sx={{ '& .MuiOutlinedInput-root': { borderRadius: 2, bgcolor: '#f8fafc' } }}
-              />
-            </Grid>
-
-            {/* Row 3: Source / Supplier * & Manufactured Date */}
-            <Grid size={{ xs: 12, md: 6 }}>
-              <FormControl fullWidth size="small" error={!!errors.received_from}>
-                <InputLabel id="source-of-supply-label">Source / Supplier *</InputLabel>
-                <Select
-                  labelId="source-of-supply-label"
-                  label="Source / Supplier *"
-                  value={sourceOfSupply}
-                  onChange={(e) => {
-                    const val = e.target.value as SourceOfSupply;
-                    setSourceOfSupply(val);
-                    setSupplierOther('');
-                    setErrors((prev) => ({ ...prev, received_from: '', supplier_other: '' }));
-                    if (val !== OTHER_SPECIFY) {
-                      setForm((prev) => ({ ...prev, received_from: val }));
-                    } else {
-                      setForm((prev) => ({ ...prev, received_from: '' }));
-                    }
-                  }}
-                  sx={{ borderRadius: 2, bgcolor: '#f8fafc' }}
-                >
-                  {SOURCE_OF_SUPPLY_OPTIONS.map((opt) => (
-                    <MenuItem key={opt} value={opt}>
-                      {opt}
-                    </MenuItem>
-                  ))}
-                </Select>
-                {errors.received_from && <FormHelperText error>{errors.received_from}</FormHelperText>}
-              </FormControl>
-
-              {/* Autocomplete for "Other (Specify)" */}
-              {sourceOfSupply === OTHER_SPECIFY && (
-                <Box sx={{ mt: 1.5 }}>
-                  <Autocomplete
-                    freeSolo
-                    options={SUPPLIER_CATALOG}
-                    value={supplierOther}
-                    onInputChange={(_e, val) => {
-                      setSupplierOther(val);
-                      setForm((prev) => ({ ...prev, received_from: val }));
-                      setErrors((prev) => ({ ...prev, supplier_other: '' }));
-                    }}
-                    renderInput={(params) => (
-                      <TextField
-                        {...params}
-                        size="small"
-                        label="Specify Supplier *"
-                        placeholder="Type or select from catalog…"
-                        error={!!errors.supplier_other}
-                        onBlur={handleBlurField('supplier_other')}
-                        helperText={errors.supplier_other || 'Select from catalog or enter supplier name'}
-                        sx={{ '& .MuiOutlinedInput-root': { borderRadius: 2, bgcolor: '#fffbeb' } }}
-                      />
-                    )}
-                    renderOption={(props, option) => (
-                      <li {...props} key={option}>
-                        <Typography sx={{ fontSize: 13 }}>{option}</Typography>
-                      </li>
-                    )}
-                    slotProps={{ listbox: { style: { maxHeight: 220 } } }}
-                  />
-                </Box>
+          maxWidth={780}
+          footer={
+            <>
+              {!isEdit && (
+                <DraftStatusBadge
+                  status={draft.status}
+                  savedAt={draft.savedAt}
+                  style={{ marginRight: 'auto' }}
+                />
               )}
-            </Grid>
+              {!isEdit && (restoredFromDraft || draft.status === 'saved') && !saving && (
+                <button
+                  type="button"
+                  className="fm-btn fm-btn--cancel"
+                  style={{ fontSize: 12, padding: '6px 14px', minHeight: 38 }}
+                  onClick={handleDiscardDraft}
+                >
+                  Discard draft
+                </button>
+              )}
+              <button
+                type="button"
+                className="fm-btn fm-btn--cancel"
+                onClick={onClose}
+                disabled={saving}
+              >
+                Cancel
+              </button>
+              <button
+                type="submit"
+                form={formId}
+                className="fm-btn fm-btn--submit"
+                disabled={saving}
+                style={{ display: 'inline-flex', alignItems: 'center', gap: 8 }}
+              >
+                {saving && <ButtonSpinner size={16} />}
+                <span>
+                  {saving
+                    ? 'Saving…'
+                    : isEdit
+                      ? 'Save Batch Changes'
+                      : 'Add to Inventory'}
+                </span>
+              </button>
+            </>
+          }
+        >
+          <RegistrationErrors.Provider value={errors}>
+            <form
+              id={formId}
+              ref={formRef}
+              className="registration-form"
+              noValidate
+              aria-label={isEdit ? 'Edit stock batch' : 'Add stock batch'}
+              aria-busy={saving}
+              onSubmit={(e) => {
+                void handleSubmit(e);
+              }}
+              onKeyDown={(e) => advanceOnEnter(e, () => void handleSubmit())}
+            >
+              {/* Restored local draft banner */}
+              {!isEdit && restoredFromDraft && (
+                <div
+                  role="status"
+                  style={{
+                    display: 'flex',
+                    alignItems: 'center',
+                    justifyContent: 'space-between',
+                    gap: 12,
+                    padding: '10px 14px',
+                    marginBottom: 18,
+                    borderRadius: 10,
+                    background: '#fffbeb',
+                    border: '1px solid #fcd34d',
+                    color: '#92400e',
+                    fontSize: 12.5,
+                  }}
+                >
+                  <span>Restored your unsaved stock batch draft.</span>
+                  <button
+                    type="button"
+                    onClick={handleDiscardDraft}
+                    style={{
+                      background: 'transparent',
+                      border: 'none',
+                      color: '#92400e',
+                      fontWeight: 700,
+                      fontSize: 12.5,
+                      cursor: 'pointer',
+                      textDecoration: 'underline',
+                      padding: '2px 6px',
+                      minHeight: 'auto',
+                    }}
+                  >
+                    Discard draft
+                  </button>
+                </div>
+              )}
 
-            <Grid size={{ xs: 12, md: 6 }}>
-              <TextField
-                fullWidth
-                size="small"
-                type="date"
-                label="Manufactured Date"
-                value={form.manufactured_date}
-                onChange={handleManufacturedDateChange}
-                onBlur={handleBlurField('manufactured_date')}
-                error={!!errors.manufactured_date}
-                helperText={
-                  errors.manufactured_date || 'Optional. Auto-calculates expiration date when set.'
-                }
-                slotProps={{
-                  inputLabel: { shrink: true },
-                  htmlInput: {
-                    min: '1900-01-01',
-                    max: todayDate,
-                    onPaste: handleDatePaste('manufactured_date'),
-                    onInput: (e: React.FormEvent<HTMLInputElement>) => {
-                      const target = e.currentTarget;
-                      if (target.value) {
-                        const sanitized = sanitizeDateInput(target.value);
-                        if (sanitized !== target.value) {
-                          target.value = sanitized;
-                        }
-                      }
-                    },
-                  },
-                }}
-                sx={{ '& .MuiOutlinedInput-root': { borderRadius: 2, bgcolor: '#f8fafc' } }}
-              />
-            </Grid>
+              {/* Preset load error with retry */}
+              {presetLoadError && (
+                <div
+                  role="alert"
+                  style={{
+                    display: 'flex',
+                    alignItems: 'center',
+                    justifyContent: 'space-between',
+                    gap: 12,
+                    padding: '10px 14px',
+                    marginBottom: 18,
+                    borderRadius: 10,
+                    background: '#fef2f2',
+                    border: '1px solid #fecaca',
+                    color: '#991b1b',
+                    fontSize: 12.5,
+                  }}
+                >
+                  <span>{presetLoadError}</span>
+                  <button
+                    type="button"
+                    onClick={retryLoadPresets}
+                    style={{
+                      background: 'transparent',
+                      border: 'none',
+                      color: '#991b1b',
+                      fontWeight: 700,
+                      fontSize: 12.5,
+                      cursor: 'pointer',
+                      textDecoration: 'underline',
+                      padding: '2px 6px',
+                      minHeight: 'auto',
+                    }}
+                  >
+                    Retry
+                  </button>
+                </div>
+              )}
 
-            {/* Row 4: Expiration Date * & Vaccine Specifications Preview */}
-            <Grid size={{ xs: 12, md: 6 }}>
-              <TextField
-                fullWidth
-                size="small"
-                type="date"
-                label="Expiration Date *"
-                value={form.expiration_date}
-                onChange={handleExpirationDateChange}
-                onBlur={handleBlurField('expiration_date')}
-                error={!!errors.expiration_date}
-                slotProps={{
-                  inputLabel: { shrink: true },
-                  htmlInput: {
-                    min: minExpirationDate,
-                    max: '9999-12-31',
-                    onPaste: handleDatePaste('expiration_date'),
-                    onInput: (e: React.FormEvent<HTMLInputElement>) => {
-                      const target = e.currentTarget;
-                      if (target.value) {
-                        const sanitized = sanitizeDateInput(target.value);
-                        if (sanitized !== target.value) {
-                          target.value = sanitized;
-                        }
-                      }
-                    },
-                  },
-                }}
-                helperText={
-                  errors.expiration_date ||
-                  (expirationMode === 'auto' && form.manufactured_date
-                    ? 'Auto-calculated from vaccine setup. You may edit this date if necessary.'
-                    : 'Required. Must be a future date.')
-                }
-                sx={{ '& .MuiOutlinedInput-root': { borderRadius: 2, bgcolor: '#f8fafc' } }}
-              />
-            </Grid>
+              {/* Submission error summary */}
+              {submitError && (
+                <p
+                  ref={summaryRef}
+                  tabIndex={-1}
+                  role="alert"
+                  className="registration-error"
+                >
+                  {submitError}
+                </p>
+              )}
 
-            <Grid size={{ xs: 12, md: 6 }}>
-              <Box
-                sx={{
-                  p: 1.5,
-                  borderRadius: 2,
-                  border: '1px solid',
-                  borderColor: selectedPreset ? '#cbd5e1' : '#e2e8f0',
-                  bgcolor: selectedPreset ? '#f8fafc' : '#f8fafc',
-                  minHeight: 56,
-                  display: 'flex',
-                  flexDirection: 'column',
-                  justifyContent: 'center',
+              {/* ── QUICK BARCODE SCAN / AUTO-FILL BAR ── */}
+              <div
+                style={{
+                  padding: '14px 16px',
+                  marginBottom: 22,
+                  borderRadius: 12,
+                  background: 'var(--nav-item-active-bg, #f0fdf8)',
+                  border: '1px solid rgba(16, 185, 129, 0.28)',
                 }}
               >
-                {selectedPreset ? (
-                  <Stack spacing={0.5}>
-                    <Box sx={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 1 }}>
-                      <Typography sx={{ fontSize: 11, fontWeight: 700, textTransform: 'uppercase', letterSpacing: '0.04em', color: '#64748b' }}>
-                        Specifications
-                      </Typography>
-                      <Chip
-                        size="small"
-                        label={selectedPreset.is_multidose ? `Multi-dose (${selectedPreset.doses_per_vial || 1} doses)` : 'Single-dose'}
-                        sx={{
-                          fontWeight: 700,
-                          fontSize: 11,
-                          height: 20,
-                          bgcolor: selectedPreset.is_multidose ? '#eff6ff' : '#f1f5f9',
-                          color: selectedPreset.is_multidose ? '#1d4ed8' : '#475569',
-                          border: '1px solid',
-                          borderColor: selectedPreset.is_multidose ? '#bfdbfe' : '#e2e8f0',
-                        }}
-                      />
-                    </Box>
-                    <Box sx={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 2 }}>
-                      <Typography sx={{ fontSize: 12, color: '#334155' }}>
-                        Shelf Life: <strong>{selectedPreset.default_shelf_life_months || form.shelf_life_months || 24} mos</strong>
-                      </Typography>
-                      <Typography sx={{ fontSize: 12, color: '#334155' }}>
-                        Discard: <strong>{selectedPreset.default_open_vial_hours ? `${selectedPreset.default_open_vial_hours} hrs` : 'Immediate'}</strong>
-                      </Typography>
-                    </Box>
-                    {selectedPreset.storage_temperature_notes && (
-                      <Typography sx={{ fontSize: 11, color: '#64748b', fontStyle: 'italic', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
-                        ❄️ {selectedPreset.storage_temperature_notes}
-                      </Typography>
-                    )}
-                  </Stack>
-                ) : (
-                  <Box sx={{ textAlign: 'center', py: 0.5 }}>
-                    <Typography sx={{ fontSize: 12, color: '#94a3b8', fontStyle: 'italic' }}>
-                      Vaccine specs (shelf life, doses/vial) will show here once selected.
-                    </Typography>
-                  </Box>
+                <div
+                  style={{
+                    display: 'flex',
+                    alignItems: 'center',
+                    justifyContent: 'space-between',
+                    gap: 8,
+                    marginBottom: 8,
+                    flexWrap: 'wrap',
+                  }}
+                >
+                  <label
+                    htmlFor="inv-barcode-input"
+                    style={{
+                      fontSize: 12.5,
+                      fontWeight: 700,
+                      color: 'var(--nav-item-active-color, #047857)',
+                    }}
+                  >
+                    Barcode / GS1 Quick Fill{' '}
+                    <span style={{ fontWeight: 400, color: 'var(--text-secondary, #64748b)' }}>
+                      optional
+                    </span>
+                  </label>
+                  <span style={{ fontSize: 11.5, color: 'var(--text-secondary, #64748b)' }}>
+                    USB scanner, camera, or type manually
+                  </span>
+                </div>
+
+                <div style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap' }}>
+                  <input
+                    id="inv-barcode-input"
+                    className="fm-input"
+                    name="barcode"
+                    value={form.barcode}
+                    onChange={(e) => handleBarcodeInputChange(e.target.value)}
+                    onKeyDown={(e) => {
+                      if (e.key === 'Enter' && form.barcode.trim()) {
+                        e.preventDefault();
+                        e.stopPropagation();
+                        void handleApplyBarcode(form.barcode);
+                      }
+                    }}
+                    placeholder="Scan box barcode or GS1 DataMatrix and press Enter…"
+                    maxLength={128}
+                    spellCheck={false}
+                    disabled={saving}
+                    style={{ flex: '1 1 240px' }}
+                  />
+                  <button
+                    type="button"
+                    className="fm-btn fm-btn--cancel"
+                    disabled={saving || lookingUpBarcode || !form.barcode.trim()}
+                    onClick={() => void handleApplyBarcode(form.barcode)}
+                    style={{
+                      padding: '8px 16px',
+                      minHeight: 44,
+                      borderRadius: 9999,
+                      fontSize: 13,
+                      whiteSpace: 'nowrap',
+                    }}
+                  >
+                    {lookingUpBarcode ? 'Looking up…' : 'Lookup'}
+                  </button>
+                  <button
+                    type="button"
+                    className="fm-btn fm-btn--submit"
+                    disabled={saving}
+                    onClick={() => setScannerOpen(true)}
+                    style={{
+                      padding: '8px 16px',
+                      minHeight: 44,
+                      borderRadius: 9999,
+                      fontSize: 13,
+                      display: 'inline-flex',
+                      alignItems: 'center',
+                      gap: 6,
+                      whiteSpace: 'nowrap',
+                    }}
+                  >
+                    <svg
+                      width="16"
+                      height="16"
+                      viewBox="0 0 24 24"
+                      fill="none"
+                      stroke="currentColor"
+                      strokeWidth="2"
+                      strokeLinecap="round"
+                      strokeLinejoin="round"
+                      aria-hidden="true"
+                    >
+                      <path d="M3 7V5a2 2 0 0 1 2-2h2" />
+                      <path d="M17 3h2a2 2 0 0 1 2 2v2" />
+                      <path d="M21 17v2a2 2 0 0 1-2 2h-2" />
+                      <path d="M7 21H5a2 2 0 0 1-2-2v-2" />
+                      <line x1="7" y1="12" x2="17" y2="12" />
+                    </svg>
+                    <span>Scan</span>
+                  </button>
+                </div>
+
+                {barcodeFeedback && (
+                  <p
+                    role="status"
+                    style={{
+                      margin: '8px 0 0',
+                      fontSize: 12,
+                      fontWeight: 600,
+                      color:
+                        barcodeFeedback.severity === 'success'
+                          ? '#047857'
+                          : barcodeFeedback.severity === 'warning'
+                            ? '#b45309'
+                            : '#334155',
+                    }}
+                  >
+                    {barcodeFeedback.text}
+                  </p>
                 )}
-              </Box>
-            </Grid>
+              </div>
 
-            {/* Row 5: Remarks */}
-            <Grid size={{ xs: 12 }}>
-              <TextField
-                fullWidth
-                size="small"
-                label="Remarks"
-                value={form.remarks}
-                onChange={(e) => setForm((prev) => ({ ...prev, remarks: e.target.value }))}
-                placeholder="Optional notes about this batch (e.g. invoice no., delivery receipt)"
-                multiline
-                rows={2}
-                sx={{ '& .MuiOutlinedInput-root': { borderRadius: 2, bgcolor: '#f8fafc' } }}
-              />
-            </Grid>
-          </Grid>
-        </Stack>
-      </DialogContent>
+              {/* ── SECTION I: VACCINE & BATCH DETAILS ── */}
+              <section className="fm-section" aria-labelledby="inv-section-vaccine">
+                <h3 id="inv-section-vaccine" className="fm-section-title">
+                  I. Vaccine &amp; Batch Details
+                </h3>
 
-      {/* Footer */}
-      <DialogActions sx={{ px: 3, py: 2, bgcolor: '#f8fafc', justifyContent: 'space-between', alignItems: 'center' }}>
-        <Box sx={{ display: 'flex', alignItems: 'center', gap: 2 }}>
-          <Button
-            onClick={onClose}
-            variant="outlined"
-            color="inherit"
-            sx={{ textTransform: 'none', fontWeight: 700, borderRadius: 2 }}
-          >
-            Cancel
-          </Button>
-          {!isEdit && <DraftStatusBadge status={draft.status} savedAt={draft.savedAt} />}
-        </Box>
+                <div className="fm-grid fm-grid--2" style={{ marginBottom: 16 }}>
+                  <FormField
+                    id="field-category"
+                    label="Vaccine Category"
+                    required
+                    error={Boolean(errors.category)}
+                    errorText={errors.category}
+                  >
+                    <SearchableSelect
+                      name="category"
+                      value={selectedCategory}
+                      options={categoryOptions}
+                      placeholder={
+                        loadingPresets ? 'Loading categories…' : 'Select vaccine category'
+                      }
+                      searchPlaceholder="Search category..."
+                      noResultsText="No matching category"
+                      onChange={handleCategoryChange}
+                      disabled={loadingPresets || saving}
+                    />
+                  </FormField>
 
-        <Button
-          onClick={handleSubmit}
-          variant="contained"
-          disabled={isSubmitDisabled || saving}
-          startIcon={saving ? <ButtonSpinner size={16} /> : <AddIcon />}
-          sx={{
-            textTransform: 'none',
-            fontWeight: 800,
-            borderRadius: 2,
-            px: 3,
-            bgcolor: '#059669',
-            '&:hover': { bgcolor: '#047857' },
-          }}
-        >
-          {saving ? 'Saving…' : isEdit ? 'Save batch changes' : 'Add to Inventory'}
-        </Button>
-      </DialogActions>
-    </Dialog>
+                  <FormField
+                    id="field-vaccine_type"
+                    label="Vaccine Name / Type"
+                    required
+                    error={Boolean(errors.vaccine_type)}
+                    errorText={errors.vaccine_type}
+                    hint={
+                      selectedCategory && !loadingPresets && vaccineOptions.length === 0
+                        ? 'Register this vaccine first under Vaccine Setup.'
+                        : undefined
+                    }
+                  >
+                    <SearchableSelect
+                      name="vaccine_type"
+                      value={form.vaccine_type}
+                      options={vaccineOptions}
+                      placeholder={vaccinePlaceholder}
+                      searchPlaceholder="Search vaccine name..."
+                      noResultsText="No matching vaccine"
+                      onChange={handleVaccineTypeSelect}
+                      disabled={
+                        loadingPresets ||
+                        saving ||
+                        !selectedCategory ||
+                        vaccineOptions.length === 0
+                      }
+                    />
+                  </FormField>
+                </div>
+
+                {/* Contextual Vaccine Specifications Strip (appears immediately below Vaccine selection) */}
+                {selectedPreset && (
+                  <output
+                    aria-label="Selected vaccine specifications"
+                    className="registration-program-card"
+                    style={{
+                      display: 'flex',
+                      flexWrap: 'wrap',
+                      alignItems: 'center',
+                      justifyContent: 'space-between',
+                      gap: '10px 16px',
+                      padding: '12px 16px',
+                      marginBottom: 18,
+                      borderRadius: 12,
+                      border: '1px solid',
+                      fontSize: 12.5,
+                      lineHeight: 1.5,
+                    }}
+                  >
+                    <div
+                      style={{
+                        display: 'flex',
+                        flexWrap: 'wrap',
+                        alignItems: 'center',
+                        gap: '6px 14px',
+                      }}
+                    >
+                      <span
+                        style={{
+                          display: 'inline-flex',
+                          alignItems: 'center',
+                          padding: '2px 10px',
+                          borderRadius: 9999,
+                          fontSize: 11.5,
+                          fontWeight: 700,
+                          background: selectedPreset.is_multidose
+                            ? 'rgba(4, 120, 87, 0.14)'
+                            : 'rgba(100, 116, 139, 0.14)',
+                          color: selectedPreset.is_multidose
+                            ? 'var(--nav-item-active-color, #047857)'
+                            : 'var(--text-h, #334155)',
+                        }}
+                      >
+                        {selectedPreset.is_multidose
+                          ? `Multi-dose · ${selectedPreset.doses_per_vial || 1} doses/vial`
+                          : 'Single-dose'}
+                      </span>
+                      <span>
+                        Shelf life:{' '}
+                        <strong>
+                          {selectedPreset.default_shelf_life_months ||
+                            form.shelf_life_months ||
+                            24}{' '}
+                          mos
+                        </strong>
+                      </span>
+                      <span>
+                        Discard after opening:{' '}
+                        <strong>
+                          {selectedPreset.default_open_vial_hours
+                            ? `${selectedPreset.default_open_vial_hours} hrs`
+                            : 'Single-use'}
+                        </strong>
+                      </span>
+                    </div>
+                    {selectedPreset.storage_temperature_notes && (
+                      <span
+                        style={{
+                          fontSize: 12,
+                          color: 'var(--text-secondary, #475569)',
+                        }}
+                      >
+                        Storage: {selectedPreset.storage_temperature_notes}
+                      </span>
+                    )}
+                  </output>
+                )}
+
+                <div className="fm-grid fm-grid--2">
+                  <FormField
+                    id="field-batch_number"
+                    label="Batch / Lot No."
+                    required
+                    error={Boolean(errors.batch_number)}
+                    errorText={errors.batch_number}
+                  >
+                    <input
+                      className="fm-input"
+                      name="batch_number"
+                      type="text"
+                      value={form.batch_number}
+                      onChange={(e) => handleBatchNumberChange(e.target.value)}
+                      onBlur={handleBlurField('batch_number')}
+                      placeholder="e.g. BATCH-2026-001"
+                      maxLength={100}
+                      autoComplete="off"
+                      autoCorrect="off"
+                      autoCapitalize="characters"
+                      spellCheck={false}
+                      disabled={saving}
+                      style={{ fontFamily: 'monospace', fontWeight: 600 }}
+                    />
+                  </FormField>
+
+                  <FormField
+                    id="field-quantity"
+                    label={isEdit ? 'Current Balance (vials)' : 'Initial Quantity (vials)'}
+                    required={!isEdit}
+                    error={Boolean(errors.quantity)}
+                    errorText={errors.quantity}
+                    hint={quantityHint}
+                  >
+                    <input
+                      className="fm-input"
+                      name="quantity"
+                      type="text"
+                      inputMode="numeric"
+                      pattern="[0-9]*"
+                      value={form.quantity}
+                      onChange={(e) => handleQuantityChange(e.target.value)}
+                      onBlur={handleBlurField('quantity')}
+                      placeholder="e.g. 100"
+                      autoComplete="off"
+                      disabled={isEdit || saving}
+                    />
+                  </FormField>
+                </div>
+              </section>
+
+              {/* ── SECTION II: SUPPLY & EXPIRATION ── */}
+              <section className="fm-section" aria-labelledby="inv-section-supply">
+                <h3 id="inv-section-supply" className="fm-section-title">
+                  II. Source &amp; Shelf Life
+                </h3>
+
+                {/* Full-width supplier so long DOH/LGU names never clip */}
+                <div className="fm-grid fm-grid--1" style={{ marginBottom: 16 }}>
+                  <FormField
+                    id="field-received_from"
+                    label="Source / Supplier"
+                    required
+                    error={Boolean(errors.received_from)}
+                    errorText={errors.received_from}
+                  >
+                    <SearchableSelect
+                      name="received_from"
+                      value={sourceOfSupply}
+                      options={sourceOptions}
+                      placeholder="Select source or supplier"
+                      searchPlaceholder="Search supplier type..."
+                      noResultsText="No matching source"
+                      onChange={handleSourceChange}
+                      disabled={saving}
+                    />
+                  </FormField>
+
+                  {sourceOfSupply === OTHER_SPECIFY && (
+                    <FormField
+                      id="field-supplier_other"
+                      label="Specify Supplier Name"
+                      required
+                      error={Boolean(errors.supplier_other)}
+                      errorText={errors.supplier_other}
+                      hint="Choose from the DOH/LGU catalog or type a custom supplier name."
+                    >
+                      <input
+                        className="fm-input"
+                        name="supplier_other"
+                        type="text"
+                        list={supplierDatalistId}
+                        value={supplierOther}
+                        onChange={(e) => handleSupplierOtherChange(e.target.value)}
+                        onBlur={handleBlurField('supplier_other')}
+                        placeholder="Type or pick a supplier..."
+                        maxLength={500}
+                        autoComplete="off"
+                        disabled={saving}
+                      />
+                      <datalist id={supplierDatalistId}>
+                        {SUPPLIER_CATALOG.map((supplier) => (
+                          <option key={supplier} value={supplier} />
+                        ))}
+                      </datalist>
+                    </FormField>
+                  )}
+                </div>
+
+                <div className="fm-grid fm-grid--2">
+                  <FormField
+                    id="field-manufactured_date"
+                    label="Manufactured Date (Optional)"
+                    error={Boolean(errors.manufactured_date)}
+                    errorText={errors.manufactured_date}
+                    hint="Auto-calculates expiration date from vaccine shelf life."
+                  >
+                    <input
+                      className="fm-input"
+                      name="manufactured_date"
+                      type="date"
+                      min="1900-01-01"
+                      max={todayDate}
+                      value={form.manufactured_date}
+                      onChange={(e) => handleManufacturedDateChange(e.target.value)}
+                      onBlur={handleBlurField('manufactured_date')}
+                      onPaste={handleDatePaste('manufactured_date')}
+                      disabled={saving}
+                    />
+                  </FormField>
+
+                  <FormField
+                    id="field-expiration_date"
+                    label="Expiration Date"
+                    required
+                    error={Boolean(errors.expiration_date)}
+                    errorText={errors.expiration_date}
+                    hint={expirationHint}
+                  >
+                    <input
+                      className="fm-input"
+                      name="expiration_date"
+                      type="date"
+                      min={minExpirationDate}
+                      max="9999-12-31"
+                      value={form.expiration_date}
+                      onChange={(e) => handleExpirationDateChange(e.target.value)}
+                      onBlur={handleBlurField('expiration_date')}
+                      onPaste={handleDatePaste('expiration_date')}
+                      disabled={saving}
+                    />
+                  </FormField>
+                </div>
+              </section>
+
+              {/* ── SECTION III: REMARKS (Add mode only — attaches to initial Stock Card receipt) ── */}
+              {!isEdit && (
+                <section className="fm-section" aria-labelledby="inv-section-remarks">
+                  <h3 id="inv-section-remarks" className="fm-section-title">
+                    III. Delivery Remarks
+                  </h3>
+
+                  <div className="fm-grid fm-grid--1">
+                    <FormField
+                      id="field-remarks"
+                      label="Remarks (Optional)"
+                      error={Boolean(errors.remarks)}
+                      errorText={errors.remarks}
+                    >
+                      <textarea
+                        className="fm-textarea"
+                        name="remarks"
+                        rows={2}
+                        maxLength={500}
+                        value={form.remarks}
+                        onChange={(e) => handleRemarksChange(e.target.value)}
+                        placeholder="Optional notes about this delivery (e.g. invoice no., delivery receipt, cold-chain condition)"
+                        disabled={saving}
+                      />
+                    </FormField>
+                  </div>
+                </section>
+              )}
+            </form>
+          </RegistrationErrors.Provider>
+        </FormModal>
+      </RegistrationDialog>
+      </Modal>
+
+      <BarcodeScannerDialog
+        open={scannerOpen}
+        title="Scan Vaccine Carton Barcode"
+        subtitle="Scan a product barcode or GS1 DataMatrix to auto-fill vaccine type, batch, and expiry."
+        onClose={() => setScannerOpen(false)}
+        onDetected={(raw) => {
+          void handleApplyBarcode(raw);
+        }}
+      />
+    </>
   );
 }

@@ -566,6 +566,7 @@ Route::middleware(['auth:sanctum', 'staff.account', 'active.user'])->group(funct
 
     // Vaccine Inventory (restricted to admin, treatment nurse, and developer — doctors/registration cannot access or mutate stock)
     Route::prefix('inventory')->middleware('role:admin,treatment,developer')->group(function () {
+        Route::get('/barcode-lookup', [VaccineInventoryController::class, 'barcodeLookup']);
         Route::get('/statistics', [VaccineInventoryController::class, 'statistics']);
         Route::get('/supply-forecast', [VaccineInventoryController::class, 'supplyForecast']);
         Route::get('/vials', [VaccineInventoryController::class, 'listVials']);

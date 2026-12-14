@@ -38,6 +38,7 @@ import {
   PendingActions as PendingIcon,
   RemoveCircleOutlined as DepletedIcon,
   Search as SearchIcon,
+  QrCodeScanner as ScannerIcon,
   Tune as AdjustIcon,
   HourglassBottom as ExpiringIcon,
   WarningAmber as WarningAmberIcon,
@@ -45,6 +46,8 @@ import {
 import { DataTable, TablePaginator } from '../../../../components/data-display';
 import type { ColumnDef } from '../../../../components/data-display';
 import { formatDate } from '../../../../shared/utils';
+import { parseVaccineBarcode } from '../../utils/barcodeParser';
+import BarcodeScannerDialog from '../BarcodeScannerDialog/BarcodeScannerDialog';
 import type { InventoryItem, VaccineTypePreset } from '../../types';
 import {
   deriveInventoryStatus,
@@ -140,6 +143,7 @@ export default function InventoryTable({
   const isDark = theme.palette.mode === 'dark';
   const [, setTick] = useState(0);
   const [guideOpen, setGuideOpen] = useState(false);
+  const [scannerOpen, setScannerOpen] = useState(false);
   const [expiryAnchor, setExpiryAnchor] = useState<HTMLElement | null>(null);
   const [actionAnchor, setActionAnchor] = useState<HTMLElement | null>(null);
   const [actionItem, setActionItem] = useState<InventoryItem | null>(null);
@@ -276,6 +280,11 @@ export default function InventoryTable({
             >
               {item.batch_number}
             </Typography>
+            {item.barcode && (
+              <Typography sx={{ fontFamily: 'monospace', fontSize: 10, color: secondaryText, mt: 0.2 }}>
+                {item.barcode}
+              </Typography>
+            )}
             {eligible && item.is_fifo_priority && <Typography component="span" sx={{ display: 'inline-block', mt: 0.45, px: 0.65, py: 0.15, borderRadius: 20, bgcolor: '#ecfdf5', color: '#047857', fontSize: 9.5, fontWeight: 700 }}>Use first</Typography>}
             {eligible && !item.is_fifo_priority && item.fifo_rank && <Typography sx={{ mt: 0.35, color: secondaryText, fontSize: 10 }}>FIFO #{item.fifo_rank}</Typography>}
           </Box>
@@ -434,7 +443,37 @@ export default function InventoryTable({
           gap: 1,
           alignItems: 'center',
         }}>
-          <TextField fullWidth size="small" placeholder="Search vaccine" value={search} onChange={(event) => onSearchChange(event.target.value)} slotProps={{ input: { startAdornment: <InputAdornment position="start"><SearchIcon sx={{ fontSize: 17, color: secondaryText }} /></InputAdornment> } }} sx={fieldSx} />
+          <TextField
+            fullWidth
+            size="small"
+            placeholder="Search vaccine, batch, or barcode…"
+            value={search}
+            onChange={(event) => onSearchChange(event.target.value)}
+            slotProps={{
+              input: {
+                startAdornment: (
+                  <InputAdornment position="start">
+                    <SearchIcon sx={{ fontSize: 17, color: secondaryText }} />
+                  </InputAdornment>
+                ),
+                endAdornment: (
+                  <InputAdornment position="end">
+                    <Tooltip title="Scan barcode with camera">
+                      <IconButton
+                        size="small"
+                        aria-label="Scan barcode to search inventory"
+                        onClick={() => setScannerOpen(true)}
+                        sx={{ color: '#059669' }}
+                      >
+                        <ScannerIcon sx={{ fontSize: 17 }} />
+                      </IconButton>
+                    </Tooltip>
+                  </InputAdornment>
+                ),
+              },
+            }}
+            sx={fieldSx}
+          />
           <FormControl fullWidth size="small" sx={fieldSx}>
             <InputLabel>Category</InputLabel>
             <Select
@@ -684,6 +723,17 @@ export default function InventoryTable({
         <DialogContent dividers><Stack spacing={2}><Box><Typography sx={{ fontSize: 12.5, fontWeight: 700 }}>Batch expiration</Typography><Typography sx={{ mt: 0.25, fontSize: 12, color: secondaryText }}>The manufacturer’s expiration date for sealed stock. Normal dates remain neutral; approaching or elapsed dates are highlighted.</Typography></Box><Box><Typography sx={{ fontSize: 12.5, fontWeight: 700 }}>Opened-vial discard time</Typography><Typography sx={{ mt: 0.25, fontSize: 12, color: secondaryText }}>A separate safety clock begins only after a multidose vial is marked opened. It does not replace the sealed batch expiration date.</Typography></Box><Box><Typography sx={{ fontSize: 12.5, fontWeight: 700 }}>Vials and doses</Typography><Typography sx={{ mt: 0.25, fontSize: 12, color: secondaryText }}>One vial is one vaccine bottle and may contain multiple patient doses. Hover over an available-vial count to see estimated capacity.</Typography></Box><Box><Typography sx={{ fontSize: 12.5, fontWeight: 700 }}>FIFO / FEFO</Typography><Typography sx={{ mt: 0.25, fontSize: 12, color: secondaryText }}>Use the batch marked “Use first” before later-expiring stock whenever clinically appropriate.</Typography></Box></Stack></DialogContent>
         <DialogActions><Button onClick={() => setGuideOpen(false)} sx={{ color: '#047857', textTransform: 'none', fontWeight: 700 }}>Got it</Button></DialogActions>
       </Dialog>
+
+      <BarcodeScannerDialog
+        open={scannerOpen}
+        title="Scan Stock Barcode"
+        subtitle="Scan a vaccine carton barcode or GS1 DataMatrix to find matching stock batches."
+        onClose={() => setScannerOpen(false)}
+        onDetected={(raw) => {
+          const parsed = parseVaccineBarcode(raw);
+          onSearchChange(parsed.batchNumber || parsed.productCode || parsed.raw);
+        }}
+      />
     </Box>
   );
 }

@@ -9,6 +9,14 @@ class StoreInventoryRequest extends FormRequest
 {
     public function authorize(): bool { return true; }
 
+    protected function prepareForValidation(): void
+    {
+        if ($this->has('barcode')) {
+            $trimmed = trim((string) $this->input('barcode'));
+            $this->merge(['barcode' => $trimmed === '' ? null : $trimmed]);
+        }
+    }
+
     public function rules(): array
     {
         $clinicId = $this->user()->clinic_id;
@@ -20,6 +28,7 @@ class StoreInventoryRequest extends FormRequest
                 'required', 'string', 'max:100',
                 Rule::unique('vaccine_inventory')->where(fn($q) => $q->where('clinic_id', $clinicId)),
             ],
+            'barcode'           => 'nullable|string|max:128',
             'quantity'          => 'required|integer|min:1',
             'expiration_date'   => 'required|date|after:today',
             'received_from'     => 'nullable|string|max:500',

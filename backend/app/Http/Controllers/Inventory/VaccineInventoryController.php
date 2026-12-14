@@ -226,6 +226,14 @@ class VaccineInventoryController extends Controller
         if ($request->has('vaccine_type')) {
             $query->where('vaccine_type', 'like', '%' . $request->vaccine_type . '%');
         }
+        if ($request->filled('search')) {
+            $term = trim((string) $request->input('search'));
+            $query->where(function ($q) use ($term) {
+                $q->where('vaccine_type', 'like', '%' . $term . '%')
+                  ->orWhere('batch_number', 'like', '%' . $term . '%')
+                  ->orWhere('barcode', 'like', '%' . $term . '%');
+            });
+        }
 
         $inventory = $query->orderBy('expiration_date', 'asc')->orderBy('created_at', 'asc')
             ->paginate($request->input('per_page', 50));
@@ -946,5 +954,85 @@ class VaccineInventoryController extends Controller
             ->buildFollowupVialSchedule($clinicId, $horizon);
 
         return response()->json($schedule);
+    }
+
+    // ────────────────────────────────────────────────────────────────────────
+    // GET /api/inventory/barcode-lookup?code=...&gtin=...&batch_number=...
+    // ────────────────────────────────────────────────────────────────────────
+    public function barcodeLookup(Request $request): JsonResponse
+    {
+        $clinicId    = (int) $request->user()->clinic_id;
+        $rawCode     = trim((string) $request->query('code', ''));
+        $gtin        = trim((string) $request->query('gtin', ''));
+        $batchNumber = trim((string) $request->query('batch_number', ''));
+
+        if ($rawCode === '' && $gtin === '' && $batchNumber === '') {
+            return response()->json([
+                'message' => 'A barcode, GTIN, or batch number is required.',
+            ], 422);
+        }
+
+        // Build canonical product-code candidates (handles EAN-13 <-> zero-padded GTIN-14)
+        $codeCandidates = [];
+        foreach (array_filter([$gtin, $rawCode]) as $candidate) {
+            $codeCandidates[] = $candidate;
+            if (preg_match('/^\d{13}$/', $candidate)) {
+                $codeCandidates[] = '0' . $candidate;
+            } elseif (preg_match('/^0(\d{13})$/', $candidate, $m)) {
+                $codeCandidates[] = $m[1];
+            }
+        }
+        $codeCandidates = array_values(array_unique($codeCandidates));
+
+        // 1. Match VaccineTypePreset (prefer clinic-specific over global)
+        $preset = null;
+        if (!empty($codeCandidates)) {
+            $preset = VaccineTypePreset::where(fn ($q) => $q->where('clinic_id', $clinicId)->orWhereNull('clinic_id'))
+                ->whereIn('barcode', $codeCandidates)
+                ->orderByRaw('CASE WHEN clinic_id = ? THEN 0 ELSE 1 END', [$clinicId])
+                ->first();
+        }
+
+        // 2. Match VaccineInventory batches by barcode or batch_number
+        $batches = VaccineInventory::where('clinic_id', $clinicId)
+            ->where(function ($q) use ($codeCandidates, $batchNumber, $rawCode) {
+                if (!empty($codeCandidates)) {
+                    $q->whereIn('barcode', $codeCandidates);
+                }
+                $batchTargets = array_values(array_unique(array_filter([$batchNumber, $rawCode])));
+                if (!empty($batchTargets)) {
+                    $q->orWhereIn('batch_number', $batchTargets);
+                }
+            })
+            ->orderByRaw("CASE WHEN status = 'active' AND current_quantity > 0 THEN 0 ELSE 1 END")
+            ->orderBy('expiration_date', 'asc')
+            ->limit(10)
+            ->get();
+
+        // If no preset matched directly by barcode but a batch matched, resolve its preset by vaccine_name
+        if (!$preset && $batches->isNotEmpty()) {
+            $firstBatchType = $batches->first()->vaccine_type;
+            $preset = VaccineTypePreset::where(fn ($q) => $q->where('clinic_id', $clinicId)->orWhereNull('clinic_id'))
+                ->where('vaccine_name', $firstBatchType)
+                ->orderByRaw('CASE WHEN clinic_id = ? THEN 0 ELSE 1 END', [$clinicId])
+                ->first();
+        }
+
+        // 3. Match open/existing VaccineVial by vial_code
+        $vial = null;
+        if ($rawCode !== '') {
+            $vial = VaccineVial::where('clinic_id', $clinicId)
+                ->where('vial_code', $rawCode)
+                ->with('inventory:inventory_id,vaccine_type,batch_number,barcode,expiration_date,current_quantity,status')
+                ->first();
+        }
+
+        return response()->json([
+            'code'    => $rawCode,
+            'preset'  => $preset,
+            'batches' => $batches,
+            'vial'    => $vial,
+            'matched' => (bool) ($preset || $batches->isNotEmpty() || $vial),
+        ]);
     }
 }

@@ -46,6 +46,7 @@ class VaccineInventoryService
                     'clinic_id'         => $clinicId,
                     'vaccine_type'      => $data['vaccine_type'],
                     'batch_number'      => $data['batch_number'],
+                    'barcode'           => isset($data['barcode']) && trim((string) $data['barcode']) !== '' ? trim((string) $data['barcode']) : null,
                     'received_from'     => $data['received_from'] ?? 'DOH Central Supply (National Rabies Prevention Program)',
                     'manufactured_date' => $data['manufactured_date'] ?? null,
                     'shelf_life_months' => $data['shelf_life_months'] ?? null,
@@ -111,7 +112,7 @@ class VaccineInventoryService
                 $oldValues = $inventory->toArray();
 
                 $inventory->update(array_intersect_key($data, array_flip([
-                    'vaccine_type', 'batch_number', 'received_from', 'manufactured_date',
+                    'vaccine_type', 'batch_number', 'barcode', 'received_from', 'manufactured_date',
                     'shelf_life_months', 'open_vial_hours', 'doses_per_vial',
                     'cold_chain_notes', 'expiration_date', 'status',
                 ])));
@@ -451,6 +452,7 @@ class VaccineInventoryService
             ['clinic_id' => $clinicId, 'vaccine_name' => $data['vaccine_name']],
             [
                 'category'                  => $data['category'] ?? 'Anti-Rabies Vaccines (ARV)',
+                'barcode'                   => isset($data['barcode']) && trim((string) $data['barcode']) !== '' ? trim((string) $data['barcode']) : null,
                 'default_shelf_life_months' => $data['default_shelf_life_months'] ?? 24,
                 'default_open_vial_hours'   => (int) $data['default_open_vial_hours'],
                 'storage_temperature_notes' => $data['storage_temperature_notes'] ?? null,
@@ -486,7 +488,7 @@ class VaccineInventoryService
 
         $updateData = array_merge(
             array_intersect_key($data, array_flip([
-                'vaccine_name', 'category', 'default_shelf_life_months',
+                'vaccine_name', 'category', 'barcode', 'default_shelf_life_months',
                 'storage_temperature_notes', 'dosing_regimen_notes',
                 'administration_route', 'regimen_units_per_patient',
                 'vial_volume_ml', 'iu_per_ml',

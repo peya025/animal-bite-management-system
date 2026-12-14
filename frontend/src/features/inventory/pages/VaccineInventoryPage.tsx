@@ -33,6 +33,7 @@ import {
   ArrowBack as ArrowBackIcon,
 } from '@mui/icons-material';
 import api from '../../../services/api';
+import { parseVaccineBarcode, productCodesMatch } from '../utils/barcodeParser';
 import { useAuth } from '../../../shared/contexts/AuthContext';
 import { ROUTES } from '../../../shared/config/routes';
 import AddEditInventoryDialog from '../components/AddEditInventoryDialog/AddEditInventoryDialog';
@@ -276,7 +277,8 @@ export default function VaccineInventory({ initialTab }: VaccineInventoryProps =
   const filteredItems = useMemo(() => {
     return items.filter((item) => {
       const derivedStatus = deriveInventoryStatus(item);
-      const category = item.vaccine_category || presets.find((p) => p.vaccine_name.toLowerCase() === item.vaccine_type.toLowerCase())?.category;
+      const matchedPreset = presets.find((p) => p.vaccine_name.toLowerCase() === item.vaccine_type.toLowerCase());
+      const category = item.vaccine_category || matchedPreset?.category;
 
       const matchesCategory = !categoryFilter || (
         categoryFilter === 'Not specified'
@@ -284,9 +286,20 @@ export default function VaccineInventory({ initialTab }: VaccineInventoryProps =
           : Boolean(category && category.toLowerCase() === categoryFilter.toLowerCase())
       );
 
-      const matchesSearch = !search || 
-        item.vaccine_type.toLowerCase().includes(search.toLowerCase()) ||
-        Boolean(category && category.toLowerCase().includes(search.toLowerCase()));
+      const q = search.trim();
+      const qLower = q.toLowerCase();
+      const parsedSearch = q ? parseVaccineBarcode(q) : null;
+      const matchesSearch = !q ||
+        item.vaccine_type.toLowerCase().includes(qLower) ||
+        (item.batch_number || '').toLowerCase().includes(qLower) ||
+        (item.barcode || '').toLowerCase().includes(qLower) ||
+        (matchedPreset?.barcode || '').toLowerCase().includes(qLower) ||
+        Boolean(category && category.toLowerCase().includes(qLower)) ||
+        Boolean(parsedSearch?.productCode && (
+          productCodesMatch(item.barcode, parsedSearch.productCode) ||
+          productCodesMatch(matchedPreset?.barcode, parsedSearch.productCode)
+        )) ||
+        Boolean(parsedSearch?.batchNumber && (item.batch_number || '').toLowerCase() === parsedSearch.batchNumber.toLowerCase());
       const matchesBatch = !batchFilter || (item.batch_number || '').toLowerCase().includes(batchFilter.toLowerCase());
       const matchesSource = !sourceFilter || (item.received_from || '').toLowerCase().includes(sourceFilter.toLowerCase());
 

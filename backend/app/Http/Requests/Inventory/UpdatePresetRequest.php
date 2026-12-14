@@ -3,19 +3,38 @@
 namespace App\Http\Requests\Inventory;
 
 use Illuminate\Foundation\Http\FormRequest;
+use Illuminate\Validation\Rule;
 
 class UpdatePresetRequest extends FormRequest
 {
     public function authorize(): bool { return true; }
 
+    protected function prepareForValidation(): void
+    {
+        if ($this->has('barcode')) {
+            $trimmed = trim((string) $this->input('barcode'));
+            $this->merge(['barcode' => $trimmed === '' ? null : $trimmed]);
+        }
+    }
+
     public function rules(): array
     {
+        $clinicId    = $this->user()?->clinic_id;
+        $presetId    = $this->route('id');
         $maxHours    = config('inventory.open_vial_max_hours', 8);
         $isMultidose = $this->boolean('is_multidose', false);
 
         $rules = [
             'vaccine_name'               => 'required|string|max:255',
             'category'                   => 'nullable|string|max:100',
+            'barcode'                    => [
+                'nullable',
+                'string',
+                'max:64',
+                Rule::unique('vaccine_type_presets', 'barcode')
+                    ->where(fn ($q) => $q->where('clinic_id', $clinicId))
+                    ->ignore($presetId),
+            ],
             'default_shelf_life_months'  => 'nullable|integer|min:1',
             'storage_temperature_notes'  => 'nullable|string|max:500',
             'dosing_regimen_notes'       => 'nullable|string|max:1000',
@@ -32,5 +51,12 @@ class UpdatePresetRequest extends FormRequest
             : 'nullable|integer';
 
         return $rules;
+    }
+
+    public function messages(): array
+    {
+        return [
+            'barcode.unique' => 'This product barcode is already assigned to another vaccine type in your clinic.',
+        ];
     }
 }

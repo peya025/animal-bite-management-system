@@ -15,6 +15,7 @@ class VaccineTypePreset extends Model
         'clinic_id',
         'vaccine_name',
         'category',
+        'barcode',
         'default_shelf_life_months',
         'default_open_vial_hours',
         'storage_temperature_notes',

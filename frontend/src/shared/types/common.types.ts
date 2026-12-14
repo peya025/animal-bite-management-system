@@ -203,6 +203,7 @@ export interface VaccineTypePreset {
   clinic_id?: number;
   vaccine_name: string;
   category?: string;
+  barcode?: string | null;
   default_shelf_life_months?: number;
   default_open_vial_hours?: number | null;
   storage_temperature_notes?: string;
@@ -223,6 +224,7 @@ export interface InventoryItem {
   clinic_id: number;
   vaccine_type: string;
   batch_number: string;
+  barcode?: string | null;
   current_quantity: number;
   expiration_date: string;
   status: InventoryStatus;

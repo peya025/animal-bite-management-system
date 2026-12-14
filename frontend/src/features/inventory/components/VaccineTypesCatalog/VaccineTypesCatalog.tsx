@@ -33,12 +33,15 @@ import {
   Edit as EditIcon,
   Archive as ArchiveIcon,
   AcUnit as ColdChainIcon,
+  QrCodeScanner as ScannerIcon,
 } from '@mui/icons-material';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import { ROUTES } from '../../../../shared/config/routes';
 import { useAuth } from '../../../../shared/contexts/AuthContext';
 import { getVaccinePresets, deleteVaccinePreset } from '../../services/vaccineInventoryService';
+import { parseVaccineBarcode, productCodesMatch } from '../../utils/barcodeParser';
 import VaccineTypeDialog from '../VaccineTypeDialog/VaccineTypeDialog';
+import BarcodeScannerDialog from '../BarcodeScannerDialog/BarcodeScannerDialog';
 import ConfirmationDialog from '../../../../components/feedback/ConfirmationDialog';
 import { highlightRecordElement } from '../../../../shared/utils/notificationNavigation';
 import type { VaccineTypePreset } from '../../types';
@@ -93,11 +96,19 @@ export default function VaccineTypesCatalog({ onStockBatch }: VaccineTypesCatalo
   const [searchParams] = useSearchParams();
   const presetIdParam = searchParams.get('presetId');
   const [presetNotFound, setPresetNotFound] = useState(false);
+  const [scannerOpen, setScannerOpen] = useState(false);
 
   const filteredPresets = useMemo(() => {
+    const q = search.trim();
+    const qLower = q.toLowerCase();
+    const parsedSearch = q ? parseVaccineBarcode(q) : null;
     return presets.filter((preset) => {
-      const matchSearch = preset.vaccine_name.toLowerCase().includes(search.toLowerCase())
-        || (preset.category || '').toLowerCase().includes(search.toLowerCase());
+      const matchSearch =
+        !q ||
+        preset.vaccine_name.toLowerCase().includes(qLower) ||
+        (preset.category || '').toLowerCase().includes(qLower) ||
+        (preset.barcode || '').toLowerCase().includes(qLower) ||
+        Boolean(parsedSearch?.productCode && productCodesMatch(preset.barcode, parsedSearch.productCode));
       const matchCategory = !categoryFilter || preset.category === categoryFilter;
       return matchSearch && matchCategory;
     });
@@ -233,7 +244,7 @@ export default function VaccineTypesCatalog({ onStockBatch }: VaccineTypesCatalo
             <TextField
               fullWidth
               size="small"
-              placeholder="Search by vaccine brand or category…"
+              placeholder="Search by vaccine brand, category, or barcode…"
               value={search}
               onChange={(e) => setSearch(e.target.value)}
               slotProps={{
@@ -241,6 +252,20 @@ export default function VaccineTypesCatalog({ onStockBatch }: VaccineTypesCatalo
                   startAdornment: (
                     <InputAdornment position="start">
                       <SearchIcon sx={{ fontSize: 18, color: '#94a3b8' }} />
+                    </InputAdornment>
+                  ),
+                  endAdornment: (
+                    <InputAdornment position="end">
+                      <Tooltip title="Scan barcode with camera">
+                        <IconButton
+                          size="small"
+                          aria-label="Scan barcode to search catalog"
+                          onClick={() => setScannerOpen(true)}
+                          sx={{ color: '#059669' }}
+                        >
+                          <ScannerIcon sx={{ fontSize: 18 }} />
+                        </IconButton>
+                      </Tooltip>
                     </InputAdornment>
                   ),
                 },
@@ -378,9 +403,18 @@ export default function VaccineTypesCatalog({ onStockBatch }: VaccineTypesCatalo
                     </Box>
 
                     {/* Vaccine Name */}
-                    <Typography sx={{ fontWeight: 800, fontSize: 16, color: 'var(--text-h, #0f172a)', lineHeight: 1.3, mb: 1.5 }}>
+                    <Typography sx={{ fontWeight: 800, fontSize: 16, color: 'var(--text-h, #0f172a)', lineHeight: 1.3, mb: preset.barcode ? 0.5 : 1.5 }}>
                       {preset.vaccine_name}
                     </Typography>
+
+                    {preset.barcode && (
+                      <Box sx={{ display: 'inline-flex', alignItems: 'center', gap: 0.5, mb: 1.5, px: 1, py: 0.25, borderRadius: 1, bgcolor: '#f8fafc', border: '1px solid #e2e8f0' }}>
+                        <ScannerIcon sx={{ fontSize: 13, color: '#64748b' }} />
+                        <Typography sx={{ fontSize: 11.5, fontFamily: 'monospace', color: '#475569', fontWeight: 600 }}>
+                          {preset.barcode}
+                        </Typography>
+                      </Box>
+                    )}
 
                     {/* Vial Configuration Summary */}
                     {preset.is_multidose ? (
@@ -498,6 +532,18 @@ export default function VaccineTypesCatalog({ onStockBatch }: VaccineTypesCatalo
           onClose={() => setPresetNotFound(false)}
         />
       )}
+
+      {/* Camera Barcode Scanner for Search */}
+      <BarcodeScannerDialog
+        open={scannerOpen}
+        title="Scan Vaccine Barcode"
+        subtitle="Scan a vaccine carton barcode to filter the catalog."
+        onClose={() => setScannerOpen(false)}
+        onDetected={(raw) => {
+          const parsed = parseVaccineBarcode(raw);
+          setSearch(parsed.productCode || parsed.raw);
+        }}
+      />
     </Box>
   );
 }

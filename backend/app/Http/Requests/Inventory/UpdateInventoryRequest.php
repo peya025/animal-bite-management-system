@@ -9,6 +9,14 @@ class UpdateInventoryRequest extends FormRequest
 {
     public function authorize(): bool { return true; }
 
+    protected function prepareForValidation(): void
+    {
+        if ($this->has('barcode')) {
+            $trimmed = trim((string) $this->input('barcode'));
+            $this->merge(['barcode' => $trimmed === '' ? null : $trimmed]);
+        }
+    }
+
     public function rules(): array
     {
         $clinicId = $this->user()->clinic_id;
@@ -21,6 +29,7 @@ class UpdateInventoryRequest extends FormRequest
                 'sometimes', 'string', 'max:100',
                 Rule::unique('vaccine_inventory')->where(fn($q) => $q->where('clinic_id', $clinicId))->ignore($id, 'inventory_id'),
             ],
+            'barcode'           => 'nullable|string|max:128',
             'received_from'     => 'nullable|string|max:500',
             'manufactured_date' => 'nullable|date',
             'shelf_life_months' => 'nullable|integer|min:1',
